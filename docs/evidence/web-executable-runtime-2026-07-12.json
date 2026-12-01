@@ -45,7 +45,7 @@
     }
   },
   "environment": {
-    "packageLockHash": "sha256:68bffd1e21c74c2cb0610508b8c2429047c508a5e02c3ca9df5aff1cc0ae2728",
+    "packageLockHash": "sha256:c246f7ca6b0cc9ad03ea76807fefb36bb2b01009a1a3086b4553e546b12651be",
     "node": {
       "tag": "learncoding/runtime-javascript:local",
       "manifestDigest": "sha256:a1459f3413d4ed6ed9e92f104f1a9a2856d45fe04872fabbb86b278b2f0dc6a3",
@@ -79,7 +79,7 @@
       "esbuildVersion": "0.25.12"
     },
     "reactProject": {
-      "reactRouterVersion": "8.4.0",
+      "reactRouterVersion": "8.5.3",
       "reactRouterNodeEngine": ">=22.22.0",
       "testingLibraryReactVersion": "16.3.2",
       "testingLibraryUserEventVersion": "14.6.1",
