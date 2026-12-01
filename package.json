@@ -198,7 +198,7 @@
     "fake-indexeddb": "6.2.5",
     "jsdom": "^30.1.1",
     "postcss": "^8.5.28",
-    "react-router": "^8.4.0",
+    "react-router": "^8.5.3",
     "typescript": "^5.9.3",
     "vite": "8.3.3",
     "vitest": "^5.1.0"
