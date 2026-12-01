@@ -8,13 +8,13 @@ export type PinnedCurriculumLanguage = "java" | "python";
 export const PINNED_CURRICULUM_RUNTIMES = Object.freeze({
   java: {
     tag: "learncoding/runtime-java:local",
-    imageDigest: "sha256:a661c8d967b70615ad591dd4e3c57869fd91f23fad5ef9bc28e5743c38809175",
+    imageDigest: "sha256:e9c32a13f84d89058592d0c5a878ef99f9f59e5963ed889248f012dea1ab4b0a",
     version: "Java SE 21",
     entrypoint: "Main.java",
   },
   python: {
     tag: "learncoding/runtime-python:local",
-    imageDigest: "sha256:0fcad574f43d244e28bcd18aef714ab4de0dd1ace1db8ded97056126da847480",
+    imageDigest: "sha256:2ef4a65a5926c6e14a683b914ff19d42c0f6fd3ea447f5cda4b8542e670f6fad",
     version: "Python 3.14",
     entrypoint: "main.py",
   },

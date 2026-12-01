@@ -45,10 +45,10 @@
     }
   },
   "environment": {
-    "packageLockHash": "sha256:68bffd1e21c74c2cb0610508b8c2429047c508a5e02c3ca9df5aff1cc0ae2728",
+    "packageLockHash": "sha256:edcd8ae7d9e96aa2bf2b62cc3b3f2a45d254c85db2d7f3e631cc528436ce35d8",
     "node": {
       "tag": "learncoding/runtime-javascript:local",
-      "manifestDigest": "sha256:a1459f3413d4ed6ed9e92f104f1a9a2856d45fe04872fabbb86b278b2f0dc6a3",
+      "manifestDigest": "sha256:1529011813dca6660f8db8727b124a5eddee6551210030f93a514a7483e42921",
       "configDigest": null,
       "immutableReference": null,
       "tagDescriptorDigest": null,
@@ -56,7 +56,7 @@
       "exactReferenceDescriptorDigest": null,
       "exactReferenceImageId": null,
       "independentlyValidated": false,
-      "expectedImageDigest": "sha256:a1459f3413d4ed6ed9e92f104f1a9a2856d45fe04872fabbb86b278b2f0dc6a3",
+      "expectedImageDigest": "sha256:1529011813dca6660f8db8727b124a5eddee6551210030f93a514a7483e42921",
       "expectedVersion": "v22.23.3",
       "inspectedVersion": null,
       "versionMatches": null,
@@ -74,7 +74,7 @@
       "esbuildVersion": "0.25.12"
     },
     "reactProject": {
-      "reactRouterVersion": "8.4.0",
+      "reactRouterVersion": "8.5.3",
       "reactRouterNodeEngine": ">=22.22.0",
       "testingLibraryReactVersion": "16.3.2",
       "testingLibraryUserEventVersion": "14.6.1",
