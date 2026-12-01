@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { extractPostgresCiProjection } from "./mail-retention-redaction-0063-ci-contract.mjs";
 
 const read = (relativePath) =>
   readFileSync(new URL(`../../${relativePath}`, import.meta.url), "utf8");
@@ -36,9 +37,7 @@ for (const script of [registrationScript, roleContractScript]) {
   );
 }
 
-const postgresJob = workflow.match(
-  /^  postgres-integration:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:\n|(?![\s\S]))/mu,
-)?.[0] ?? "";
+const postgresJob = extractPostgresCiProjection(workflow);
 const registrationLine = `      - run: npm run ${registrationScript}`;
 const roleLine = `      - run: npm run ${roleContractScript}`;
 const pg17Line =
@@ -61,8 +60,8 @@ const role0064Index = postgresJob.indexOf(
   "      - run: npm run test:mail-dispatch-binding-0064:roles",
 );
 const role0066Index = postgresJob.indexOf(roleLine);
-const liveIntegrationIndex = postgresJob.indexOf(
-  "      - run: npm run test:integration",
+const leastPrivilegeIndex = postgresJob.indexOf(
+  "      - run: CODESTEAD_DISPOSABLE_HOST=1 bash infra/tests/database-least-privilege-integration.sh",
 );
 const pg17BackupIndex = postgresJob.indexOf(
   "      - run: POSTGRES_17_BIN=/usr/lib/postgresql/17/bin npm run test:backup-status-mail-authority-0065",
@@ -75,7 +74,7 @@ const pg18Index = postgresJob.indexOf(pg18Line);
 assert.ok(registration0066Index > registration0065Index);
 assert.ok(role0064Index > registration0066Index);
 assert.ok(role0066Index > role0064Index);
-assert.ok(liveIntegrationIndex > role0066Index);
+assert.ok(leastPrivilegeIndex > role0066Index);
 assert.ok(pg17Index > pg17BackupIndex);
 assert.ok(pg18Index > pg18BackupIndex);
 assert.ok(pg18Index > pg17Index);

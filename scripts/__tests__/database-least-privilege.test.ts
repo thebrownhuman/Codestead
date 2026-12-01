@@ -1388,9 +1388,7 @@ describe("database least-privilege bootstrap", () => {
       "new Pool({ connectionString: input.databaseUrl, max: 1 })",
     );
     expect(source).toContain("verifyDisposableRoleBoundaryAdapter({");
-    expect(source).toContain(
-      "const toolEnvironment = buildDisposableToolEnvironment(",
-    );
+    expect(source).toContain("topology: topologyMode,");
     expect(source).toContain("expectedJournalCount");
     expect(source).toContain("postgresUser: input.integrationUser");
     expect(source).toContain("verifyDatabaseRoleBootstrapState");

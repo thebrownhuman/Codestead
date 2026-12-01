@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { postgresCiProjectionThrough0069 } from "./mail-guarded-delivery-0069-ci-contract.mjs";
 import {
   assertPostgresCiProjectionContract,
+  extractPostgresCiProjection,
   postgresCiRuntimePolicy,
   projectPostgresCiProjectionContract,
 } from "./mail-retention-redaction-0063-ci-contract.mjs";
@@ -1137,6 +1138,7 @@ const reviewedJobNames = [
   "backup-safety",
   "backup-production-e2e",
   "postgres-integration",
+  "postgres-migrations",
   "postgres-integration-shards",
   "integration-mail-races",
   "curriculum-runtime",
@@ -1353,7 +1355,7 @@ function requireIntegrationOnlyFilesGateDatabase() {
 requireIntegrationOnlyFilesGateDatabase();
 
 const reviewedDatabaseGateLines = [...postgresCiRuntimePolicy.databaseGateLines];
-// The race suites are excluded from postgres-integration by one glob and run
+// The race suites are excluded from the integration shards by one glob and run
 // as matrix parts instead. Every file the glob excludes must be a matrix part,
 // so each integration file still runs exactly once.
 const mailRacesParts = [...postgresCiRuntimePolicy.mailRacesIntegrationParts];
@@ -1364,7 +1366,7 @@ const mailRacesFiles = readdirSync(resolve(repoRoot, "integration"))
 if (
   postgresCiRuntimePolicy.mailRacesIntegrationCommand !==
     "npm run test:integration -- integration/mail-delivery-races-${{ matrix.part }}.integration.test.ts" ||
-  !postgresCiRuntimePolicy.livePg17IntegrationCommand.includes(`! -name '${mailRacesGlob}' `) ||
+  !postgresCiRuntimePolicy.integrationShardCommand.includes(`! -name '${mailRacesGlob}' `) ||
   mailRacesFiles.join("\n") !==
     mailRacesParts.map((part) => `mail-delivery-races-${part}.integration.test.ts`).sort().join("\n") ||
   readdirSync(resolve(repoRoot, "integration")).includes("mail-delivery-races.integration.test.ts")
@@ -1373,10 +1375,10 @@ if (
 }
 
 // The remaining integration files are split into shards of the sorted list by
-// 1-based position modulo the shard count. Shard 0 runs in postgres-integration
-// and the others as matrix shards; together they must partition the files:
-// every shard non-empty (an empty argument list would run every file), each
-// file in exactly one shard, and both commands identical except the shard.
+// 1-based position modulo the shard count. Every shard, 0 included, runs as a
+// matrix shard of postgres-integration-shards; together they must partition the
+// files: every shard non-empty (an empty argument list would run every file)
+// and each file in exactly one shard.
 const integrationShardCount = postgresCiRuntimePolicy.integrationShardCount;
 const integrationMatrixShards = [...postgresCiRuntimePolicy.integrationMatrixShards];
 const shardedIntegrationFiles = readdirSync(resolve(repoRoot, "integration"))
@@ -1384,15 +1386,13 @@ const shardedIntegrationFiles = readdirSync(resolve(repoRoot, "integration"))
   .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
 const integrationShardListing =
   "npm run test:integration -- $(find integration -maxdepth 1 -type f -name '*.integration.test.ts' ! -name 'mail-delivery-races-*.integration.test.ts' | LC_ALL=C sort | awk ";
-const integrationShards = [0, ...integrationMatrixShards];
+const integrationShards = integrationMatrixShards;
 const filesByIntegrationShard = integrationShards.map((shard) =>
   shardedIntegrationFiles.filter((_file, index) => (index + 1) % integrationShardCount === shard));
 if (
   !Number.isInteger(integrationShardCount) || integrationShardCount < 2 ||
   integrationShards.join(",") !==
     Array.from({ length: integrationShardCount }, (_value, shard) => shard).join(",") ||
-  postgresCiRuntimePolicy.livePg17IntegrationCommand !==
-    `${integrationShardListing}'NR % ${integrationShardCount} == 0')` ||
   postgresCiRuntimePolicy.integrationShardCommand !==
     `${integrationShardListing}-v shard=\${{ matrix.shard }} 'NR % ${integrationShardCount} == shard')` ||
   filesByIntegrationShard.some((files) => files.length === 0) ||
@@ -1458,6 +1458,7 @@ const ciOkNeeds = [
   "backup-safety",
   "backup-production-e2e",
   "postgres-integration",
+  "postgres-migrations",
   "postgres-integration-shards",
   "integration-mail-races",
   "curriculum-runtime",
@@ -1477,7 +1478,7 @@ const ciOkScript = [
   "              application-images) echo images ;;",
   "              curriculum-runtime|curriculum-verify|curriculum-dsa-parity|curriculum-dsa-parity-merge) echo curriculum ;;",
   "              auth-browser|browser) echo browser ;;",
-  "              postgres-integration|postgres-integration-shards|integration-mail-races) echo database ;;",
+  "              postgres-integration|postgres-migrations|postgres-integration-shards|integration-mail-races) echo database ;;",
   "              *) echo '' ;;",
   "            esac",
   "          }",
@@ -1766,6 +1767,8 @@ const reviewedJobContracts = new Map([
       ...setupNodeProjection,
       "      - run: npm ci",
       `      - run: ${postgresCiRuntimePolicy.integrationShardCommand}`,
+      "        env:",
+      "          INTEGRATION_TOPOLOGY: ${{ matrix.shard == 0 && 'full' || 'single' }}",
     ],
   ],
   [
@@ -1784,6 +1787,8 @@ const reviewedJobContracts = new Map([
       ...setupNodeProjection,
       "      - run: npm ci",
       `      - run: ${postgresCiRuntimePolicy.mailRacesIntegrationCommand}`,
+      "        env:",
+      "          INTEGRATION_TOPOLOGY: single",
     ],
   ],
   [
@@ -1884,10 +1889,9 @@ const reviewedJobContracts = new Map([
     "postgres-integration",
     [
       canonicalPostgresProjection.runnerLine,
-      canonicalPostgresProjection.timeoutLine,
+      `    timeout-minutes: ${postgresCiRuntimePolicy.integrationJobTimeoutMinutes}`,
       ...reviewedDatabaseGateLines,
       "    steps:",
-      ...aptTimeoutProjection,
       ...checkoutProjection,
       ...setupNodeProjection,
       "      - run: npm ci",
@@ -1897,10 +1901,31 @@ const reviewedJobContracts = new Map([
       "      - run: npm run test:mail-durable-replay-0067:roles",
       "      - run: npm run test:mail-retention-redaction-0068:roles",
       "      - run: npm run test:mail-guarded-delivery-0069:roles",
-      canonicalPostgresProjection.livePg17IntegrationLine,
       canonicalPostgresProjection.dockerPg17PullLine,
       "      - run: docker pull node:22.23.3-alpine3.23@sha256:489418a947387da1c5b4c0c5749c963da56ecaac0ced1da74c67db60e42f2b3a",
       canonicalPostgresProjection.dockerPg17IntegrationLine,
+    ],
+  ],
+  [
+    "postgres-migrations",
+    [
+      '    name: "database: migration harnesses (${{ matrix.postgres }})"',
+      canonicalPostgresProjection.runnerLine,
+      canonicalPostgresProjection.timeoutLine,
+      ...reviewedDatabaseGateLines,
+      "    strategy:",
+      "      fail-fast: false",
+      "      matrix:",
+      "        include:",
+      "          - postgres: pg17",
+      `            packages: ${postgresCiRuntimePolicy.pg17Packages}`,
+      "          - postgres: pg18",
+      `            packages: ${postgresCiRuntimePolicy.pg18Packages}`,
+      "    steps:",
+      ...aptTimeoutProjection,
+      ...checkoutProjection,
+      ...setupNodeProjection,
+      "      - run: npm ci",
       "      - run: |",
       "          set -Eeuo pipefail",
       '          key_path="$RUNNER_TEMP/postgresql-pgdg.asc"',
@@ -1924,10 +1949,16 @@ const reviewedJobContracts = new Map([
       "            'Signed-By: /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc' \\",
       "            | sudo tee /etc/apt/sources.list.d/pgdg.sources >/dev/null",
       "          sudo apt-get update",
-      canonicalPostgresProjection.installLine,
+      `          ${postgresCiRuntimePolicy.matrixInstallCommand}`,
       "        timeout-minutes: 10",
-      ...canonicalPostgresProjection.productionPg17Lines,
-      ...canonicalPostgresProjection.targetedPg18Lines,
+      ...canonicalPostgresProjection.productionPg17Lines.flatMap((line) => [
+        line,
+        "        if: matrix.postgres == 'pg17'",
+      ]),
+      ...canonicalPostgresProjection.targetedPg18Lines.flatMap((line) => [
+        line,
+        "        if: matrix.postgres == 'pg18'",
+      ]),
     ],
   ],
   [
@@ -2248,16 +2279,9 @@ function requireReviewedExecutableContracts(blocks) {
   }
 }
 
-function requireCanonicalPostgresCiCrossGuard(blocks) {
-  const actualBlock = blocks.get("postgres-integration");
-  if (actualBlock === undefined) {
-    fail("canonical PostgreSQL CI cross-guard projection is missing");
-  }
+function requireCanonicalPostgresCiCrossGuard(normalized) {
   try {
-    const projection = behavioralJobProjection(
-      actualBlock,
-      "postgres-integration",
-    ).join("\n");
+    const projection = extractPostgresCiProjection(normalized);
     assertPostgresCiProjectionContract(
       projection,
       postgresCiProjectionThrough0069,
@@ -2325,7 +2349,7 @@ function validateWorkflow(document) {
   if (actualJobNames.join("\n") !== expectedJobNames.join("\n")) {
     fail("workflow job set is outside the reviewed executable allowlist");
   }
-  requireCanonicalPostgresCiCrossGuard(blocks);
+  requireCanonicalPostgresCiCrossGuard(normalized);
   requireReviewedExecutableContracts(blocks);
   const backup = requireJob(blocks, "backup-safety");
 

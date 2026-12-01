@@ -11,6 +11,7 @@ import {
 import {
   projectHistoricalPostgresCiProjection,
 } from "./mail-guarded-delivery-0069-ci-contract.mjs";
+import { extractPostgresCiProjection } from "./mail-retention-redaction-0063-ci-contract.mjs";
 
 const allocatorProbePath = fileURLToPath(
   new URL(
@@ -287,9 +288,7 @@ assert.match(
 );
 
 const currentPostgresJob =
-  workflow.match(
-    /^  postgres-integration:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:\n|(?![\s\S]))/mu,
-  )?.[0] ?? "";
+  extractPostgresCiProjection(workflow);
 const postgresJob =
   projectHistoricalPostgresCiProjection(currentPostgresJob);
 assert.doesNotThrow(

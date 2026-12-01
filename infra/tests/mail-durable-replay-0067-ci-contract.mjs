@@ -95,8 +95,8 @@ export function assertMailDurableReplay0067PostgresProjection(
     "      - run: npm run test:mail-provider-correlation-0066:roles",
   );
   const role0067Index = postgresProjection.indexOf(commandLines[1]);
-  const liveIntegrationIndex = postgresProjection.indexOf(
-    "      - run: npm run test:integration",
+  const leastPrivilegeIndex = postgresProjection.indexOf(
+    "      - run: CODESTEAD_DISPOSABLE_HOST=1 bash infra/tests/database-least-privilege-integration.sh",
   );
   const pg17CorrelationIndex = postgresProjection.indexOf(
     "      - run: POSTGRES_17_BIN=/usr/lib/postgresql/17/bin npm run test:mail-provider-correlation-0066:pg17",
@@ -120,8 +120,8 @@ export function assertMailDurableReplay0067PostgresProjection(
     "0067 role-contract verification must follow the 0066 role contract",
   );
   assert.ok(
-    liveIntegrationIndex > role0067Index,
-    "the pinned PostgreSQL 17 integration suite must follow role contracts",
+    leastPrivilegeIndex > role0067Index,
+    "the Docker PostgreSQL 17 least-privilege gate must follow role contracts",
   );
   assert.ok(
     pg17ReplayIndex > pg17CorrelationIndex,
