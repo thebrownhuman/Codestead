@@ -17,7 +17,7 @@
   "imageEvidence": {
     "java": {
       "tag": "learncoding/runtime-java:local",
-      "manifestDigest": "sha256:a661c8d967b70615ad591dd4e3c57869fd91f23fad5ef9bc28e5743c38809175",
+      "manifestDigest": "sha256:1eddf2c56918d8aad875b8ca5e494aa875973e8380b341349e335cc34b940348",
       "configDigest": null,
       "immutableReference": null,
       "tagDescriptorDigest": null,
