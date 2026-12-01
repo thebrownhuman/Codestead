@@ -51,7 +51,7 @@ match the batch build metadata and reviewed sources.
 
 CI builds the batch parent twice in the same job, verifies identical digests,
 and additionally requires its manifest to equal
-`sha256:ff1ccae2a9fe0f5bcfa431187b9530d3e9610cad2d3eb73041982014f1063a6c`
+`sha256:f0f38de8fa04317d2f6134fc3be9dd2b51c15d5184405ba20d79c6a2cf504c1c`
 before building the interactive variant. The local Docker Desktop reference
 builder produces parent
 `sha256:e6449b397403616afe005f7d1f76a4123a70ff63e075e92a0a7953decc59176c`;
