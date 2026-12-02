@@ -37,7 +37,9 @@
     ".next-e2e-test/types/**/*.ts",
     ".next-e2e-test/dev/types/**/*.ts",
     ".next-e2e-auth-runtime/types/**/*.ts",
-    ".next-e2e-auth-runtime/dev/types/**/*.ts"
+    ".next-e2e-auth-runtime/dev/types/**/*.ts",
+    ".next-verify/types/**/*.ts",
+    ".next-verify/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
