@@ -27,6 +27,9 @@ const nextConfig: NextConfig = {
     ],
   },
   poweredByHeader: false,
+  // rate-limiter-flexible 11.6 loads optional adapters through node:module's
+  // createRequire, which webpack (dev/e2e) cannot bundle. Node resolves it natively.
+  serverExternalPackages: ["rate-limiter-flexible"],
   allowedDevOrigins: ["127.0.0.1"],
   turbopack: {
     root: process.cwd()
