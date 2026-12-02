@@ -45,7 +45,7 @@
     }
   },
   "environment": {
-    "packageLockHash": "sha256:edcd8ae7d9e96aa2bf2b62cc3b3f2a45d254c85db2d7f3e631cc528436ce35d8",
+    "packageLockHash": "sha256:ea5df396c34a03857833840eee42015dfb9ceabd6fd2d1d42b9ee198bc7e271f",
     "node": {
       "tag": "learncoding/runtime-javascript:local",
       "manifestDigest": "sha256:fe5bd12d4e1a3e8ad84f36138a32aa57aabf34c67b6a6779924312459207c470",
