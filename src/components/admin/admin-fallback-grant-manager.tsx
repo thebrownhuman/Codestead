@@ -134,7 +134,7 @@ export function AdminFallbackGrantManager({ learnerId }: { readonly learnerId: s
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code: totp }),
     });
-    const body = (await response.json()) as { error?: string };
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
     if (!response.ok) throw new Error(body.error ?? "Fresh MFA verification failed.");
   }
 
@@ -185,7 +185,7 @@ export function AdminFallbackGrantManager({ learnerId }: { readonly learnerId: s
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ...command, requestId }),
       }));
-      const body = (await response.json()) as { error?: string };
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Fallback access could not be granted.");
       pendingCreate.current = null;
       setMessage("Capped fallback access granted. The learner was notified.");
@@ -217,7 +217,7 @@ export function AdminFallbackGrantManager({ learnerId }: { readonly learnerId: s
           body: JSON.stringify({ reason, requestId }),
         },
       ));
-      const body = (await response.json()) as { error?: string };
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Fallback access could not be revoked.");
       pendingRevocations.current.delete(grantId);
       setMessage("Fallback access revoked. The learner was notified.");

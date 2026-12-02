@@ -47,8 +47,8 @@ type Settings = {
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
-  const body = await response.json() as T & { error?: string; code?: string };
-  if (!response.ok) throw Object.assign(new Error(body.error ?? "The cohort request failed safely."), { code: body.code });
+  const body = await response.json().catch(() => null) as (T & { error?: string; code?: string }) | null;
+  if (!response.ok || body === null) throw Object.assign(new Error(body?.error ?? "The cohort request failed safely."), { code: body?.code });
   return body;
 }
 

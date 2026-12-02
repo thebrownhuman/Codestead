@@ -79,8 +79,8 @@ export function ProjectRevisionDialog({
       `/api/projects/${encodeURIComponent(projectId)}/revisions?${query}`,
       { cache: "no-store" },
     );
-    const body = await response.json() as RevisionHistory & { error?: string };
-    if (!response.ok) throw new Error(body.error ?? "Revision history could not be loaded.");
+    const body = await response.json().catch(() => ({})) as RevisionHistory & { error?: string };
+    if (!response.ok || !Array.isArray(body.revisions)) throw new Error(body.error ?? "Revision history could not be loaded.");
     return body;
   }, [projectId]);
 
@@ -89,7 +89,7 @@ export function ProjectRevisionDialog({
     Promise.all([
       readHistory(),
       fetch("/api/files", { cache: "no-store", signal: controller.signal }).then(async (response) => {
-        const body = await response.json() as { files?: LibraryFile[]; error?: string };
+        const body = await response.json().catch(() => ({})) as { files?: LibraryFile[]; error?: string };
         if (!response.ok) throw new Error(body.error ?? "Project files could not be loaded.");
         return (body.files ?? []).filter((file) => file.scanStatus === "safe");
       }),
@@ -144,7 +144,7 @@ export function ProjectRevisionDialog({
           fileIds,
         }),
       });
-      const body = await response.json() as {
+      const body = await response.json().catch(() => ({})) as {
         revision?: ProjectRevision;
         duplicate?: boolean;
         error?: string;

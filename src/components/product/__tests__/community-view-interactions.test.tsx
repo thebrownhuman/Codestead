@@ -200,6 +200,13 @@ describe("community privacy controls", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Profile service unavailable.");
   });
 
+  it("shows a readable error when a proxy returns an HTML error page", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html><body>502 Bad Gateway</body></html>", { status: 502, headers: { "content-type": "text/html" } })));
+    render(<CommunityView />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The cohort request failed safely.");
+    expect(screen.queryByText(/Unexpected token|JSON/i)).not.toBeInTheDocument();
+  });
+
   it("renders the explicit fail-closed unavailable view", () => {
     render(<CommunityUnavailable />);
     expect(screen.getByRole("heading", { name: "Community sharing is not enabled yet." })).toBeInTheDocument();

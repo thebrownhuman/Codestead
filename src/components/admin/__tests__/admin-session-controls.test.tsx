@@ -43,6 +43,17 @@ describe("administrator session controls feedback", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
+  it("shows a readable error when the revoke response is an HTML proxy page", async () => {
+    await revokeWith(vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/sessions")) return json(sessions);
+      if (url === "/api/security/fresh-mfa") return json({ ok: true });
+      if (url.endsWith("/revoke")) return new Response("<html><body>502 Bad Gateway</body></html>", { status: 502, headers: { "content-type": "text/html" } });
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The session action failed.");
+  });
+
   it("shows a successful revoke as a polite status", async () => {
     await revokeWith(vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

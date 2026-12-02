@@ -59,7 +59,7 @@ export function AdminStorageQuotaManager({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ code: totp }),
       });
-      const mfaBody = (await mfaResponse.json()) as { error?: string };
+      const mfaBody = (await mfaResponse.json().catch(() => ({}))) as { error?: string };
       if (!mfaResponse.ok) throw new Error(mfaBody.error ?? "Fresh MFA verification failed.");
       const response = await withStepUp(() => fetch(
         `/api/admin/learners/${encodeURIComponent(learnerId)}/storage-quota`,
@@ -74,7 +74,7 @@ export function AdminStorageQuotaManager({
           }),
         },
       ));
-      const body = (await response.json()) as QuotaResponse;
+      const body = (await response.json().catch(() => ({}))) as QuotaResponse;
       if (!response.ok || body.quotaBytes === undefined || body.rowVersion === undefined) {
         throw new Error(body.error ?? "Storage quota could not be changed.");
       }

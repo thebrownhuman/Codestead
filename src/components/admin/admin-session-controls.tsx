@@ -70,7 +70,7 @@ export function AdminSessionControls({ learnerId }: { readonly learnerId: string
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code: totp }),
     });
-    const body = (await response.json()) as { error?: string };
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
     if (!response.ok) throw new Error(body.error ?? "Fresh MFA verification failed.");
   }
 
@@ -82,7 +82,7 @@ export function AdminSessionControls({ learnerId }: { readonly learnerId: string
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     }));
-    const result = (await response.json()) as { error?: string };
+    const result = (await response.json().catch(() => ({}))) as { error?: string };
     if (!response.ok) throw new Error(result.error ?? "The session action failed.");
   }
 

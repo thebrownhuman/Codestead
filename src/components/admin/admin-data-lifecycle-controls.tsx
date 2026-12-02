@@ -30,7 +30,7 @@ export function AdminDataLifecycleControls({ learnerId }: { readonly learnerId: 
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code: totp }),
     });
-    const body = (await response.json()) as { error?: string };
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
     if (!response.ok) throw new Error(body.error ?? "Fresh MFA verification failed.");
   }
 
@@ -49,7 +49,7 @@ export function AdminDataLifecycleControls({ learnerId }: { readonly learnerId: 
         },
       ));
       if (!response.ok) {
-        const body = (await response.json()) as { error?: string };
+        const body = (await response.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error ?? "The export could not be created.");
       }
       const blob = await response.blob().catch(() => {
@@ -94,7 +94,7 @@ export function AdminDataLifecycleControls({ learnerId }: { readonly learnerId: 
           }),
         },
       ));
-      const body = (await response.json()) as {
+      const body = (await response.json().catch(() => ({}))) as {
         error?: string;
         report?: DeletionReport;
         completionAuditRecorded?: boolean;
