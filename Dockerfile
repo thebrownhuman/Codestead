@@ -30,8 +30,8 @@ RUN apk add --no-cache \
       libssl3=3.5.10-r0 \
       busybox=1.37.0-r31 \
       busybox-binsh=1.37.0-r31 \
-      ssl_client=1.37.0-r31 \
-    && rm -rf \
+      ssl_client=1.37.0-r31
+RUN rm -rf \
       /usr/local/lib/node_modules/npm \
       /usr/local/lib/node_modules/corepack \
       /opt/yarn-* \
