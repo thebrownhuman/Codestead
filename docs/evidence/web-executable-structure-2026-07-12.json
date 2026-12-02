@@ -48,7 +48,7 @@
     "packageLockHash": "sha256:ea5df396c34a03857833840eee42015dfb9ceabd6fd2d1d42b9ee198bc7e271f",
     "node": {
       "tag": "learncoding/runtime-javascript:local",
-      "manifestDigest": "sha256:fe5bd12d4e1a3e8ad84f36138a32aa57aabf34c67b6a6779924312459207c470",
+      "manifestDigest": "sha256:01b30f1582255abfc834db7fcc6bb5cec0f5724e3aa4bfacbe844a338cfb468e",
       "configDigest": null,
       "immutableReference": null,
       "tagDescriptorDigest": null,
@@ -56,7 +56,7 @@
       "exactReferenceDescriptorDigest": null,
       "exactReferenceImageId": null,
       "independentlyValidated": false,
-      "expectedImageDigest": "sha256:fe5bd12d4e1a3e8ad84f36138a32aa57aabf34c67b6a6779924312459207c470",
+      "expectedImageDigest": "sha256:01b30f1582255abfc834db7fcc6bb5cec0f5724e3aa4bfacbe844a338cfb468e",
       "expectedVersion": "v22.23.3",
       "inspectedVersion": null,
       "versionMatches": null,

@@ -12,7 +12,23 @@ type DisposableIntegrationPhase =
   | `${DisposableIntegrationCycleName}-boundary-verifier`
   | `${DisposableIntegrationCycleName}-verification`;
 
+// "full" replays two complete releases and proves the second leaves the same
+// topology fingerprint as the first. "single" runs only the initial release
+// cycle (bootstrap, negative probes, migration, reconciliation, boundary
+// verifier and topology verification); CI uses it for test shards while one
+// job per run keeps the full replay proof.
+export type DisposableIntegrationTopologyMode = "full" | "single";
+
+export function parseDisposableIntegrationTopologyMode(
+  value: string | undefined,
+): DisposableIntegrationTopologyMode {
+  if (value === undefined || value === "full") return "full";
+  if (value === "single") return "single";
+  throw new Error("INTEGRATION_TOPOLOGY must be full or single");
+}
+
 export type DisposableIntegrationTopologyDependencies = Readonly<{
+  topology?: DisposableIntegrationTopologyMode;
   expectedJournalCount: number;
   reconcileRoles: () => Promise<void>;
   verifyRoleBoundaries: (requireApplicationObjects: boolean) => Promise<void>;
@@ -84,7 +100,17 @@ export async function runDisposableIntegrationReleaseCycles(
   ) {
     throw new Error("disposable integration expected migration journal count is invalid");
   }
+  const topology = dependencies.topology ?? "full";
+  if (topology !== "full" && topology !== "single") {
+    throw new Error("disposable integration topology mode is invalid");
+  }
   const firstCycle = await runCycle("initial", dependencies);
+  if (topology === "single") {
+    if (firstCycle.journal_count !== dependencies.expectedJournalCount) {
+      throw new Error("disposable integration migration journal count did not match");
+    }
+    return { firstCycle } as const;
+  }
   const secondCycle = await runCycle("replay", dependencies);
   if (
     firstCycle.journal_count !== dependencies.expectedJournalCount

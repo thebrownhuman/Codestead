@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { assertMailDeliveryScope0059PostgresProjection } from "./mail-delivery-scope-0059-ci-contract.mjs";
+import { extractPostgresCiProjection } from "./mail-retention-redaction-0063-ci-contract.mjs";
 
 const read = (relativePath) =>
   readFileSync(new URL(`../../${relativePath}`, import.meta.url), "utf8");
@@ -37,9 +38,7 @@ assert.equal(
   "npm run check must execute the mail-scope registration guard exactly once",
 );
 
-const postgresJob = workflow.match(
-  /^  postgres-integration:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:\n|(?![\s\S]))/mu,
-)?.[0] ?? "";
+const postgresJob = extractPostgresCiProjection(workflow);
 
 assertMailDeliveryScope0059PostgresProjection(postgresJob);
 

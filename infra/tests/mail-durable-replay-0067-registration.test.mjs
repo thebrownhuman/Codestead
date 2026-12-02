@@ -10,6 +10,7 @@ import {
 import {
   projectHistoricalPostgresCiProjection,
 } from "./mail-guarded-delivery-0069-ci-contract.mjs";
+import { extractPostgresCiProjection } from "./mail-retention-redaction-0063-ci-contract.mjs";
 
 const read = (relativePath) =>
   readFileSync(new URL(`../../${relativePath}`, import.meta.url), "utf8");
@@ -76,9 +77,7 @@ assert.ok(
   "the writer inventory must follow reviewed migration-ledger registration",
 );
 
-const currentPostgresJob = workflow.match(
-  /^  postgres-integration:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:\n|(?![\s\S]))/mu,
-)?.[0] ?? "";
+const currentPostgresJob = extractPostgresCiProjection(workflow);
 const postgresJob =
   projectHistoricalPostgresCiProjection(currentPostgresJob);
 assertMailDurableReplay0067PostgresProjection(postgresJob);

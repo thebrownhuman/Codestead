@@ -9,6 +9,7 @@ import {
   mailGuardedDelivery0069CiContract,
 } from "./mail-guarded-delivery-0069-ci-contract.mjs";
 import * as postgresCiContract from "./mail-guarded-delivery-0069-ci-contract.mjs";
+import { extractPostgresCiProjection } from "./mail-retention-redaction-0063-ci-contract.mjs";
 
 const read = (relativePath) =>
   readFileSync(new URL(`../../${relativePath}`, import.meta.url), "utf8");
@@ -142,9 +143,7 @@ const applicationJob = workflow.match(
 )?.[0] ?? "";
 assertBackupCiApplicationCrossGuard(applicationJob);
 
-const postgresJob = workflow.match(
-  /^  postgres-integration:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:\n|(?![\s\S]))/mu,
-)?.[0] ?? "";
+const postgresJob = extractPostgresCiProjection(workflow);
 assertMailGuardedDelivery0069PostgresProjection(postgresJob);
 
 const replaceExactly = (source, before, after) => {
