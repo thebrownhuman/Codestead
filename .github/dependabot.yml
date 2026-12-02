@@ -16,6 +16,12 @@ updates:
       # The self-hosted AMD loader is approved for Monaco 0.52.x only (scripts/test-csp.mjs).
       - dependency-name: monaco-editor
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # The web curriculum tranche records its exact authoring toolchain in content and
+      # evidence (scripts/verify-web-executable-tranche.ts). Bump these deliberately.
+      - dependency-name: "@playwright/test"
+      - dependency-name: "@testing-library/react"
+      - dependency-name: "@testing-library/user-event"
+      - dependency-name: react-router
     groups:
       app-dependencies:
         applies-to: version-updates
