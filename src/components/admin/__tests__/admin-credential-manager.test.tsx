@@ -114,6 +114,34 @@ describe("administrator credential ceremony", () => {
     expect(screen.queryByText(plaintext)).not.toBeInTheDocument();
   });
 
+  it("restarts the thirty-second window when a credential is revealed again", async () => {
+    vi.useFakeTimers();
+    let reveals = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/security/fresh-mfa") return json({ ok: true });
+      reveals += 1;
+      return json({ credential: `${plaintext}-${reveals}`, provider: "nvidia_nim" });
+    }));
+    renderManager();
+    async function reveal() {
+      fireEvent.change(screen.getByLabelText(/authenticator code/i), { target: { value: "123456" } });
+      fireEvent.change(screen.getByLabelText("Recorded reason"), { target: { value: reason } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /Reveal for 30 seconds/i }));
+        for (let i = 0; i < 5; i += 1) await Promise.resolve();
+      });
+    }
+    await reveal();
+    expect(screen.getByText(`${plaintext}-1`)).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(20_000));
+    await reveal();
+    expect(screen.getByText(`${plaintext}-2`)).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(15_000));
+    expect(screen.getByText(`${plaintext}-2`)).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(15_000));
+    expect(screen.queryByText(`${plaintext}-2`)).not.toBeInTheDocument();
+  });
+
   it("sends replacement material only to the owner-bound mutation endpoint and clears the field", async () => {
     const replacement = "replacement-provider-material-5678";
     const calls: Array<{ url: string; body: Record<string, unknown>; method: string }> = [];
