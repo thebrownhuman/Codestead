@@ -13,10 +13,10 @@
   "hiddenTests": 240,
   "examEligibleItems": 0,
   "runtimeDigests": {
-    "c": "sha256:3bc346ca7ef503ed02ebc4e97aab9820f2603b849fab0b578739e743c02507d4",
-    "cpp": "sha256:f346344414e35aadd6ba58d6619059886ec11682777c73a04083db3cb49a6dc3",
-    "java": "sha256:e9c32a13f84d89058592d0c5a878ef99f9f59e5963ed889248f012dea1ab4b0a",
-    "python": "sha256:2ef4a65a5926c6e14a683b914ff19d42c0f6fd3ea447f5cda4b8542e670f6fad"
+    "c": "sha256:1c68279648016ab9ab1a45a716d45f75f692b1ef6d84861eeb81bd16cd312a91",
+    "cpp": "sha256:22d81b9d5037ce6ee960cf5cf142895f03bb4dc650ce1c9717b4dcf364c841cf",
+    "java": "sha256:6dca529b8a3253b7fbddcf4082ace50f124b6216bec8a5c51e6c38c16be7a6eb",
+    "python": "sha256:ba5d6a0974fd86857485334a6ffa5db919bffa369a29fee26179a27507980212"
   },
   "limitation": "AI-assisted module-scoped numeric kernels require independent skill-fit, idiom, oracle, safety, pedagogy, and accessibility review; this artifact is not publication approval."
 }
