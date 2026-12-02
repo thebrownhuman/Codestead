@@ -22,6 +22,10 @@ updates:
       - dependency-name: "@testing-library/react"
       - dependency-name: "@testing-library/user-event"
       - dependency-name: react-router
+      # PGlite 0.6 imports node:module into the browser SQL lesson bundle (webpack dev/e2e
+      # fails), and 0.5.8 already needs a Turbopack workaround in next.config.ts.
+      - dependency-name: "@electric-sql/pglite"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       app-dependencies:
         applies-to: version-updates
