@@ -4,32 +4,32 @@
     {
       "language": "c",
       "tag": "learncoding/runtime-c:local",
-      "digest": "sha256:1c68279648016ab9ab1a45a716d45f75f692b1ef6d84861eeb81bd16cd312a91",
-      "reference": "learncoding/runtime-c@sha256:1c68279648016ab9ab1a45a716d45f75f692b1ef6d84861eeb81bd16cd312a91"
+      "digest": "sha256:e82458b86f30c2425dd08327c80c8f96ac32d43c41484eeb93c767af7691175f",
+      "reference": "learncoding/runtime-c@sha256:e82458b86f30c2425dd08327c80c8f96ac32d43c41484eeb93c767af7691175f"
     },
     {
       "language": "cpp",
       "tag": "learncoding/runtime-cpp:local",
-      "digest": "sha256:22d81b9d5037ce6ee960cf5cf142895f03bb4dc650ce1c9717b4dcf364c841cf",
-      "reference": "learncoding/runtime-cpp@sha256:22d81b9d5037ce6ee960cf5cf142895f03bb4dc650ce1c9717b4dcf364c841cf"
+      "digest": "sha256:2f010ec0eb9b6d44392b26a3c44911a277c2b500d22282f085b4c5bcabc524d2",
+      "reference": "learncoding/runtime-cpp@sha256:2f010ec0eb9b6d44392b26a3c44911a277c2b500d22282f085b4c5bcabc524d2"
     },
     {
       "language": "java",
       "tag": "learncoding/runtime-java:local",
-      "digest": "sha256:6dca529b8a3253b7fbddcf4082ace50f124b6216bec8a5c51e6c38c16be7a6eb",
-      "reference": "learncoding/runtime-java@sha256:6dca529b8a3253b7fbddcf4082ace50f124b6216bec8a5c51e6c38c16be7a6eb"
+      "digest": "sha256:22a21373b33c877efdc7aac00d77db10b5eb47631c38fa54ac4aa35a266be3c6",
+      "reference": "learncoding/runtime-java@sha256:22a21373b33c877efdc7aac00d77db10b5eb47631c38fa54ac4aa35a266be3c6"
     },
     {
       "language": "javascript",
       "tag": "learncoding/runtime-javascript:local",
-      "digest": "sha256:fe5bd12d4e1a3e8ad84f36138a32aa57aabf34c67b6a6779924312459207c470",
-      "reference": "learncoding/runtime-javascript@sha256:fe5bd12d4e1a3e8ad84f36138a32aa57aabf34c67b6a6779924312459207c470"
+      "digest": "sha256:01b30f1582255abfc834db7fcc6bb5cec0f5724e3aa4bfacbe844a338cfb468e",
+      "reference": "learncoding/runtime-javascript@sha256:01b30f1582255abfc834db7fcc6bb5cec0f5724e3aa4bfacbe844a338cfb468e"
     },
     {
       "language": "python",
       "tag": "learncoding/runtime-python:local",
-      "digest": "sha256:ba5d6a0974fd86857485334a6ffa5db919bffa369a29fee26179a27507980212",
-      "reference": "learncoding/runtime-python@sha256:ba5d6a0974fd86857485334a6ffa5db919bffa369a29fee26179a27507980212"
+      "digest": "sha256:f6ad101b27aab2eb684afe3f470315872b81ecb1f8933b2f730ca4f29bfb4422",
+      "reference": "learncoding/runtime-python@sha256:f6ad101b27aab2eb684afe3f470315872b81ecb1f8933b2f730ca4f29bfb4422"
     }
   ]
 }

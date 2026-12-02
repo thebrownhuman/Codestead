@@ -14,15 +14,13 @@ export const postgresCiRuntimePolicy = Object.freeze({
   maximumTimeoutMinutes: 35,
   // Every integration file except the mail-delivery race suites is split into
   // integrationShardCount shards of the sorted file list (shard k takes the
-  // files whose 1-based position p has p % count === k). Shard 0 runs here;
-  // shards 1..count-1 run as parallel matrix shards under the same database
-  // gate, so every file still runs exactly once.
+  // files whose 1-based position p has p % count === k). All shards run as
+  // parallel matrix shards under the same database gate, so every file still
+  // runs exactly once. The postgres-integration job runs no integration file.
   integrationShardCount: 5,
-  livePg17IntegrationCommand:
-    "npm run test:integration -- $(find integration -maxdepth 1 -type f -name '*.integration.test.ts' ! -name 'mail-delivery-races-*.integration.test.ts' | LC_ALL=C sort | awk 'NR % 5 == 0')",
   integrationShardCommand:
     "npm run test:integration -- $(find integration -maxdepth 1 -type f -name '*.integration.test.ts' ! -name 'mail-delivery-races-*.integration.test.ts' | LC_ALL=C sort | awk -v shard=${{ matrix.shard }} 'NR % 5 == shard')",
-  integrationMatrixShards: Object.freeze([1, 2, 3, 4]),
+  integrationMatrixShards: Object.freeze([0, 1, 2, 3, 4]),
   mailRacesIntegrationCommand:
     "npm run test:integration -- integration/mail-delivery-races-${{ matrix.part }}.integration.test.ts",
   mailRacesIntegrationParts: Object.freeze(["claims", "sweeper", "deletion"]),
@@ -32,8 +30,19 @@ export const postgresCiRuntimePolicy = Object.freeze({
     "    needs: changes",
     "    if: needs.changes.outputs.database == 'true'",
   ]),
+  // The migration harnesses run in the postgres-migrations matrix: one leg per
+  // major, each installing only its own pinned packages. The combined
+  // installCommand is the logical install across both legs; the projection
+  // below rebuilds it from the validated matrix include.
+  pg17Packages:
+    "postgresql-17=17.11-1.pgdg24.04+2 postgresql-client-17=17.11-1.pgdg24.04+2",
+  pg18Packages:
+    "postgresql-18=18.6-1.pgdg24.04+2 postgresql-client-18=18.6-1.pgdg24.04+2",
   installCommand:
     "sudo apt-get install --yes --no-install-recommends postgresql-17=17.11-1.pgdg24.04+2 postgresql-client-17=17.11-1.pgdg24.04+2 postgresql-18=18.6-1.pgdg24.04+2 postgresql-client-18=18.6-1.pgdg24.04+2",
+  matrixInstallCommand:
+    "sudo apt-get install --yes --no-install-recommends ${{ matrix.packages }}",
+  integrationJobTimeoutMinutes: 20,
   dockerPg17Image:
     "postgres:17-bookworm@sha256:4f736ae292687621d4dbe0d499ffd024a36bd2ee7d8ca6f2ccd4c800f047b394",
   dockerPg17IntegrationCommand:
@@ -264,7 +273,6 @@ export function projectPostgresCiProjectionContract(
   assertCanonicalContract(contract);
   const {
     runner,
-    livePg17IntegrationCommand,
     dockerPg17Image,
     dockerPg17IntegrationCommand,
     installCommand,
@@ -282,8 +290,6 @@ export function projectPostgresCiProjectionContract(
         (script) => `      - run: npm run ${script}`,
       ),
     ),
-    livePg17IntegrationLine:
-      `      - run: ${livePg17IntegrationCommand}`,
     dockerPg17PullLine: `      - run: docker pull ${dockerPg17Image}`,
     dockerPg17IntegrationLine: `      - run: ${dockerPg17IntegrationCommand}`,
     installLine: `          ${installCommand}`,
@@ -372,14 +378,12 @@ function assertCanonicalPostgresInstallAndRuntimeMajors(
 ) {
   const { productionMajor, targetedMajor } = postgresCiRuntimePolicy;
   const expected = projectPostgresCiProjectionContract(contract);
-  const livePg17IntegrationLines =
+  assert.deepEqual(
     postgresProjection.match(
       /^      - run: (?:\S+=\S+ )*npm run test:integration(?: .*)?$/gmu,
-    ) ?? [];
-  assert.deepEqual(
-    livePg17IntegrationLines,
-    [expected.livePg17IntegrationLine],
-    "the live PostgreSQL 17 integration gate must appear exactly once",
+    ) ?? [],
+    [],
+    "integration files must run only in the integration shard and mail-race jobs",
   );
   const dockerPostgresPullLines =
     postgresProjection.match(/^      - run: docker pull postgres:\S+$/gmu) ??
@@ -413,9 +417,6 @@ function assertCanonicalPostgresInstallAndRuntimeMajors(
     [expected.installLine],
     "the canonical install must contain exactly PostgreSQL 17 and PostgreSQL 18 once",
   );
-  const liveIntegrationIndex = postgresProjection.indexOf(
-    expected.livePg17IntegrationLine,
-  );
   const dockerPullIndex = postgresProjection.indexOf(
     expected.dockerPg17PullLine,
   );
@@ -424,8 +425,8 @@ function assertCanonicalPostgresInstallAndRuntimeMajors(
   );
   const installIndex = postgresProjection.indexOf(expected.installLine);
   assert.ok(
-    liveIntegrationIndex >= 0 && dockerPullIndex > liveIntegrationIndex,
-    "the live PostgreSQL 17 integration gate must precede the pinned Docker PostgreSQL 17 pull",
+    dockerPullIndex >= 0,
+    "the pinned Docker PostgreSQL 17 pull must be present",
   );
   assert.ok(
     dockerPullIndex >= 0 && dockerIntegrationIndex > dockerPullIndex,
@@ -552,6 +553,160 @@ export function assertPostgresCiProjectionContract(
     lastRegistrationIndex >= 0 && installIndex > lastRegistrationIndex,
     "all PostgreSQL registration scripts must run before installation",
   );
+}
+
+function extractWorkflowJob(workflow, jobId) {
+  const jobs = [
+    ...workflow.matchAll(
+      new RegExp(
+        String.raw`^  ${jobId}:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:\n|(?![\s\S]))`,
+        "gmu",
+      ),
+    ),
+  ];
+  assert.equal(jobs.length, 1, `workflow must define ${jobId} exactly once`);
+  // Blank lines and comment-only lines carry no executable behavior; dropping
+  // them also drops the comments that precede the next job.
+  return jobs[0][1]
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !/^\s*#/u.test(line))
+    .map((line) => `${line}\n`)
+    .join("");
+}
+
+function splitJobHeader(job, jobId) {
+  const stepsIndex = job.indexOf("    steps:\n");
+  assert.ok(stepsIndex >= 0, `${jobId} must declare steps`);
+  assert.equal(
+    job.indexOf("    steps:\n", stepsIndex + 1),
+    -1,
+    `${jobId} must declare steps once`,
+  );
+  return {
+    header: job.slice(0, stepsIndex),
+    steps: job.slice(stepsIndex + "    steps:\n".length),
+  };
+}
+
+// The reviewed PostgreSQL CI gate is split across two jobs:
+// postgres-integration runs the registration and role contracts plus the
+// disposable Docker least-privilege gate, and postgres-migrations runs the
+// PostgreSQL 17 and PostgreSQL 18 migration harnesses as one matrix leg per
+// major. This helper validates the parts that only exist because of the split
+// (both job headers, the matrix include, and the per-step major selectors), then
+// returns the logical single-job projection that the migration contracts check:
+// the postgres-migrations job header, the postgres-integration steps, and the
+// postgres-migrations steps with each validated selector removed and the matrix
+// install rebuilt from the validated include.
+export function extractPostgresCiProjection(workflow) {
+  assert.equal(typeof workflow, "string", "workflow must be a string");
+  const {
+    runner,
+    databaseGateLines,
+    pg17Packages,
+    pg18Packages,
+    installCommand,
+    matrixInstallCommand,
+    integrationJobTimeoutMinutes,
+    maximumTimeoutMinutes,
+    productionMajor,
+    targetedMajor,
+  } = postgresCiRuntimePolicy;
+  assert.equal(
+    installCommand,
+    `sudo apt-get install --yes --no-install-recommends ${pg17Packages} ${pg18Packages}`,
+    "the logical install must be exactly the two pinned matrix legs",
+  );
+
+  const integration = splitJobHeader(
+    extractWorkflowJob(workflow, "postgres-integration"),
+    "postgres-integration",
+  );
+  assert.equal(
+    integration.header,
+    [
+      `    runs-on: ${runner}`,
+      `    timeout-minutes: ${integrationJobTimeoutMinutes}`,
+      ...databaseGateLines,
+      "",
+    ].join("\n"),
+    "postgres-integration must keep the reviewed runner, timeout and database gate",
+  );
+
+  const migrations = splitJobHeader(
+    extractWorkflowJob(workflow, "postgres-migrations"),
+    "postgres-migrations",
+  );
+  const migrationJobProperties = [
+    `    runs-on: ${runner}`,
+    `    timeout-minutes: ${maximumTimeoutMinutes}`,
+    ...databaseGateLines,
+  ];
+  assert.equal(
+    migrations.header,
+    [
+      '    name: "database: migration harnesses (${{ matrix.postgres }})"',
+      ...migrationJobProperties,
+      "    strategy:",
+      "      fail-fast: false",
+      "      matrix:",
+      "        include:",
+      `          - postgres: pg${productionMajor}`,
+      `            packages: ${pg17Packages}`,
+      `          - postgres: pg${targetedMajor}`,
+      `            packages: ${pg18Packages}`,
+      "",
+    ].join("\n"),
+    "postgres-migrations must keep the reviewed header and one pinned leg per major",
+  );
+
+  const stepLines = migrations.steps.split("\n");
+  const projectedSteps = [];
+  let selectorCount = 0;
+  let runtimeCount = 0;
+  for (let index = 0; index < stepLines.length; index += 1) {
+    const line = stepLines[index];
+    if (/^\s+["']?if["']?\s*:/u.test(line)) {
+      assert.fail(
+        "postgres-migrations step conditions must directly follow their PostgreSQL runtime step",
+      );
+    }
+    if (line === `          ${matrixInstallCommand}`) {
+      projectedSteps.push(`          ${installCommand}`);
+      continue;
+    }
+    projectedSteps.push(line);
+    const runtime = line.match(
+      /^      - run: POSTGRES_(\d+)_BIN=\/usr\/lib\/postgresql\/\d+\/bin npm run \S+$/u,
+    );
+    if (runtime === null) continue;
+    runtimeCount += 1;
+    assert.equal(
+      stepLines[index + 1],
+      `        if: matrix.postgres == 'pg${runtime[1]}'`,
+      "each PostgreSQL runtime step must run only on its own major's matrix leg",
+    );
+    selectorCount += 1;
+    index += 1;
+  }
+  assert.equal(
+    selectorCount,
+    runtimeCount,
+    "every matrix selector must belong to a PostgreSQL runtime step",
+  );
+  assert.equal(
+    migrations.steps.split(`          ${matrixInstallCommand}\n`).length,
+    2,
+    "postgres-migrations must install its matrix leg's packages exactly once",
+  );
+
+  return [
+    ...migrationJobProperties,
+    "    steps:",
+    `${integration.steps.replace(/\n$/u, "")}`,
+    `${projectedSteps.join("\n").replace(/\n$/u, "")}`,
+    "",
+  ].join("\n");
 }
 
 export const mailRetentionRedaction0063CiContract = Object.freeze({

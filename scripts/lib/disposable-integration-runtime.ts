@@ -134,7 +134,6 @@ const INTEGRATION_FAILURE_REASONS = Object.freeze({
   "migration-journal": "migration_journal_failed",
   "loopback-port": "loopback_port_failed",
   "harness-start": "harness_start_failed",
-  "role-boundary-self-test": "role_boundary_self_test_failed",
   "postgres-readiness": "postgres_readiness_failed",
   "initial-bootstrap": "role_reconciliation_failed",
   "initial-negative-probes": "role_boundary_verification_failed",

@@ -67,7 +67,7 @@ export function assertMailDispatchBinding0064PostgresProjection(
   for (const command of [
     `npm run ${registrationScript}`,
     `npm run ${roleContractScript}`,
-    "npm run test:integration",
+    "CODESTEAD_DISPOSABLE_HOST=1 bash infra/tests/database-least-privilege-integration.sh",
     pg18Command,
   ]) {
     assert.equal(
@@ -94,8 +94,8 @@ export function assertMailDispatchBinding0064PostgresProjection(
   const roleContractIndex = postgresProjection.indexOf(
     `      - run: npm run ${roleContractScript}`,
   );
-  const pinnedPg17Index = postgresProjection.indexOf(
-    "      - run: npm run test:integration",
+  const leastPrivilegeIndex = postgresProjection.indexOf(
+    "      - run: CODESTEAD_DISPOSABLE_HOST=1 bash infra/tests/database-least-privilege-integration.sh",
   );
   const installIndex = postgresProjection.indexOf(installCommand);
   const pg18RedactionIndex = postgresProjection.indexOf(
@@ -122,12 +122,12 @@ export function assertMailDispatchBinding0064PostgresProjection(
     "the 0064 role manifest must be checked after static registration",
   );
   assert.ok(
-    pinnedPg17Index > roleContractIndex,
-    "the pinned PostgreSQL 17 integration suite must follow lightweight gates",
+    leastPrivilegeIndex > roleContractIndex,
+    "the Docker PostgreSQL 17 least-privilege gate must follow lightweight gates",
   );
   assert.ok(
-    installIndex > pinnedPg17Index,
-    "the pinned PostgreSQL 17 Docker suite must run before native PG installation",
+    installIndex > leastPrivilegeIndex,
+    "the Docker PostgreSQL 17 least-privilege gate must run before native PG installation",
   );
   assert.ok(
     pg18BindingIndex > installIndex,

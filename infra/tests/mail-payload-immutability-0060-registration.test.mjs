@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { extractPostgresCiProjection } from "./mail-retention-redaction-0063-ci-contract.mjs";
 
 const read = (relativePath) =>
   readFileSync(new URL(`../../${relativePath}`, import.meta.url), "utf8");
@@ -41,14 +42,12 @@ assert.equal(
   "npm run check must execute the 0060/0062 registration guard exactly once",
 );
 
-const postgresJob = workflow.match(
-  /^  postgres-integration:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:\n|(?![\s\S]))/mu,
-)?.[0] ?? "";
+const postgresJob = extractPostgresCiProjection(workflow);
 
 assert.match(
   postgresJob,
-  /^  postgres-integration:\n    runs-on: ubuntu-24\.04\n/mu,
-  "the 0060/0062 gate must remain in the PostgreSQL integration job",
+  /^    runs-on: ubuntu-24\.04\n/u,
+  "the 0060/0062 gate must remain in the PostgreSQL CI jobs",
 );
 assert.doesNotMatch(postgresJob, /continue-on-error:/u);
 

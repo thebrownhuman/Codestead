@@ -107,23 +107,23 @@
         "reports": [
           {
             "path": "docs/evidence/dsa-parity-runtime-2026-07-12.json",
-            "sha256": "a52e7cced21c032bdbcac293eb3d616f7396a15072741b9512e2d1ae758a0a29"
+            "sha256": "912cda8abf6e31b43960b048818d55e7836cec0eee7d51431560525d4686e385"
           },
           {
             "path": "docs/evidence/c-cpp-executable-runtime-2026-07-12.json",
-            "sha256": "140abcc5f92249bc41ad840f0da71cb7909b3b3bb1c0670e5bf7e884169b713f"
+            "sha256": "eb119cc1e567ed5f9caa117b705cec7bd10e12923947d423b59f1269d9b48060"
           },
           {
             "path": "docs/evidence/java-python-executable-runtime-2026-07-12.json",
-            "sha256": "0056f8e7ebd09b55dc827f85879d22f99e1a14cad935fe890ba2c7aea194cd81"
+            "sha256": "c90300c05d3fbc4baff38f6edd40a087e8df388ad6f58e2fcbfafc5482fd2145"
           },
           {
             "path": "docs/evidence/ai-code-executable-runtime-2026-07-12.json",
-            "sha256": "1ec6c9d171278bdd49bc0af59ca0c00d1914ca51961b015e6720b7c92fab7610"
+            "sha256": "ab26b7c7e492d3d8e5dde78fb4d146b0f8295ef2a577ee87ca69548961f1fe25"
           },
           {
             "path": "docs/evidence/web-executable-runtime-2026-07-12.json",
-            "sha256": "f4822b52906dae0750aee4dfe03dadecda8a98d506a0e6fe86b73c01b7c47c87"
+            "sha256": "99042253fad854a0a34aa4c505fc3aeb2f658686cb7ecd095e02e78c70a3738a"
           }
         ]
       }

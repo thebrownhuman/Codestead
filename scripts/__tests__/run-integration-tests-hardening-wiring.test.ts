@@ -43,9 +43,13 @@ describe("integration runner hardening wiring", () => {
     expect(source).not.toContain("Signal cleanup reports");
     expect(source).toContain('failureReporter.enter("migration-journal")');
     expect(source).toContain('failureReporter.enter("loopback-port")');
-    expect(source).toContain(
-      'failureReporter.enter("role-boundary-self-test")',
+    // The role-boundary self-test runs once in the db-roles job, not in
+    // every integration harness.
+    expect(source).not.toContain("role-boundary-self-test");
+    expect(source).toMatch(
+      /parseDisposableIntegrationTopologyMode\(\s*process\.env\.INTEGRATION_TOPOLOGY,\s*\)/u,
     );
+    expect(source).toContain("topology: topologyMode,");
     expect(source).toContain('failureReporter.enter("postgres-readiness")');
     expect(source).toContain("failureReporter.enter(phase)");
     expect(source).toContain('failureReporter.enter("reset-capability-install")');
@@ -140,14 +144,24 @@ describe("integration runner hardening wiring", () => {
     const harnessIndex = source.indexOf(
       "await runWithDisposableIntegrationHarness",
     );
-    const harnessCallbackIndex = source.indexOf(
-      "async ({ taskHomeDirectory, postgresMajor })",
-      harnessIndex,
+    const topologyModeIndex = source.indexOf(
+      "const topologyMode = parseDisposableIntegrationTopologyMode(",
     );
-    const roleBoundaryIndex = source.indexOf(
-      "scripts/database-role-boundaries.test.mjs",
+    expect(topologyModeIndex).toBeGreaterThan(0);
+    expect(topologyModeIndex).toBeLessThan(harnessIndex);
+    expect(source).not.toContain("scripts/database-role-boundaries.test.mjs");
+    const roleBoundaryLauncher = await readFile(
+      path.resolve(process.cwd(), "scripts/run-database-role-boundaries-tests.ts"),
+      "utf8",
     );
-    expect(roleBoundaryIndex).toBeGreaterThan(harnessCallbackIndex);
+    expect(roleBoundaryLauncher).toContain('"database-role-boundaries.test.mjs"');
+    expect(roleBoundaryLauncher).toContain('lane("role-boundary", boundaryTest)');
+    const workflow = await readFile(
+      path.resolve(process.cwd(), ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    expect(workflow.match(/^      - run: npm run test:database-role-boundaries$/gmu))
+      .toHaveLength(1);
   });
 
   it("keeps the reset journal proof anchored when cwd is unrelated", async () => {

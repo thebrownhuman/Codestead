@@ -414,14 +414,11 @@ assert.match(
 
 if (!staticOnly) {
   const currentPostgresJob =
-    workflow.match(
-      /^  postgres-integration:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:\n|(?![\s\S]))/mu,
-    )?.[0] ?? "";
+    postgresCiProjectionModule.extractPostgresCiProjection(workflow);
   const postgresJob =
     projectHistoricalPostgresCiProjection(currentPostgresJob);
-  const liveIntegrationLine =
-    postgresCiProjectionModule.projectPostgresCiProjectionContract()
-      .livePg17IntegrationLine;
+  const { dockerPg17PullLine, dockerPg17IntegrationLine } =
+    postgresCiProjectionModule.projectPostgresCiProjectionContract();
   const replaceProjectionExactly = (projection, before, after) => {
     assert.equal(
       projection.split(before).length,
@@ -440,6 +437,83 @@ if (!staticOnly) {
     () => assertHistoricalProjection(postgresJob),
     "the historical 0063 contract must accept an ordered reviewed suffix",
   );
+  const replaceWorkflowExactly = (before, after) => {
+    assert.equal(
+      workflow.split(before).length,
+      2,
+      `self-test workflow anchor must be unique: ${before}`,
+    );
+    return workflow.replace(before, after);
+  };
+  const pg17SelectorStep = [
+    "      - run: POSTGRES_17_BIN=/usr/lib/postgresql/17/bin npm run test:mail-retention-redaction-0063",
+    "        if: matrix.postgres == 'pg17'",
+  ].join("\n");
+  for (const [label, mutatedWorkflow, expectedMessage] of [
+    [
+      "a PostgreSQL 17 harness cannot run on the PostgreSQL 18 leg",
+      replaceWorkflowExactly(
+        pg17SelectorStep,
+        pg17SelectorStep.replace("'pg17'", "'pg18'"),
+      ),
+      /must run only on its own major's matrix leg/u,
+    ],
+    [
+      "a PostgreSQL harness cannot run on every matrix leg",
+      replaceWorkflowExactly(
+        pg17SelectorStep,
+        pg17SelectorStep.split("\n")[0],
+      ),
+      /must run only on its own major's matrix leg/u,
+    ],
+    [
+      "a free-standing step condition cannot be added",
+      replaceWorkflowExactly(
+        "      - run: npm ci\n      - name: Install PostgreSQL ${{ matrix.postgres }}",
+        "      - run: npm ci\n        if: matrix.postgres == 'pg18'\n      - name: Install PostgreSQL ${{ matrix.postgres }}",
+      ),
+      /step conditions must directly follow their PostgreSQL runtime step/u,
+    ],
+    [
+      "the matrix legs keep their reviewed package pins",
+      replaceWorkflowExactly(
+        "            packages: postgresql-18=18.6-1.pgdg24.04+2 postgresql-client-18=18.6-1.pgdg24.04+2",
+        "            packages: postgresql-18 postgresql-client-18",
+      ),
+      /one pinned leg per major/u,
+    ],
+    [
+      "the matrix cannot fail fast",
+      replaceWorkflowExactly(
+        "      fail-fast: false\n      matrix:\n        include:\n          - postgres: pg17",
+        "      fail-fast: true\n      matrix:\n        include:\n          - postgres: pg17",
+      ),
+      /one pinned leg per major/u,
+    ],
+    [
+      "the matrix install cannot be removed",
+      replaceWorkflowExactly(
+        "          sudo apt-get install --yes --no-install-recommends ${{ matrix.packages }}\n",
+        "",
+      ),
+      /install its matrix leg's packages exactly once/u,
+    ],
+    [
+      "postgres-integration keeps its reviewed header",
+      replaceWorkflowExactly(
+        "  postgres-integration:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 20\n",
+        "  postgres-integration:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 20\n    continue-on-error: true\n",
+      ),
+      /postgres-integration must keep the reviewed runner, timeout and database gate/u,
+    ],
+  ]) {
+    assert.throws(
+      () => postgresCiProjectionModule.extractPostgresCiProjection(mutatedWorkflow),
+      expectedMessage,
+      label,
+    );
+  }
+
   const expectProjectionRejected = (label, projection, expectedMessage) => {
     assert.throws(
       () => assertHistoricalProjection(projection),
@@ -495,40 +569,31 @@ if (!staticOnly) {
     /timeout-minutes/u,
   );
   expectProjectionRejected(
-    "the live PostgreSQL 17 integration gate cannot be removed",
+    "integration files cannot run in the PostgreSQL migration jobs",
     replaceProjectionExactly(
       postgresJob,
-      `${liveIntegrationLine}\n`,
-      "",
+      `${dockerPg17PullLine}\n`,
+      `      - run: npm run test:integration -- integration/example.integration.test.ts\n${dockerPg17PullLine}\n`,
     ),
-    /live PostgreSQL 17 integration gate must appear exactly once/u,
+    /integration files must run only in the integration shard and mail-race jobs/u,
   );
   expectProjectionRejected(
-    "the live PostgreSQL 17 integration gate cannot become a PostgreSQL 18 run",
+    "the pinned Docker PostgreSQL 17 pull cannot be removed",
+    replaceProjectionExactly(postgresJob, `${dockerPg17PullLine}\n`, ""),
+    /pinned Docker PostgreSQL 17 integration image must appear exactly once/u,
+  );
+  expectProjectionRejected(
+    "the Docker PostgreSQL 17 pull must precede its least-privilege gate",
     replaceProjectionExactly(
-      postgresJob,
-      liveIntegrationLine,
-      liveIntegrationLine.replace(
-        "      - run: ",
-        "      - run: POSTGRES_18_BIN=/usr/lib/postgresql/18/bin ",
+      replaceProjectionExactly(
+        postgresJob,
+        `${dockerPg17PullLine}\n`,
+        "",
       ),
+      `${dockerPg17IntegrationLine}\n`,
+      `${dockerPg17IntegrationLine}\n${dockerPg17PullLine}\n`,
     ),
-    /live PostgreSQL 17 integration gate must appear exactly once/u,
-  );
-  expectProjectionRejected(
-    "the live PostgreSQL 17 integration gate must precede the pinned Docker pull",
-    replaceProjectionExactly(
-      postgresJob,
-      [
-        liveIntegrationLine,
-        "      - run: docker pull postgres:17-bookworm@sha256:4f736ae292687621d4dbe0d499ffd024a36bd2ee7d8ca6f2ccd4c800f047b394",
-      ].join("\n"),
-      [
-        "      - run: docker pull postgres:17-bookworm@sha256:4f736ae292687621d4dbe0d499ffd024a36bd2ee7d8ca6f2ccd4c800f047b394",
-        liveIntegrationLine,
-      ].join("\n"),
-    ),
-    /live PostgreSQL 17 integration gate must precede the pinned Docker PostgreSQL 17 pull/u,
+    /Docker PostgreSQL 17 pull must precede its integration gate/u,
   );
   expectProjectionRejected(
     "PostgreSQL 16 cannot re-enter the matrix",
@@ -627,10 +692,10 @@ if (!staticOnly) {
     "an undeclared registration gate cannot masquerade as evidence",
     replaceProjectionExactly(
       postgresJob,
-      liveIntegrationLine,
+      dockerPg17PullLine,
       [
         "      - run: npm run test:future-mail-gate:registration",
-        liveIntegrationLine,
+        dockerPg17PullLine,
       ].join("\n"),
     ),
     /registration scripts/u,
@@ -666,12 +731,12 @@ if (!staticOnly) {
           "    timeout-minutes: 20",
           "    timeout-minutes: 35",
         ),
-        liveIntegrationLine,
+        dockerPg17PullLine,
         [
           "      - run: npm run test:self-test-0064:registration",
           "      - run: npm run test:self-test-0065:registration",
           "      - run: npm run test:self-test-restore:registration",
-          liveIntegrationLine,
+          dockerPg17PullLine,
         ].join("\n"),
       ),
       "      - run: POSTGRES_18_BIN=/usr/lib/postgresql/18/bin npm run test:mail-delivery-scope-0059",

@@ -22,10 +22,9 @@ import { allocateDisposableLoopbackPort } from
   "./lib/disposable-loopback-port.mjs";
 import { withDisposableIntegrationReset } from
   "./lib/disposable-integration-reset";
-import { buildDisposableToolEnvironment } from
-  "./lib/disposable-tool-environment";
 import {
   migrationJournalEntryCount,
+  parseDisposableIntegrationTopologyMode,
   runDisposableIntegrationReleaseCycles,
 } from "./lib/disposable-integration-topology";
 import {
@@ -485,6 +484,11 @@ async function main() {
     }
   }
 
+  // CI test shards set INTEGRATION_TOPOLOGY=single; unset means the full
+  // two-release replay proof. Parse before starting any container.
+  const topologyMode = parseDisposableIntegrationTopologyMode(
+    process.env.INTEGRATION_TOPOLOGY,
+  );
   failureReporter.enter("migration-journal");
   const expectedJournalCount = await expectedMigrationJournalCount();
   const suffix = randomBytes(6).toString("hex");
@@ -556,22 +560,8 @@ async function main() {
     writeError: (message) => process.stderr.write(`${message}\n`),
     ...(requestedImage === undefined ? {} : { requestedImage }),
   }, async ({ taskHomeDirectory, postgresMajor }) => {
-    const toolEnvironment = buildDisposableToolEnvironment(
-      process.env,
-      taskHomeDirectory,
-    );
-    failureReporter.enter("role-boundary-self-test");
-    await run(process.execPath, [
-      "--test",
-      path.resolve(
-        process.cwd(),
-        "scripts/database-role-boundaries.test.mjs",
-      ),
-    ], {
-      childController,
-      env: toolEnvironment,
-      secrets,
-    });
+    // The pure role-boundary self-test runs once per CI run in the db-roles
+    // job (npm run test:database-role-boundaries, lane "role-boundary").
     failureReporter.enter("postgres-readiness");
     await waitForPostgres(databaseUrl, postgresMajor);
 
@@ -593,9 +583,11 @@ async function main() {
       database,
       credentials: roleCredentials,
     };
-    // Mirror two complete releases, including negative probes before each
-    // migration and application-object boundary verification after reconciliation.
+    // Mirror two complete releases ("full"), or only the initial release
+    // ("single"), including negative probes before each migration and
+    // application-object boundary verification after reconciliation.
     await runDisposableIntegrationReleaseCycles({
+      topology: topologyMode,
       expectedJournalCount,
       reconcileRoles: () => reconcileDisposableIntegrationRoles(topology),
       verifyRoleBoundaries: (requireApplicationObjects) => (

@@ -8,6 +8,14 @@ updates:
       time: "03:30"
       timezone: Asia/Kolkata
     open-pull-requests-limit: 1
+    ignore:
+      # Major upgrades (TypeScript 7, ESLint 10, jsdom, ...) need a planned migration,
+      # not a monthly grouped bump. Security updates are unaffected.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # The self-hosted AMD loader is approved for Monaco 0.52.x only (scripts/test-csp.mjs).
+      - dependency-name: monaco-editor
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       app-dependencies:
         applies-to: version-updates
