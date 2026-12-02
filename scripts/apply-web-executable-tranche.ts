@@ -31,9 +31,9 @@ const retainedNode = new Set<string>(WEB_RETAINED_NODE_SKILLS);
 
 const browserPin = {
   name: "chromium" as const,
-  revision: "1228",
-  version: "149.0.7827.55",
-  playwrightVersion: "1.61.1",
+  revision: "1255",
+  version: "159.0.8154.6",
+  playwrightVersion: "1.65.1",
 };
 
 function stable(value: unknown): string {

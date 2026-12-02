@@ -89,9 +89,9 @@ const courseIds = new Set<WebCourseId>(["html", "css", "javascript", "react"]);
 const nodeTag = "learncoding/runtime-javascript:local";
 const expectedNodeVersion = "v22.23.3";
 const expectedBrowser = {
-  playwrightVersion: "1.61.1",
-  revision: "1228",
-  version: "149.0.7827.55",
+  playwrightVersion: "1.65.1",
+  revision: "1255",
+  version: "159.0.8154.6",
   esbuildVersion: "0.25.12",
 };
 const retainedNode = new Set<string>(WEB_RETAINED_NODE_SKILLS);
