@@ -152,7 +152,7 @@ test("seed and bootstrap proof uses explicit unique identities and an exact repl
 test("workflow installs and harness refuses drift from reviewed Docker and Compose versions", () => {
   assert.match(
     job,
-    /docker\/setup-compose-action@112d3e30db3bf437d207fea57f22510569d1ab97[^\n]*# v2\.0\.0/u,
+    /docker\/setup-compose-action@54042514f505b273907334ae2b9cdbb9a0213c1a[^\n]*# v2\.4\.0/u,
   );
   assert.match(job, /version: v5\.3\.1/u);
   assert.match(job, /download\.docker\.com\/linux\/ubuntu\/gpg/u);

@@ -1160,7 +1160,7 @@ const aptTimeoutProjection = [
 ];
 
 const checkoutProjection = [
-  "      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0",
+  "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
   "        with:",
   "          persist-credentials: false",
 ];
@@ -1169,13 +1169,13 @@ const applicationCheckoutProjection = [
   "          fetch-depth: 0",
 ];
 const setupNodeProjection = [
-  "      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0",
+  "      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0",
   "        with:",
   "          node-version: 22.23.1",
   "          cache: npm",
 ];
 const dockerSetupProjection = [
-  "      - uses: docker/setup-docker-action@6d7cfa65f60a9dda7b46e5513fa982536f3c9877 # v5.3.0",
+  "      - uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0",
   "        with:",
   "          set-host: true",
   "          daemon-config: |",
@@ -1241,7 +1241,7 @@ const topologyDockerProjection = [
   "            containerd.io \\",
   "            docker-buildx-plugin",
   "          sudo systemctl enable --now docker.service",
-  "      - uses: docker/setup-compose-action@112d3e30db3bf437d207fea57f22510569d1ab97 # v2.0.0",
+  "      - uses: docker/setup-compose-action@54042514f505b273907334ae2b9cdbb9a0213c1a # v2.4.0",
   "        with:",
   "          version: v5.3.1",
   "      - run: |",
@@ -1277,7 +1277,7 @@ const applicationImageTrivyProjection = [
   '      - run: trivy image --cache-dir "$APP_IMAGE_TRIVY_CACHE_DIR" --download-java-db-only',
 ];
 const applicationImageEvidenceUploadProjection = [
-  "      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2",
+  "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
   "        if: always()",
   "        with:",
   "          name: application-image-release-evidence",
@@ -1293,7 +1293,7 @@ const applicationImageEvidenceUploadProjection = [
 ];
 function runtimeEvidenceUploadProjection(artifactName) {
   return [
-    "      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2",
+    "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
     "        if: always()",
     "        with:",
     `          name: ${artifactName}`,
@@ -1412,11 +1412,11 @@ const playwrightCacheProjection = (suffix) => [
   "          printf '%s\\n' 'APT::Keep-Downloaded-Packages \"true\";' 'Binary::apt::APT::Keep-Downloaded-Packages \"true\";' | sudo tee /etc/apt/apt.conf.d/99-ci-cache >/dev/null",
   "          printf 'image=%s\\n' \"$ImageVersion\" >> \"$GITHUB_OUTPUT\"",
   "        id: apt-cache-config",
-  "      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0",
+  "      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0",
   "        with:",
   "          path: /var/cache/apt/archives/*.deb",
   "          key: apt-playwright-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.apt-cache-config.outputs.image }}-${{ steps.playwright-version.outputs.version }}-" + suffix,
-  "      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0",
+  "      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0",
   "        id: playwright-cache",
   "        with:",
   "          path: ~/.cache/ms-playwright",
@@ -1425,7 +1425,7 @@ const playwrightCacheProjection = (suffix) => [
 const trivyCacheProjection = (directory) => [
   '      - run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"',
   "        id: trivy-day",
-  "      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0",
+  "      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0",
   "        with:",
   `          path: \${{ runner.temp }}/${directory}`,
   "          key: trivy-db-v0.69.3-${{ steps.trivy-day.outputs.day }}",
@@ -1622,7 +1622,7 @@ const reviewedJobContracts = new Map([
       ...setupNodeProjection,
       "      - run: npm ci",
       `      - run: ${unitShardRun}`,
-      "      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2",
+      "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
       "        with:",
       "          name: unit-blob-${{ matrix.shard }}",
       "          path: .vitest-reports/",
@@ -1641,7 +1641,7 @@ const reviewedJobContracts = new Map([
       ...checkoutProjection,
       ...setupNodeProjection,
       "      - run: npm ci",
-      "      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0",
+      "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2",
       "        with:",
       "          pattern: unit-blob-*",
       "          path: .vitest-reports",
@@ -2052,7 +2052,7 @@ const reviewedJobContracts = new Map([
       "        if: steps.playwright-cache.outputs.cache-hit == 'true'",
       "        timeout-minutes: 10",
       "      - run: npm run ${{ matrix.verify }}",
-      "      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2",
+      "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
       "        if: failure() && matrix.group == 'web'",
       "        with:",
       "          name: web-evidence-differing-candidate",
@@ -2061,7 +2061,7 @@ const reviewedJobContracts = new Map([
       "          retention-days: 14",
       "      - run: npm run ${{ matrix.apply }}",
       "        if: failure()",
-      "      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2",
+      "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
       "        if: failure()",
       "        with:",
       "          name: ${{ matrix.group }}-evidence-regenerated",
@@ -2098,7 +2098,7 @@ const reviewedJobContracts = new Map([
       "      - run: npm run runtime:inspect",
       "        working-directory: services/runner",
       "      - run: npm run dsa:parity:verify -- --shard=${{ matrix.shard }}/2",
-      "      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2",
+      "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
       "        if: always()",
       "        with:",
       "          name: dsa-parity-shard-${{ matrix.shard }}",
@@ -2121,7 +2121,7 @@ const reviewedJobContracts = new Map([
       ...checkoutProjection,
       ...setupNodeProjection,
       "      - run: npm ci",
-      "      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0",
+      "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2",
       "        with:",
       "          pattern: dsa-parity-shard-*",
       "          path: services/runner/dist/dsa-parity-shards",
@@ -2129,7 +2129,7 @@ const reviewedJobContracts = new Map([
       "      - run: npm run dsa:parity:verify -- --merge-shards=2",
       "      - run: npm run dsa:parity:evidence:apply -- --merge-shards=2",
       "        if: failure()",
-      "      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2",
+      "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
       "        if: failure()",
       "        with:",
       "          name: dsa-parity-evidence-regenerated",
@@ -2907,7 +2907,7 @@ function runAdversarialSelfTests(document) {
 
   const productionStep = `      - run: ${productionE2eRun}`;
   const checkoutStep =
-    "      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0";
+    "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
   const productionCheckout = `${checkoutStep}\n        with:\n          persist-credentials: false`;
   const productionStepsAnchor =
     "  backup-production-e2e:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    needs: changes\n" + parkedBackupCondition + "\n    steps:\n" + aptTimeoutProjection.join("\n") + "\n";
