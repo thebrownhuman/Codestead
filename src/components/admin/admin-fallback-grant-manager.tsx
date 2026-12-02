@@ -47,10 +47,13 @@ type ResponseBody = {
   } | null;
 };
 
-function tomorrowLocal(): string {
-  const tomorrow = new Date(Date.now() + 24 * 60 * 60_000);
-  const local = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 60_000);
+function localDateTimeInput(at: Date): string {
+  const local = new Date(at.getTime() - at.getTimezoneOffset() * 60_000);
   return local.toISOString().slice(0, 16);
+}
+
+function tomorrowLocal(): string {
+  return localDateTimeInput(new Date(Date.now() + 24 * 60 * 60_000));
 }
 
 function grantState(grant: GrantView): "active" | "spent" | "expired" | "revoked" {
@@ -307,7 +310,7 @@ export function AdminFallbackGrantManager({ learnerId }: { readonly learnerId: s
         </label>
         <label>
           Expires at
-          <input min={new Date().toISOString().slice(0, 16)} onChange={(event) => setExpiresAt(event.target.value)} type="datetime-local" value={expiresAt} />
+          <input min={localDateTimeInput(new Date())} onChange={(event) => setExpiresAt(event.target.value)} type="datetime-local" value={expiresAt} />
         </label>
         <label>
           Current six-digit authenticator code
