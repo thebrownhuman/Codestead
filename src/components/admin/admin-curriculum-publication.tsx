@@ -170,6 +170,14 @@ export function AdminCurriculumPublication({
     setVersionId((current) => current ?? firstQueued?.courseVersionId ?? body.candidates[0]?.id ?? null);
     setArtifactId((current) => current ?? firstQueued?.id ?? null);
   }, []);
+  async function refreshCurriculum() {
+    setError(null);
+    try {
+      await loadCurriculum();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Curriculum queue failed.");
+    }
+  }
   const loadArtifacts = useCallback(async (selectedVersionId: string) => {
     const requestNumber = ++artifactListRequestRef.current;
     await Promise.resolve();
@@ -369,7 +377,7 @@ export function AdminCurriculumPublication({
   }
 
   return <><main className={styles.adminPage}>
-    <header className={styles.pageHead}><div><span className={styles.eyebrow}>Human editorial control</span><h1>Course <span>review &amp; publication</span></h1><p>{reviewQueue.total} staged artifacts need review across {reviewQueue.courseCount} course versions. Approval remains a human, MFA-protected decision.</p></div><div className={styles.headActions}><button type="button" className="button button-secondary" onClick={() => void loadCurriculum()}><RefreshCw size={14} /> Refresh</button><button type="button" className="button button-primary" disabled={busy} onClick={() => void stage()}><BookOpenCheck size={14} /> Stage drafts</button></div></header>
+    <header className={styles.pageHead}><div><span className={styles.eyebrow}>Human editorial control</span><h1>Course <span>review &amp; publication</span></h1><p>{reviewQueue.total} staged artifacts need review across {reviewQueue.courseCount} course versions. Approval remains a human, MFA-protected decision.</p></div><div className={styles.headActions}><button type="button" className="button button-secondary" onClick={() => void refreshCurriculum()}><RefreshCw size={14} /> Refresh</button><button type="button" className="button button-primary" disabled={busy} onClick={() => void stage()}><BookOpenCheck size={14} /> Stage drafts</button></div></header>
     <p className={styles.safeNotice}><ShieldCheck size={14} /> AI-assisted files remain draft and exam-ineligible. Staging never approves, publishes, or rewrites them.</p>
     {error && <p className={styles.inlineError} role="alert">{error}</p>}{notice && <p className={styles.inlineSuccess} role="status">{notice}</p>}
     <div className={styles.curriculumAuth} id="curriculum-auth"><label>Curriculum authenticator code<PasswordInput aria-label="Curriculum authenticator code" inputMode="numeric" maxLength={6} value={totp} onChange={(event) => setTotp(event.target.value.replace(/\D/g, ""))} /></label><label>Recorded reason<textarea value={reason} maxLength={500} onChange={(event) => { setReason(event.target.value); requestRef.current = null; }} /></label></div>

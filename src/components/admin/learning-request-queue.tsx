@@ -35,7 +35,7 @@ export function AdminLearningRequestQueue() {
     let cancelled = false;
     fetch("/api/admin/learning-requests", { cache: "no-store" })
       .then(async (response) => {
-        const body = await response.json() as { requests?: readonly AdminLearningRequest[]; error?: string };
+        const body = await response.json().catch(() => ({})) as { requests?: readonly AdminLearningRequest[]; error?: string };
         if (!response.ok) throw new Error(body.error ?? "Curriculum requests are unavailable.");
         return body.requests ?? [];
       })
@@ -43,6 +43,15 @@ export function AdminLearningRequestQueue() {
       .catch((cause: unknown) => { if (!cancelled) setError(cause instanceof Error ? cause.message : "Curriculum requests are unavailable."); });
     return () => { cancelled = true; };
   }, []);
+
+  async function refresh() {
+    setError(null);
+    try {
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Curriculum requests are unavailable.");
+    }
+  }
 
   async function decide(id: string, decision: "approved" | "rejected") {
     const reason = reasons[id]?.trim() ?? "";
@@ -68,14 +77,14 @@ export function AdminLearningRequestQueue() {
   }
 
   if (!items && !error) return <LoadingState label="Loading curriculum requests" />;
-  if (!items && error) return <ErrorState message={error} onRetry={() => void load()} />;
+  if (!items && error) return <ErrorState message={error} onRetry={() => void refresh()} />;
   if (!items) return null;
   const pending = items.filter((item) => item.status === "pending");
   const decided = items.filter((item) => item.status !== "pending");
 
   return (
     <div className={styles.adminPage}>
-      <section className={styles.pageHead}><div><span className={styles.eyebrow}>Versioned curriculum governance</span><h1>Review learner <span>content requests.</span></h1><p>Approval accepts the request into sourcing and implementation; it never publishes a generated live course. Publication remains a separate tested, reviewed, versioned gate.</p></div><button className="button button-secondary" onClick={() => void load()}><RefreshCw size={14} /> Refresh</button></section>
+      <section className={styles.pageHead}><div><span className={styles.eyebrow}>Versioned curriculum governance</span><h1>Review learner <span>content requests.</span></h1><p>Approval accepts the request into sourcing and implementation; it never publishes a generated live course. Publication remains a separate tested, reviewed, versioned gate.</p></div><button className="button button-secondary" onClick={() => void refresh()}><RefreshCw size={14} /> Refresh</button></section>
       {error && <p className={styles.inlineError} role="alert">{error}</p>}
       <section className={styles.panel}>
         <div className={styles.panelHead}><div><BookPlus size={18} /><span><strong>Pending triage</strong><small>New subjects, extensions, and content defects</small></span></div><span className="pill">{pending.length} waiting</span></div>
