@@ -43,6 +43,22 @@ describe("notification preference editing", () => {
     });
   });
 
+  it("keeps the last valid minute when a time field is cleared", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(json({ preferences }))
+      .mockResolvedValueOnce(json({ preferences: { ...preferences, rowVersion: 8 } }));
+    vi.stubGlobal("fetch", fetch);
+    render(<NotificationPreferencesPanel />);
+    await screen.findByRole("button", { name: "Save reminders" });
+    for (const label of ["Daily study time", "Revision time", "Quiet from", "Quiet until"]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value: "" } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Save reminders" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
+      dailyStudyMinute: 545, revisionMinute: 1080, quietStartMinute: 1320, quietEndMinute: 420,
+    });
+  });
+
   it.each([json({}, 503), json({}), new Response("invalid json")])("offers a retry after an unsuccessful load", async (response) => {
     const fetch = vi.fn().mockResolvedValueOnce(response).mockResolvedValueOnce(json({ preferences }));
     vi.stubGlobal("fetch", fetch);
