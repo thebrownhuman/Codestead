@@ -72,9 +72,9 @@ describe("web executable tranche structure", () => {
       } else {
         expect(item.runtime.browser).toEqual({
           name: "chromium",
-          revision: "1255",
-          version: "159.0.8154.6",
-          playwrightVersion: "1.65.1",
+          revision: "1228",
+          version: "149.0.7827.55",
+          playwrightVersion: "1.61.1",
         });
         for (const test of item.tests) {
           const contract = JSON.parse(test.stdin) as { assertions?: unknown[] };
