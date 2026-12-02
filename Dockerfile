@@ -24,7 +24,14 @@ WORKDIR /app
 # Build stages retain npm. Every shipped application stage starts here instead
 # and contains only the Node runtime, not globally installed package managers.
 FROM base AS final-base
-RUN rm -rf \
+# Patched Alpine packages the pinned Node base predates (OpenSSL and BusyBox HIGH CVEs).
+RUN apk add --no-cache \
+      libcrypto3=3.5.10-r0 \
+      libssl3=3.5.10-r0 \
+      busybox=1.37.0-r31 \
+      busybox-binsh=1.37.0-r31 \
+      ssl_client=1.37.0-r31 \
+    && rm -rf \
       /usr/local/lib/node_modules/npm \
       /usr/local/lib/node_modules/corepack \
       /opt/yarn-* \
