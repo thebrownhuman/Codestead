@@ -13,7 +13,12 @@ describe("Better Auth security configuration", () => {
     expect(authSource).toContain("breachedPasswordPlugin(),");
   });
   it("pins the audited Better Auth release exactly", () => {
-    expect(manifest.dependencies["better-auth"]).toBe("1.7.6");
+    expect(manifest.dependencies["better-auth"]).toBe("1.7.25");
+  });
+
+  it("limits password reset links to 15 minutes", () => {
+    // The live link sits in the mail outbox until it is used or expires.
+    expect(authSource).toContain("resetPasswordTokenExpiresIn: 15 * 60,");
   });
 
   it("disables implicit account linking even for a trusted OAuth provider", () => {

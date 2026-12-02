@@ -18,6 +18,12 @@ import type {
 } from "./contracts";
 
 export const HEARTBEAT_INTERVAL_SECONDS = 15;
+/** Upper bound on stored client integrity events per exam session (each row holds up to 4 KB). */
+export const MAX_EXAM_EVENTS_PER_SESSION = 2_000;
+
+export function examEventCapReached(storedEventCount: number): boolean {
+  return storedEventCount >= MAX_EXAM_EVENTS_PER_SESSION;
+}
 export const MIN_EXAM_VIEWPORT_WIDTH = 768;
 export { MASTERY_RECHECK_DELAY_MS, MATERIAL_DISCONNECT_SECONDS };
 
@@ -101,13 +107,7 @@ export function evaluateStartDevice(claim: StartDeviceClaim): StartDeviceDecisio
 
 export { examDurationMinutes } from "@/lib/exams/duration";
 
-export function serverClockOffsetMs(serverNowIso: string, receivedAtMs: number): number {
-  const serverNowMs = Date.parse(serverNowIso);
-  if (!Number.isFinite(serverNowMs) || !Number.isFinite(receivedAtMs)) {
-    throw new RangeError("server and client clock values must be valid");
-  }
-  return serverNowMs - receivedAtMs;
-}
+export { serverClockOffsetMs } from "@/lib/exams/received-at";
 
 export function remainingExamSeconds(
   deadlineIso: string,
@@ -202,6 +202,15 @@ function normalizedAnswer(value: string, caseSensitive: boolean): string {
   return caseSensitive ? normalized : normalized.toLocaleLowerCase("en-US");
 }
 
+/** Comma-separated answer compared as a set of parts, so "b,a" equals "a,b". */
+function unorderedAnswer(value: string, caseSensitive: boolean): string {
+  return value
+    .split(",")
+    .map((part) => normalizedAnswer(part, caseSensitive))
+    .sort()
+    .join(",");
+}
+
 export interface GradeExamInput {
   readonly form: ExamFormSnapshot;
   readonly answers: Readonly<Record<string, ExamAnswer>>;
@@ -242,9 +251,12 @@ export function gradeExamSubmission(input: GradeExamInput): ExamResult {
         pending.add(item.id);
         continue;
       }
-      const actual = normalizedAnswer(answer.text ?? "", evidence.caseSensitive);
+      const canonical = (value: string) => evidence.unordered
+        ? unorderedAnswer(value, evidence.caseSensitive)
+        : normalizedAnswer(value, evidence.caseSensitive);
+      const actual = canonical(answer.text ?? "");
       const correct = evidence.acceptedAnswers.some(
-        (accepted) => normalizedAnswer(accepted, evidence.caseSensitive) === actual,
+        (accepted) => canonical(accepted) === actual,
       );
       criteria.push({
         itemId: item.id,

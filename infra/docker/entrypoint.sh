@@ -50,6 +50,7 @@ for variable in \
   DATABASE_APP_URL \
   DATABASE_MIGRATOR_URL \
   DATABASE_WORKER_URL \
+  DATABASE_MAIL_WORKER_URL \
   DATABASE_OPS_URL \
   DATABASE_BACKUP_REPORTER_URL \
   BOOTSTRAP_ADMIN_PASSWORD \
@@ -58,7 +59,6 @@ for variable in \
   DELETION_TOMBSTONE_KEY \
   CREDENTIAL_MASTER_KEY \
   GOOGLE_CLIENT_SECRET \
-  RUNNER_SHARED_SECRET \
   GMAIL_CLIENT_ID \
   GMAIL_CLIENT_SECRET \
   GMAIL_REFRESH_TOKEN
@@ -76,7 +76,7 @@ if [ "${NODE_ENV:-}" = "production" ]; then
   fi
   if [ -n "${DATABASE_BOOTSTRAP_URL:-}" ]; then
     if [ "$restore_ledger_authority_installer" = 1 ]; then
-      for variable in DATABASE_URL DATABASE_APP_URL DATABASE_MIGRATOR_URL DATABASE_WORKER_URL DATABASE_OPS_URL DATABASE_BACKUP_REPORTER_URL; do
+      for variable in DATABASE_URL DATABASE_APP_URL DATABASE_MIGRATOR_URL DATABASE_WORKER_URL DATABASE_MAIL_WORKER_URL DATABASE_OPS_URL DATABASE_BACKUP_REPORTER_URL; do
         eval "value=\${$variable-}"
         if [ -n "$value" ]; then
           echo "fatal: restore ledger authority installer accepts only the bootstrap credential" >&2
@@ -93,7 +93,7 @@ if [ "${NODE_ENV:-}" = "production" ]; then
         exit 64
       fi
     else
-      for variable in DATABASE_APP_URL DATABASE_MIGRATOR_URL DATABASE_WORKER_URL DATABASE_OPS_URL DATABASE_BACKUP_REPORTER_URL; do
+      for variable in DATABASE_APP_URL DATABASE_MIGRATOR_URL DATABASE_WORKER_URL DATABASE_MAIL_WORKER_URL DATABASE_OPS_URL DATABASE_BACKUP_REPORTER_URL; do
         eval "value=\${$variable-}"
         if [ -z "$value" ]; then
           echo "fatal: the complete database role credential set is required" >&2
@@ -116,17 +116,12 @@ if [ "${NODE_ENV:-}" = "production" ]; then
   if [ "${REQUIRE_APP_SECRETS:-0}" = "1" ]; then
     auth_secret="${BETTER_AUTH_SECRET:-}"
     lost_device_proof_key="${LOST_DEVICE_PROOF_KEY:-}"
-    runner_secret="${RUNNER_SHARED_SECRET:-}"
     if [ "${#auth_secret}" -lt 32 ]; then
       echo "fatal: BETTER_AUTH_SECRET must be at least 32 characters" >&2
       exit 64
     fi
     if [ "${#lost_device_proof_key}" -lt 32 ]; then
       echo "fatal: LOST_DEVICE_PROOF_KEY must be at least 32 characters" >&2
-      exit 64
-    fi
-    if [ "${#runner_secret}" -lt 32 ]; then
-      echo "fatal: RUNNER_SHARED_SECRET must be at least 32 characters" >&2
       exit 64
     fi
     if [ -z "${CREDENTIAL_MASTER_KEY:-}" ]; then

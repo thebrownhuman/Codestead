@@ -1,3 +1,4 @@
+import { inheritMailWorkerRole, usesMailWorkerRole, lockMailWorkerSource } from "./mail-worker-role";
 import type { Pool, PoolClient } from "pg";
 
 import { pool } from "@/lib/db/client";
@@ -12,6 +13,7 @@ import {
   INACTIVITY_MAIL_POLICY_VERSION,
   requireRevocableSourceVariables,
 } from "./revocable-source-authority";
+import { resolveIanaTimezone } from "@/lib/preferences/timezone";
 
 export const INACTIVITY_POLICY_VERSION = INACTIVITY_MAIL_POLICY_VERSION;
 export const FIRST_REMINDER_AFTER_MS = 24 * 60 * 60 * 1_000;
@@ -74,13 +76,7 @@ function validDate(value: Date) {
 
 /** Invalid or removed IANA identifiers fail closed to UTC instead of crashing the worker. */
 export function resolveIanaTimeZone(value: string | null | undefined) {
-  const candidate = value?.trim() || "UTC";
-  try {
-    new Intl.DateTimeFormat("en-GB", { timeZone: candidate }).format(0);
-    return candidate;
-  } catch {
-    return "UTC";
-  }
+  return resolveIanaTimezone(value);
 }
 
 export function localMinuteOfDay(at: Date, timeZone: string) {
@@ -170,7 +166,9 @@ async function persistEmail(
     }>(
       `select released.outbox_id::text as outbox_id,
               released.operation_id::text as operation_id
-         from public.release_email_outbox_delivery(
+         from ${usesMailWorkerRole(client)
+           ? "public.mail_worker_release_email_outbox_delivery"
+           : "public.release_email_outbox_delivery"}(
         $1::uuid,
         $2::uuid,
         $3::text,
@@ -204,6 +202,10 @@ async function loadCandidateIds(client: PoolClient) {
 }
 
 async function loadCandidate(client: PoolClient, userId: string) {
+  if (usesMailWorkerRole(client) &&
+    !await lockMailWorkerSource(client, "user", userId, "update")) {
+    return { rows: [] };
+  }
   return client.query<Candidate>(
     `select
        u.id as user_id, u.name, u.email, u.timezone,
@@ -227,7 +229,7 @@ async function loadCandidate(client: PoolClient, userId: string) {
        limit 1
      ) consent on true
      where u.id = $1 and u.role = 'learner' and u.status = 'active' and u.banned = false
-     for update of u`,
+     ${usesMailWorkerRole(client) ? "" : "for update of u"}`,
     [userId],
   );
 }
@@ -271,6 +273,7 @@ export async function scheduleInactivityReminders(
 ): Promise<InactivityScheduleResult> {
   validDate(now);
   const client = await schedulerPool.connect();
+  inheritMailWorkerRole(schedulerPool, client);
   const result: InactivityScheduleResult = {
     opened: 0,
     closed: 0,

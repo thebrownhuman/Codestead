@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 # Architecture-specific digest for the reviewed linux/amd64 Intel NUC target.
-ARG NODE_IMAGE=node:22.23.3-alpine3.23@sha256:489418a947387da1c5b4c0c5749c963da56ecaac0ced1da74c67db60e42f2b3a
+ARG NODE_IMAGE=node:22.23.5-alpine3.23@sha256:7ee381e2296c8edb56698bb4f14563880e8c3562d91564c085b334c1e1106faf
 ARG SOURCE_REPOSITORY
 ARG SOURCE_REVISION
 ARG SOURCE_DATE_EPOCH
@@ -24,6 +24,13 @@ WORKDIR /app
 # Build stages retain npm. Every shipped application stage starts here instead
 # and contains only the Node runtime, not globally installed package managers.
 FROM base AS final-base
+# Patched Alpine packages the pinned Node base predates (OpenSSL and BusyBox HIGH CVEs).
+RUN apk add --no-cache \
+      libcrypto3=3.5.10-r0 \
+      libssl3=3.5.10-r0 \
+      busybox=1.37.0-r31 \
+      busybox-binsh=1.37.0-r31 \
+      ssl_client=1.37.0-r31
 RUN rm -rf \
       /usr/local/lib/node_modules/npm \
       /usr/local/lib/node_modules/corepack \
@@ -85,6 +92,7 @@ CMD ["node", "/app/scripts/migrate-production.mjs"]
 
 FROM final-base AS worker
 ENV NODE_ENV=production
+COPY --chown=node:node drizzle/meta/0074_mail_runtime.json ./drizzle/meta/0074_mail_runtime.json
 COPY --from=production-dependencies --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node tsconfig.json ./tsconfig.json
 COPY --chown=node:node src ./src
@@ -106,8 +114,9 @@ CMD ["node", "--import", "tsx", "/app/scripts/process-outbox.ts"]
 FROM worker AS operations
 COPY --chown=node:node content ./content
 COPY --chown=node:node drizzle/meta/_journal.json ./drizzle/meta/_journal.json
-COPY --chown=node:node drizzle/meta/0073_public_column_attnums.json ./drizzle/meta/0073_public_column_attnums.json
-COPY --chown=node:node drizzle/meta/0073_snapshot.json ./drizzle/meta/0073_snapshot.json
+COPY --chown=node:node drizzle/meta/0074_public_column_attnums.json ./drizzle/meta/0074_public_column_attnums.json
+COPY --chown=node:node drizzle/meta/0074_snapshot.json ./drizzle/meta/0074_snapshot.json
+COPY --chown=node:node drizzle/meta/0074_mail_runtime.json ./drizzle/meta/0074_mail_runtime.json
 COPY --chown=node:node scripts/bootstrap-admin.ts ./scripts/bootstrap-admin.ts
 COPY --chown=node:node scripts/bootstrap-database-roles.mjs ./scripts/bootstrap-database-roles.mjs
 COPY --chown=node:node scripts/bootstrap-database-runtime-capabilities.mjs ./scripts/bootstrap-database-runtime-capabilities.mjs
@@ -145,7 +154,6 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
     PORT=3000
 COPY --from=builder --chown=node:node /app/.next/standalone ./
-COPY --chown=node:node infra/runner-gateway/server.mjs ./runner-gateway/server.mjs
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 COPY --from=builder --chown=node:node /app/public ./public
 # Curriculum is read dynamically from process.cwd()/content.

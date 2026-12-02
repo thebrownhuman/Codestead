@@ -162,7 +162,7 @@
         "engine": "isolated-runner",
         "language": "python",
         "version": "Python 3.14",
-        "imageDigest": "sha256:88f730d23862355b931c7784f8b98e794de49807828785bfef08de70dc6b27cb",
+        "imageDigest": "sha256:ba5d6a0974fd86857485334a6ffa5db919bffa369a29fee26179a27507980212",
         "entrypoint": "main.py",
         "timeLimitMs": 2000,
         "memoryLimitMb": 128
