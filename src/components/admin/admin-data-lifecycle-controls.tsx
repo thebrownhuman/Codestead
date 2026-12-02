@@ -59,8 +59,16 @@ export function AdminDataLifecycleControls({ learnerId }: { readonly learnerId: 
       const anchor = document.createElement("a");
       anchor.href = url;
       anchor.download = "codestead-export.ndjson";
-      anchor.click();
-      URL.revokeObjectURL(url);
+      anchor.hidden = true;
+      // Firefox and Safari ignore clicks on detached anchors and can cancel a
+      // download whose blob URL is revoked synchronously.
+      document.body.append(anchor);
+      try {
+        anchor.click();
+      } finally {
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      }
       setMessage("Bounded NDJSON export completed. The action was audited.");
       setTotp("");
     } catch (error) {
