@@ -47,6 +47,23 @@ describe("floating tutor recovery and positioning", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm new chat" })); expect(screen.queryByText("First response")).not.toBeInTheDocument();
     send("New topic"); expect(await screen.findByText("Fresh response")).toBeInTheDocument(); expect(JSON.parse(fetch.mock.calls[1][1].body)).not.toHaveProperty("threadId");
   });
+  it("aborts a hung tutor request after 45 seconds, does not retry it, and frees the send box", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+    }));
+    vi.stubGlobal("fetch", fetch); open(); send();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+    await act(async () => { await vi.advanceTimersByTimeAsync(44_999); });
+    expect(screen.getByTestId("codestead-mentor-pet")).toHaveAttribute("data-state", "thinking");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.getByTestId("codestead-mentor-pet")).toHaveAttribute("data-state", "error");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-error="true"]')).toHaveTextContent(/timed out/);
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Patch" }), { target: { value: "Again" } });
+    expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
+  });
   it("loads a saved dock, preserves it across minimization, and reflows the page", () => {
     window.localStorage.setItem("codestead.tutor-window", JSON.stringify({ mode: "dock", rect: { x: 30, y: 40, w: 360, h: 400 } }));
     const panel = open(); expect(panel).toHaveAttribute("data-mode", "dock"); expect(document.documentElement.dataset.tutorDocked).toBe("true");
