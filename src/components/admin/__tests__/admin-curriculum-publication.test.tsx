@@ -92,6 +92,24 @@ describe("administrator curriculum editorial queue", () => {
     vi.unstubAllGlobals();
   });
 
+  it("shows an error instead of an unhandled rejection when Refresh fails", async () => {
+    let curriculumReads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/admin/curriculum") {
+        curriculumReads += 1;
+        if (curriculumReads > 1) return new Response(JSON.stringify({ error: "Curriculum refresh unavailable." }), { status: 503, headers: { "content-type": "application/json" } });
+        return json({ candidates: [], reviewQueue: { total: 0, courseCount: 0, statusCounts: [], courseCounts: [], items: [] } });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    const user = userEvent.setup();
+    render(<AdminCurriculumPublication />);
+    await waitFor(() => expect(curriculumReads).toBe(1));
+    await user.click(await screen.findByRole("button", { name: "Refresh" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/unavailable/i);
+  });
+
   it("shows cross-course outstanding counts and opens any staged artifact", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

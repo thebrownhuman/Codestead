@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -13,6 +13,41 @@ function json(body: unknown, init: ResponseInit = {}) {
 
 describe("administrator data lifecycle controls", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("clicks an attached download anchor and revokes the blob URL only after a delay", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/security/fresh-mfa") return json({ ok: true });
+      if (url === "/api/admin/learners/learner-1/data-export") return new Response("{}", { status: 200 });
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    const createObjectURL = vi.fn(() => "blob:export-1");
+    const revokeObjectURL = vi.fn();
+    const original = { createObjectURL: URL.createObjectURL, revokeObjectURL: URL.revokeObjectURL };
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+    let attachedAtClick: boolean | null = null;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      attachedAtClick = this.isConnected;
+    });
+    const user = userEvent.setup();
+    render(<AdminDataLifecycleControls learnerId="learner-1" />);
+    await user.type(screen.getByLabelText(/authenticator code/i), "123456");
+    await user.type(screen.getByLabelText("Recorded reason"), "Learner requested a data export.");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: /Export bounded NDJSON/i }));
+      await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+      expect(attachedAtClick).toBe(true);
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+      expect(document.querySelector('a[href="blob:export-1"]')).toBeNull();
+      vi.runAllTimers();
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:export-1");
+    } finally {
+      vi.useRealTimers();
+      click.mockRestore();
+      Object.assign(URL, original);
+    }
+  });
 
   it("keeps deletion disabled until exact confirmation and performs fresh MFA first", async () => {
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];

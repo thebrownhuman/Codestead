@@ -42,6 +42,25 @@ export function AdminStorageQuotaManager({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [messageIsError, setMessageIsError] = useState(false);
+  const [seenProps, setSeenProps] = useState({ initialUsedBytes, initialQuotaBytes, initialRowVersion });
+
+  // The learner page reloads its dashboard after other admin actions; follow
+  // those fresh props, but never regress past a revision this panel saved.
+  if (
+    seenProps.initialUsedBytes !== initialUsedBytes
+    || seenProps.initialQuotaBytes !== initialQuotaBytes
+    || seenProps.initialRowVersion !== initialRowVersion
+  ) {
+    setSeenProps({ initialUsedBytes, initialQuotaBytes, initialRowVersion });
+    if (initialRowVersion >= rowVersion) {
+      setUsedBytes(initialUsedBytes);
+      if (initialRowVersion > rowVersion || initialQuotaBytes !== quotaBytes) {
+        setQuotaBytes(initialQuotaBytes);
+        setSelectedGiB(String(initialQuotaBytes / GIB));
+      }
+      setRowVersion(initialRowVersion);
+    }
+  }
 
   async function changeQuota() {
     setBusy(true);
@@ -59,7 +78,7 @@ export function AdminStorageQuotaManager({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ code: totp }),
       });
-      const mfaBody = (await mfaResponse.json()) as { error?: string };
+      const mfaBody = (await mfaResponse.json().catch(() => ({}))) as { error?: string };
       if (!mfaResponse.ok) throw new Error(mfaBody.error ?? "Fresh MFA verification failed.");
       const response = await withStepUp(() => fetch(
         `/api/admin/learners/${encodeURIComponent(learnerId)}/storage-quota`,
@@ -74,7 +93,7 @@ export function AdminStorageQuotaManager({
           }),
         },
       ));
-      const body = (await response.json()) as QuotaResponse;
+      const body = (await response.json().catch(() => ({}))) as QuotaResponse;
       if (!response.ok || body.quotaBytes === undefined || body.rowVersion === undefined) {
         throw new Error(body.error ?? "Storage quota could not be changed.");
       }

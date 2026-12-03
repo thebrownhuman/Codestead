@@ -316,6 +316,14 @@ describe("community spaces UI boundaries", () => {
     expect(await screen.findByRole("heading", { name: "Community spaces & coding battles" })).toBeInTheDocument();
   });
 
+  it("shows a readable error when a proxy returns an HTML error page", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html><body>502 Bad Gateway</body></html>", { status: 502, headers: { "content-type": "text/html" } })));
+    render(<CommunitySpaces people={[]} />);
+    expect(await screen.findByRole("heading", { name: "Community spaces are unavailable" })).toBeInTheDocument();
+    expect(screen.getByText("The request failed safely. Try again.")).toBeInTheDocument();
+    expect(screen.queryByText(/Unexpected token|JSON/i)).not.toBeInTheDocument();
+  });
+
   it("reuses one logical create request after a lost response", async () => {
     const user = userEvent.setup();
     const postBodies: Array<Record<string, unknown>> = [];

@@ -22,6 +22,18 @@ const availableModels = [{ provider: "nvidia_nim", model: "offline/nim-model" }]
 describe("administrator fallback grant manager", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("sets the expiry minimum in the administrator's local time, not UTC", async () => {
+    vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-330);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T10:00:00.000Z"));
+    vi.stubGlobal("fetch", vi.fn(async () => json({ grants: [], availableCredentials: [credential], availableModels, learnerConsent: { adminFallbackAi: true, providers: { nvidia_nim: true } } })));
+    render(<AdminFallbackGrantManager learnerId="learner-1" />);
+    const input = await screen.findByLabelText("Expires at");
+    expect(input.getAttribute("min")).toBe("2026-12-02T15:30");
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it("performs fresh MFA before creating a bounded grant and never sends key material", async () => {
     const calls: Array<{ url: string; body?: Record<string, unknown> }> = [];
     let listCount = 0;

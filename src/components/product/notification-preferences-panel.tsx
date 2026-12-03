@@ -27,9 +27,11 @@ function minuteToTime(value: number) {
   return `${hours}:${minutes}`;
 }
 
-function timeToMinute(value: string) {
-  const [hours, minutes] = value.split(":").map(Number);
-  return hours * 60 + minutes;
+function timeToMinute(value: string): number | null {
+  const match = /^(\d{2}):(\d{2})/.exec(value);
+  if (!match) return null;
+  const minute = Number(match[1]) * 60 + Number(match[2]);
+  return minute >= 0 && minute < 1440 ? minute : null;
 }
 
 export function NotificationPreferencesPanel() {
@@ -65,6 +67,12 @@ export function NotificationPreferencesPanel() {
   function update<K extends keyof Preferences>(key: K, value: Preferences[K]) {
     setPreferences((current) => current ? { ...current, [key]: value } : current);
     setMessage(null);
+  }
+
+  function updateMinute(key: "dailyStudyMinute" | "revisionMinute" | "quietStartMinute" | "quietEndMinute", value: string) {
+    // A cleared or partial time input yields "", which must not become NaN/null.
+    const minute = timeToMinute(value);
+    if (minute !== null) update(key, minute);
   }
 
   async function save() {
@@ -119,10 +127,10 @@ export function NotificationPreferencesPanel() {
       <label><span><input checked={preferences.weeklySummaryEnabled} onChange={(event) => update("weeklySummaryEnabled", event.target.checked)} type="checkbox" /> Weekly progress summary</span><small>Uses evidence-backed progress; it never invents study time, XP, or mastery.</small></label>
       <label><span><input checked={preferences.learningEmailEnabled} onChange={(event) => update("learningEmailEnabled", event.target.checked)} type="checkbox" /> Also send learning reminders by email</span><small>In-app reminders remain available. Security messages are mandatory and independent of this choice.</small></label>
       <label>Time zone<input list="reminder-timezones" maxLength={100} onChange={(event) => update("timezone", event.target.value)} value={preferences.timezone} /><datalist id="reminder-timezones"><option value="Asia/Kolkata" /><option value="America/New_York" /><option value="America/Chicago" /><option value="America/Denver" /><option value="America/Los_Angeles" /><option value="UTC" /></datalist><small>Use an IANA name such as Asia/Kolkata or America/New_York.</small></label>
-      <label>Daily study time<input onChange={(event) => update("dailyStudyMinute", timeToMinute(event.target.value))} type="time" value={minuteToTime(preferences.dailyStudyMinute)} /></label>
-      <label>Revision time<input onChange={(event) => update("revisionMinute", timeToMinute(event.target.value))} type="time" value={minuteToTime(preferences.revisionMinute)} /></label>
+      <label>Daily study time<input onChange={(event) => updateMinute("dailyStudyMinute", event.target.value)} type="time" value={minuteToTime(preferences.dailyStudyMinute)} /></label>
+      <label>Revision time<input onChange={(event) => updateMinute("revisionMinute", event.target.value)} type="time" value={minuteToTime(preferences.revisionMinute)} /></label>
       <label><span><input checked={preferences.quietHoursEnabled} onChange={(event) => update("quietHoursEnabled", event.target.checked)} type="checkbox" /> Quiet hours</span><small>Learning reminders wait until quiet hours end. Security notifications are never delayed.</small></label>
-      {preferences.quietHoursEnabled && <div className={styles.securityExplainer}><label>Quiet from<input onChange={(event) => update("quietStartMinute", timeToMinute(event.target.value))} type="time" value={minuteToTime(preferences.quietStartMinute)} /></label><label>Quiet until<input onChange={(event) => update("quietEndMinute", timeToMinute(event.target.value))} type="time" value={minuteToTime(preferences.quietEndMinute)} /></label></div>}
+      {preferences.quietHoursEnabled && <div className={styles.securityExplainer}><label>Quiet from<input onChange={(event) => updateMinute("quietStartMinute", event.target.value)} type="time" value={minuteToTime(preferences.quietStartMinute)} /></label><label>Quiet until<input onChange={(event) => updateMinute("quietEndMinute", event.target.value)} type="time" value={minuteToTime(preferences.quietEndMinute)} /></label></div>}
     </div>
     <div className={styles.securityExplainer}>
       <span><BellRing size={16} /><strong>Bounded</strong><small>At most one receipt per reminder kind and local period.</small></span>

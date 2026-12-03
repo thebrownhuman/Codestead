@@ -115,6 +115,7 @@ export function AdminCredentialManager({
         });
         const expiresAt = Date.now() + REVEAL_LIFETIME_MS;
         setRevealed({ credential: result.credential, provider: result.provider, expiresAt });
+        if (revealTimer.current !== null) window.clearTimeout(revealTimer.current);
         revealTimer.current = window.setTimeout(clearReveal, REVEAL_LIFETIME_MS);
         setMessage("Credential revealed for 30 seconds. The access was audited and the learner was notified.");
       } else {

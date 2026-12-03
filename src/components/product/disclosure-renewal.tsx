@@ -24,6 +24,7 @@ export function DisclosureRenewal() {
       router.refresh();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Your acknowledgement could not be saved.");
+    } finally {
       setBusy(false);
     }
   }

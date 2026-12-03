@@ -58,8 +58,8 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: init?.body ? { "content-type": "application/json", ...init.headers } : init?.headers,
   });
-  const body = await response.json() as T & { error?: string; code?: string };
-  if (!response.ok) throw Object.assign(new Error(body.error ?? "The request failed safely. Try again."), { code: body.code });
+  const body = await response.json().catch(() => null) as (T & { error?: string; code?: string }) | null;
+  if (!response.ok || body === null) throw Object.assign(new Error(body?.error ?? "The request failed safely. Try again."), { code: body?.code });
   return body;
 }
 
