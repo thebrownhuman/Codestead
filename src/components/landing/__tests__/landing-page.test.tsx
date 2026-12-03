@@ -4,9 +4,11 @@ import { describe, expect, it } from "vitest";
 import { LandingPage } from "../landing-page";
 
 describe("landing hero actions", () => {
-  it("sends signed-out visitors to request access instead of the auth-gated /learn demo", () => {
+  it("never sends signed-out visitors to the auth-gated /learn page from the hero", () => {
     render(<LandingPage />);
-    const demo = screen.getByRole("link", { name: /Explore the learner demo/ });
-    expect(demo).toHaveAttribute("href", "/request-access");
+    expect(screen.queryByRole("link", { name: /learner demo/i })).toBeNull();
+    const tour = screen.getByRole("link", { name: /See how it works/ });
+    expect(tour).toHaveAttribute("href", "#how-it-works");
+    expect(screen.getByRole("link", { name: /Join the private beta/ })).toHaveAttribute("href", "/request-access");
   });
 });
