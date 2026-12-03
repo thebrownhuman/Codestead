@@ -23,7 +23,7 @@ Codestead is a private, invite-only coding school for a small group of learners.
 ## 3. What I saw working (local, demo mode)
 
 - App boots in ~8 s. Home/marketing page loads.
-- Learner demo (`/learn`) shows a demo learner "Aarav Rao" with next step, review queue, streak.
+- `/learn` with auth off shows a short "Learning home" note linking to courses (the old demo learner dashboard was removed).
 - Courses list and course pages load; lesson pages render all 476 rewritten lessons with tabs.
 - Tutor page loads with an opening prompt.
 
