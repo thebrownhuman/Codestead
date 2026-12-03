@@ -63,7 +63,7 @@ export function LandingPage({ nonce }: { nonce?: string } = {}) {
               <Link className="button button-primary" href="/request-access">
                 Join the private beta <ArrowRight size={17} />
               </Link>
-              <Link className="button button-secondary" href="/learn">
+              <Link className="button button-secondary" href="/request-access">
                 <Play size={16} fill="currentColor" /> Explore the learner demo
               </Link>
             </div>
