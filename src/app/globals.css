@@ -28,6 +28,11 @@
   --info: var(--signal-cyan);
   --shadow: 0 24px 70px rgba(38, 50, 40, 0.12);
   --shadow-small: 0 8px 26px rgba(38, 50, 40, 0.08);
+  /* Aliases for names some modules use; they follow each theme's base tokens. */
+  --line-strong: color-mix(in srgb, var(--line), var(--ink) 22%);
+  --shadow-soft: var(--shadow-small);
+  --shadow-strong: var(--shadow);
+  --warning: var(--signal-amber);
   --radius-xl: 28px;
   --radius-lg: 20px;
   --radius-md: 14px;
