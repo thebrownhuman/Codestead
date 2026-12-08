@@ -167,7 +167,7 @@
         "entrypoint": "main.js",
         "timeLimitMs": 2000,
         "memoryLimitMb": 128,
-        "imageDigest": "sha256:01b30f1582255abfc834db7fcc6bb5cec0f5724e3aa4bfacbe844a338cfb468e"
+        "imageDigest": "sha256:00efee7977d634aa4e5f7a0c5aab278300dce9fdde7b6d7911dc82446b1a7308"
       },
       "tests": [
         {

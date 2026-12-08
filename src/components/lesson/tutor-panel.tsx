@@ -10,6 +10,8 @@ import { useTutorLesson } from "./tutor-context";
 import { TutorMarkdown } from "./tutor-markdown";
 import styles from "./tutor-panel.module.css";
 
+const TUTOR_REQUEST_TIMEOUT_MS = 45_000;
+
 export type PetState = "ready" | "thinking" | "writing" | "error";
 
 type PetAction = "look" | "hop" | "wave" | "stretch" | "cheer" | "hi" | null;
@@ -393,7 +395,13 @@ export function TutorLauncher() {
 
     const requestId = crypto.randomUUID();
     const userMessageId = `user-${requestId}`;
+    // One deadline covers the first attempt and its replay-safe retry, matching
+    // the interest-analogy request, so a hung server cannot leave busy stuck.
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, TUTOR_REQUEST_TIMEOUT_MS);
     const requestInit: RequestInit = {
+      signal: controller.signal,
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({
@@ -411,7 +419,8 @@ export function TutorLauncher() {
       let response: Response;
       try {
         response = await fetch("/api/ai/tutor", requestInit);
-      } catch {
+      } catch (cause) {
+        if (timedOut) throw cause;
         // A provider call may have committed before its response was lost.
         // Reusing the exact request ID makes this one retry replay-safe.
         response = await fetch("/api/ai/tutor", requestInit);
@@ -444,11 +453,14 @@ export function TutorLauncher() {
         id: `error-${requestId}`,
         role: "assistant",
         error: true,
-        content: cause instanceof Error
+        content: timedOut
+          ? "Codestead took too long to answer, so the request timed out. Please retry."
+          : cause instanceof Error
           ? cause.message
           : "Codestead is offline right now. Keep going with the authored lesson, visualizer, or practice.",
       }]);
     } finally {
+      window.clearTimeout(timeout);
       setBusy(false);
       inputRef.current?.focus();
     }

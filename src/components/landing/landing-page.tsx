@@ -63,9 +63,9 @@ export function LandingPage({ nonce }: { nonce?: string } = {}) {
               <Link className="button button-primary" href="/request-access">
                 Join the private beta <ArrowRight size={17} />
               </Link>
-              <Link className="button button-secondary" href="/learn">
-                <Play size={16} fill="currentColor" /> Explore the learner demo
-              </Link>
+              <a className="button button-secondary" href="#how-it-works">
+                <Play size={16} fill="currentColor" /> See how it works
+              </a>
             </div>
             <div className={styles.heroProof} aria-label="Product principles">
               <span><Check size={15} /> Verified curriculum</span>

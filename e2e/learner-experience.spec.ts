@@ -225,18 +225,16 @@ test.describe("new learner experience", () => {
     await expect(page.getByText("This is a practice-only check; it creates no official evidence.")).toBeVisible();
   });
 
-  test("fixture dashboard links to an honest, interactive roadmap preview", async ({ page }) => {
+  test("signed-out roadmap is an honest, interactive curriculum preview", async ({ page }) => {
     // Next's development compiler can broadcast a full Fast Refresh reload
     // while compiling a cold route. Warm the destination before a live page
     // exists so that reload cannot replace the navigation being asserted.
     const roadmapCompilation = await page.request.get("/roadmap");
     expect(roadmapCompilation.ok()).toBe(true);
 
-    await page.goto("/learn");
-    await expect(page.getByRole("region", { name: "Learning summary" })).toContainText("Verified XP");
-    await expect(page.getByText(/^Level \d+$/)).toBeVisible();
-    await page.getByRole("link", { name: "Open full roadmap" }).click();
-
+    // With auth off /learn no longer renders a fake demo dashboard (review #103),
+    // so open the roadmap preview directly.
+    await page.goto("/roadmap");
     await expect(page).toHaveURL(/\/roadmap$/);
     await expect(page.getByRole("complementary", { name: "Curriculum preview data" })).toContainText(
       "progress, mastery, streaks, and review counts remain at zero",

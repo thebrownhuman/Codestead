@@ -6,10 +6,10 @@
     "hiddenTestCount": 240,
     "examEligibleItemCount": 0,
     "imageDigests": {
-      "c": "sha256:e82458b86f30c2425dd08327c80c8f96ac32d43c41484eeb93c767af7691175f",
-      "cpp": "sha256:2f010ec0eb9b6d44392b26a3c44911a277c2b500d22282f085b4c5bcabc524d2",
-      "java": "sha256:22a21373b33c877efdc7aac00d77db10b5eb47631c38fa54ac4aa35a266be3c6",
-      "python": "sha256:f6ad101b27aab2eb684afe3f470315872b81ecb1f8933b2f730ca4f29bfb4422"
+      "c": "sha256:9843b90bf6c659288e3cab599692af1c66e27d23c16b0edb59850de1baa8c510",
+      "cpp": "sha256:aab0b782fc2b8f53ff7a0c62cf62e8aca546c02a8b6eeebb892ca73baddc050c",
+      "java": "sha256:64fa29f0c867a8d3f3aa3b151dd3d4c59619c4e494217f388875ca8515bbe5b0",
+      "python": "sha256:5d155869311642cdaea05e85a4372be7fc098e9b054fff8924562ff665f985ec"
     }
   },
   "selectedItems": 240,
@@ -22,7 +22,7 @@
   "imageEvidence": {
     "c": {
       "tag": "learncoding/runtime-c:local",
-      "manifestDigest": "sha256:e82458b86f30c2425dd08327c80c8f96ac32d43c41484eeb93c767af7691175f",
+      "manifestDigest": "sha256:9843b90bf6c659288e3cab599692af1c66e27d23c16b0edb59850de1baa8c510",
       "configDigest": null,
       "immutableReference": null,
       "tagDescriptorDigest": null,
@@ -33,7 +33,7 @@
     },
     "cpp": {
       "tag": "learncoding/runtime-cpp:local",
-      "manifestDigest": "sha256:2f010ec0eb9b6d44392b26a3c44911a277c2b500d22282f085b4c5bcabc524d2",
+      "manifestDigest": "sha256:aab0b782fc2b8f53ff7a0c62cf62e8aca546c02a8b6eeebb892ca73baddc050c",
       "configDigest": null,
       "immutableReference": null,
       "tagDescriptorDigest": null,
@@ -44,7 +44,7 @@
     },
     "java": {
       "tag": "learncoding/runtime-java:local",
-      "manifestDigest": "sha256:22a21373b33c877efdc7aac00d77db10b5eb47631c38fa54ac4aa35a266be3c6",
+      "manifestDigest": "sha256:64fa29f0c867a8d3f3aa3b151dd3d4c59619c4e494217f388875ca8515bbe5b0",
       "configDigest": null,
       "immutableReference": null,
       "tagDescriptorDigest": null,
@@ -55,7 +55,7 @@
     },
     "python": {
       "tag": "learncoding/runtime-python:local",
-      "manifestDigest": "sha256:f6ad101b27aab2eb684afe3f470315872b81ecb1f8933b2f730ca4f29bfb4422",
+      "manifestDigest": "sha256:5d155869311642cdaea05e85a4372be7fc098e9b054fff8924562ff665f985ec",
       "configDigest": null,
       "immutableReference": null,
       "tagDescriptorDigest": null,

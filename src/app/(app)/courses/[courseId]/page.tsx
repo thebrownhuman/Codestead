@@ -6,18 +6,14 @@ import { createContentRepository } from "@/lib/content";
 import { listPublishedCourseStages } from "@/lib/curriculum-publication/runtime";
 import styles from "@/components/courses/courses.module.css";
 
-export async function generateStaticParams() {
-  const courses = await createContentRepository().listCourses();
-  return courses.map((course) => ({ courseId: course.id }));
-}
-
 export default async function CoursePage({ params }: { params: Promise<{ courseId: string }> }) {
   const { courseId } = await params;
   const course = await createContentRepository().getCourse(courseId);
   const publishedStage = (await listPublishedCourseStages().catch(() => new Map<string, "beta" | "verified">())).get(courseId);
   if (!course) notFound();
   const total = course.coverage_summary.total_skills;
-  const coverage = Math.round((course.coverage_summary.covered / total) * 100);
+  // The manifest schema requires total_skills > 0; guard anyway so a bad manifest never renders NaN%.
+  const coverage = total > 0 ? Math.round((course.coverage_summary.covered / total) * 100) : 0;
   return (
     <div className={styles.page}>
       <nav className={styles.breadcrumbs}><Link href="/courses"><ArrowLeft size={14} /> Courses</Link><span>/</span><span>{course.title}</span></nav>
