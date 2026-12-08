@@ -95,7 +95,7 @@ npm run test:e2e
 
 ## Local development
 
-Copy `.env.example` to `.env`, replace every placeholder, and start PostgreSQL before exercising authenticated or persistence-backed journeys. `AUTH_REQUIRED=false` is permitted only for a local demo; production code fails closed and Compose forces authentication on.
+Copy `.env.example` to `.env`, replace every placeholder, and start PostgreSQL before exercising authenticated or persistence-backed journeys. `AUTH_REQUIRED=false` is permitted only for a local demo; production code fails closed and Compose forces authentication on. The `db:*` scripts read `DATABASE_URL` from `.env` and refuse to run without it; there is no default database.
 
 ```bash
 npm run db:migrate

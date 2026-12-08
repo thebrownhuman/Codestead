@@ -8,6 +8,7 @@ import * as robotsRoute from "../robots";
 import * as sitemapRoute from "../sitemap";
 
 vi.mock("@/lib/security/signed-in-destination", () => ({ signedInDestination: vi.fn() }));
+vi.mock("@/lib/http/authz", () => ({ requireAuth: vi.fn() }));
 vi.mock("@/lib/portfolio/service", () => ({ loadPublicPortfolio: vi.fn(), PublicPortfolioError: class extends Error {} }));
 
 const publicPages = [

@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 # One-command GlitchTip bring-up on the homelab NUC. Run as root:
 #
-#   sudo bash infra/observability/glitchtip/setup-glitchtip.sh [--dry-run]
+#   sudo GLITCHTIP_PUBLIC_HOST=errors.example.com \
+#     bash infra/observability/glitchtip/setup-glitchtip.sh [--dry-run]
+#
+# GLITCHTIP_PUBLIC_HOST (required, no default) is the hostname the tunnel
+# serves GlitchTip on; GLITCHTIP_DOMAIN and CSRF_TRUSTED_ORIGINS become
+# https://<host>. GLITCHTIP_ALLOWED_HOSTS defaults to that host plus the
+# internal names. The values are written to /etc/glitchtip/compose.env, which
+# every compose command for this project must pass with --env-file.
 #
 # Idempotent. Creates /etc/glitchtip (root 0700) with generated secrets the
 # first time (never printed, never overwritten), starts the isolated
@@ -16,12 +23,12 @@ compose_file="${GLITCHTIP_COMPOSE_FILE:-$script_dir/compose.yaml}"
 etc_dir="${GLITCHTIP_ETC_DIR:-/etc/glitchtip}"
 docker_bin="${DOCKER_BIN:-docker}"
 host_port="${GLITCHTIP_HOST_PORT:-8210}"
-public_host="${GLITCHTIP_PUBLIC_HOST:-errors.shivanshmishra.in}"
+public_host="${GLITCHTIP_PUBLIC_HOST:-}"
 health_timeout_seconds="${GLITCHTIP_HEALTH_TIMEOUT_SECONDS:-300}"
 dry_run=false
 
 usage() {
-  echo "usage: sudo bash $0 [--dry-run]" >&2
+  echo "usage: sudo GLITCHTIP_PUBLIC_HOST=errors.example.com bash $0 [--dry-run]" >&2
 }
 
 for argument in "$@"; do
@@ -43,8 +50,10 @@ run() {
   fi
 }
 
+compose_env="$etc_dir/compose.env"
+
 compose() {
-  run "$docker_bin" compose --project-name glitchtip --file "$compose_file" "$@"
+  run "$docker_bin" compose --project-name glitchtip --file "$compose_file" --env-file "$compose_env" "$@"
 }
 
 if [[ "${GLITCHTIP_SKIP_ROOT_CHECK:-}" != "1" && "$(id -u)" -ne 0 ]]; then
@@ -52,6 +61,14 @@ if [[ "${GLITCHTIP_SKIP_ROOT_CHECK:-}" != "1" && "$(id -u)" -ne 0 ]]; then
 fi
 [[ -f "$compose_file" ]] || die "compose file not found: $compose_file"
 [[ "$host_port" =~ ^[0-9]+$ ]] || die "GLITCHTIP_HOST_PORT must be numeric"
+[[ -n "$public_host" ]] \
+  || die "set GLITCHTIP_PUBLIC_HOST to GlitchTip's public hostname (for example errors.example.com); there is no default"
+host_label='[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?'
+[[ "$public_host" =~ ^${host_label}(\.${host_label})+$ ]] \
+  || die "GLITCHTIP_PUBLIC_HOST must be a bare hostname such as errors.example.com (no scheme, port or path)"
+allowed_hosts="${GLITCHTIP_ALLOWED_HOSTS:-$public_host,glitchtip-web,127.0.0.1,localhost}"
+[[ "$allowed_hosts" =~ ^[A-Za-z0-9.,*:-]+$ ]] \
+  || die "GLITCHTIP_ALLOWED_HOSTS must be a comma-separated list of hostnames"
 
 # Random, URL-safe secret material; read from the kernel CSPRNG only.
 random_secret() {
@@ -99,7 +116,16 @@ fi
 
 # --- start -------------------------------------------------------------------
 
-export GLITCHTIP_HOST_PORT="$host_port"
+# Non-secret interpolation values, kept so later manual compose commands
+# (logs, exec, restarts) resolve the same domain without retyping it.
+if "$dry_run"; then
+  printf '[glitchtip] dry-run: write %s (GLITCHTIP_DOMAIN=https://%s)\n' "$compose_env" "$public_host"
+else
+  (umask 077 && printf 'GLITCHTIP_DOMAIN=https://%s\nGLITCHTIP_ALLOWED_HOSTS=%s\nGLITCHTIP_HOST_PORT=%s\n' \
+    "$public_host" "$allowed_hosts" "$host_port" >"$compose_env")
+  chmod 0600 "$compose_env"
+fi
+export GLITCHTIP_DOMAIN="https://$public_host" GLITCHTIP_ALLOWED_HOSTS="$allowed_hosts" GLITCHTIP_HOST_PORT="$host_port"
 log "pulling pinned images"
 compose pull --quiet
 log "starting (migrations run first as the one-shot 'migrate' service)"
@@ -109,10 +135,10 @@ if ! "$dry_run"; then
   # --wait already requires every service healthy; confirm the published
   # loopback port answers too, since that is what cloudflared will use.
   deadline=$((SECONDS + 60))
-  until "$docker_bin" compose --project-name glitchtip --file "$compose_file" \
+  until "$docker_bin" compose --project-name glitchtip --file "$compose_file" --env-file "$compose_env" \
       exec -T web python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/_health/', timeout=4)" \
       >/dev/null 2>&1; do
-    ((SECONDS < deadline)) || die "web did not become healthy; see: docker compose -p glitchtip logs web"
+    ((SECONDS < deadline)) || die "web did not become healthy; see: docker compose -p glitchtip --env-file $compose_env logs web"
     sleep 3
   done
 fi
@@ -125,7 +151,7 @@ Next steps (owner):
 1. Create the first administrator. You will be asked for an email and to type
    your own password (registration is closed, so this is the only way in):
 
-     sudo docker compose -p glitchtip -f $compose_file exec web ./manage.py createsuperuser
+     sudo docker compose -p glitchtip -f $compose_file --env-file $compose_env exec web ./manage.py createsuperuser
 
 2. Open http://localhost:$host_port on the NUC (for example through
    'ssh -L $host_port:localhost:$host_port homelab'), sign in, then:
