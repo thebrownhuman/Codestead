@@ -3,11 +3,15 @@
 # Fully isolated from every other stack on the host: its own compose project,
 # network, volumes and secrets. The web UI/ingest API listens only on
 # 127.0.0.1:${GLITCHTIP_HOST_PORT}; the host's existing cloudflared tunnel is
-# the only public path (errors.shivanshmishra.in).
+# the only public path (the hostname in GLITCHTIP_PUBLIC_HOST).
 #
 # Secrets live in /etc/glitchtip (root 0700) and are created by
 # setup-glitchtip.sh; nothing secret is stored in this file or the repository.
-# Bring up with:  sudo bash infra/observability/glitchtip/setup-glitchtip.sh
+# Bring up with:
+#   sudo GLITCHTIP_PUBLIC_HOST=errors.example.com bash infra/observability/glitchtip/setup-glitchtip.sh
+# The public domain has no default. The script writes it to
+# /etc/glitchtip/compose.env; pass that file with --env-file to any later
+# compose command for this project.
 name: glitchtip
 
 x-glitchtip-image: &glitchtip-image
@@ -15,9 +19,9 @@ x-glitchtip-image: &glitchtip-image
   image: glitchtip/glitchtip:6.2.6@sha256:a3d8eb1b36c1e1603d55ab32711ea3dd8115874742a781a57391a62a16e0dff6
 
 x-glitchtip-environment: &glitchtip-environment
-  GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN:-https://errors.shivanshmishra.in}
-  ALLOWED_HOSTS: ${GLITCHTIP_ALLOWED_HOSTS:-errors.shivanshmishra.in,glitchtip-web,127.0.0.1,localhost}
-  CSRF_TRUSTED_ORIGINS: ${GLITCHTIP_DOMAIN:-https://errors.shivanshmishra.in}
+  GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN:?Set GLITCHTIP_DOMAIN to GlitchTip's public https origin (setup-glitchtip.sh writes it to /etc/glitchtip/compose.env)}
+  ALLOWED_HOSTS: ${GLITCHTIP_ALLOWED_HOSTS:?Set GLITCHTIP_ALLOWED_HOSTS (setup-glitchtip.sh writes it to /etc/glitchtip/compose.env)}
+  CSRF_TRUSTED_ORIGINS: ${GLITCHTIP_DOMAIN:?Set GLITCHTIP_DOMAIN to GlitchTip's public https origin}
   VALKEY_URL: redis://valkey:6379/0
   # Invite-only: the first administrator is created with `manage.py
   # createsuperuser`; nobody can sign up through the web UI.
