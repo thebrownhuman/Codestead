@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   acquireLocalRunnerOwnership,
   buildLocalRunnerEnvironment,
+  checkedDocker,
   parseEnvText,
 } from "../local-launcher.js";
 import { verifyInheritedProcessLock } from "../process-lock.js";
@@ -130,5 +131,28 @@ describe("development-only local runner launcher", () => {
 
     const recovered = acquireLocalRunnerOwnership(stateRoot);
     recovered.release();
+  });
+});
+
+describe("checkedDocker", () => {
+  const node = process.execPath;
+
+  it("reports the exit status when a failing command writes nothing to stderr", () => {
+    expect(() => checkedDocker(node, ["-e", "process.exit(3)"], process.env))
+      .toThrow(/^Docker readiness check failed: exit 3$/);
+  });
+
+  it("reports trimmed stderr when the failing command writes some", () => {
+    expect(() => checkedDocker(node, ["-e", "process.stderr.write('  daemon down\\n'); process.exit(1)"], process.env))
+      .toThrow(/^Docker readiness check failed: daemon down$/);
+  });
+
+  it("reports the spawn error when the binary cannot start", () => {
+    expect(() => checkedDocker(path.join(os.tmpdir(), "missing-docker-binary-for-test"), ["version"], process.env))
+      .toThrow(/^Docker readiness check failed: spawnSync .*ENOENT/);
+  });
+
+  it("returns trimmed stdout on success", () => {
+    expect(checkedDocker(node, ["-e", "process.stdout.write(' 27.0.0\\n')"], process.env)).toBe("27.0.0");
   });
 });

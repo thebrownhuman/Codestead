@@ -339,7 +339,7 @@ export function acquireLocalRunnerOwnership(stateRoot: string): LocalRunnerOwner
   return { lockFd, release };
 }
 
-function checkedDocker(
+export function checkedDocker(
   dockerBinary: string,
   args: readonly string[],
   env: NodeJS.ProcessEnv,
@@ -351,7 +351,8 @@ function checkedDocker(
     windowsHide: true,
   });
   if (result.error || result.status !== 0) {
-    const detail = result.error?.message ?? result.stderr.trim() ?? `exit ${result.status ?? "unknown"}`;
+    // `||`, not `??`: empty stderr is a string, so `??` never reached the exit status.
+    const detail = result.error?.message || result.stderr?.trim() || `exit ${result.status ?? result.signal ?? "unknown"}`;
     throw new Error(`Docker readiness check failed: ${detail}`);
   }
   return result.stdout.trim();
