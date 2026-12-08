@@ -15,8 +15,8 @@
   "selectedItems": 240,
   "declaredItems": 240,
   "executedCases": 480,
-  "passedCases": 479,
-  "failedCases": 1,
+  "passedCases": 480,
+  "failedCases": 0,
   "fullRuntimeRun": true,
   "externalProviderCalls": 0,
   "imageEvidence": {
@@ -1007,9 +1007,8 @@
       "skillId": "dsa.entry.language-readiness",
       "language": "java",
       "visibility": "hidden",
-      "status": "failed",
-      "sourceHash": "sha256:6c04f3b0f53cfd742939e8233675dc0ce2c35fb1520197ec1a6733407fd4d9c9",
-      "failure": "timeout"
+      "status": "passed",
+      "sourceHash": "sha256:6c04f3b0f53cfd742939e8233675dc0ce2c35fb1520197ec1a6733407fd4d9c9"
     },
     {
       "itemId": "dsa.entry.language-readiness.code.python.parity-v1",

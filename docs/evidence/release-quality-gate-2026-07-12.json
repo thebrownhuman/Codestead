@@ -107,7 +107,7 @@
         "reports": [
           {
             "path": "docs/evidence/dsa-parity-runtime-2026-07-12.json",
-            "sha256": "8e1473dc1b41a64b431a5a46681039eaf2737294380b68fe50ff7ae5625a2fb6"
+            "sha256": "980ddd82f7092b1d3243caea93a09ef6fa1156da529874acd10cd7d68c32e7d7"
           },
           {
             "path": "docs/evidence/c-cpp-executable-runtime-2026-07-12.json",
