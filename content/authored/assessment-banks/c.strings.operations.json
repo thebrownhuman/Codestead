@@ -171,7 +171,7 @@
         "engine": "isolated-runner",
         "language": "c",
         "version": "C23 / GCC 14.2.0",
-        "imageDigest": "sha256:9843b90bf6c659288e3cab599692af1c66e27d23c16b0edb59850de1baa8c510",
+        "imageDigest": "sha256:a8a43b4e6f25b6c269d40333185ff60ea523a908d81cd1a1844080136e39c96e",
         "entrypoint": "main.c",
         "timeLimitMs": 2000,
         "memoryLimitMb": 128

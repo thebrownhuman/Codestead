@@ -17,24 +17,24 @@
   "imageEvidence": {
     "java": {
       "tag": "learncoding/runtime-java:local",
-      "manifestDigest": "sha256:64fa29f0c867a8d3f3aa3b151dd3d4c59619c4e494217f388875ca8515bbe5b0",
-      "configDigest": "sha256:6b86e415975a085fd36e50263fda63c35e0cd010836ed45864c4e84255f437bb",
-      "immutableReference": "learncoding/runtime-java@sha256:64fa29f0c867a8d3f3aa3b151dd3d4c59619c4e494217f388875ca8515bbe5b0",
-      "tagDescriptorDigest": "sha256:64fa29f0c867a8d3f3aa3b151dd3d4c59619c4e494217f388875ca8515bbe5b0",
-      "tagImageId": "sha256:64fa29f0c867a8d3f3aa3b151dd3d4c59619c4e494217f388875ca8515bbe5b0",
-      "exactReferenceDescriptorDigest": "sha256:64fa29f0c867a8d3f3aa3b151dd3d4c59619c4e494217f388875ca8515bbe5b0",
-      "exactReferenceImageId": "sha256:64fa29f0c867a8d3f3aa3b151dd3d4c59619c4e494217f388875ca8515bbe5b0",
+      "manifestDigest": "sha256:ea5b712920663181803c584cee70e552b8d33629c028a6cb3d3612fa6098fd13",
+      "configDigest": "sha256:e4aa52dd13bd73749ce5bf2cc5cc6d41cd12e63a961fd48c3bcbcd85853aa4f5",
+      "immutableReference": "learncoding/runtime-java@sha256:ea5b712920663181803c584cee70e552b8d33629c028a6cb3d3612fa6098fd13",
+      "tagDescriptorDigest": "sha256:ea5b712920663181803c584cee70e552b8d33629c028a6cb3d3612fa6098fd13",
+      "tagImageId": "sha256:ea5b712920663181803c584cee70e552b8d33629c028a6cb3d3612fa6098fd13",
+      "exactReferenceDescriptorDigest": "sha256:ea5b712920663181803c584cee70e552b8d33629c028a6cb3d3612fa6098fd13",
+      "exactReferenceImageId": "sha256:ea5b712920663181803c584cee70e552b8d33629c028a6cb3d3612fa6098fd13",
       "independentlyValidated": true
     },
     "python": {
       "tag": "learncoding/runtime-python:local",
-      "manifestDigest": "sha256:5d155869311642cdaea05e85a4372be7fc098e9b054fff8924562ff665f985ec",
-      "configDigest": "sha256:a0bba4b8fa22d66cbc13c9b4cee98fb4808573427d6f5d5a07cc6878053c8b1b",
-      "immutableReference": "learncoding/runtime-python@sha256:5d155869311642cdaea05e85a4372be7fc098e9b054fff8924562ff665f985ec",
-      "tagDescriptorDigest": "sha256:5d155869311642cdaea05e85a4372be7fc098e9b054fff8924562ff665f985ec",
-      "tagImageId": "sha256:5d155869311642cdaea05e85a4372be7fc098e9b054fff8924562ff665f985ec",
-      "exactReferenceDescriptorDigest": "sha256:5d155869311642cdaea05e85a4372be7fc098e9b054fff8924562ff665f985ec",
-      "exactReferenceImageId": "sha256:5d155869311642cdaea05e85a4372be7fc098e9b054fff8924562ff665f985ec",
+      "manifestDigest": "sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e",
+      "configDigest": "sha256:e9da33e66034bd3191f75b67c8d5ed5ff3300677ac2b738127f3db59ab11d9f9",
+      "immutableReference": "learncoding/runtime-python@sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e",
+      "tagDescriptorDigest": "sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e",
+      "tagImageId": "sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e",
+      "exactReferenceDescriptorDigest": "sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e",
+      "exactReferenceImageId": "sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e",
       "independentlyValidated": true
     }
   },

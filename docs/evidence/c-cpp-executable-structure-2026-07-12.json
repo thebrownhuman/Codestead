@@ -33,7 +33,7 @@
   "imageEvidence": {
     "c": {
       "tag": "learncoding/runtime-c:local",
-      "manifestDigest": "sha256:9843b90bf6c659288e3cab599692af1c66e27d23c16b0edb59850de1baa8c510",
+      "manifestDigest": "sha256:a8a43b4e6f25b6c269d40333185ff60ea523a908d81cd1a1844080136e39c96e",
       "configDigest": null,
       "immutableReference": null,
       "tagDescriptorDigest": null,
@@ -53,7 +53,7 @@
     },
     "cpp": {
       "tag": "learncoding/runtime-cpp:local",
-      "manifestDigest": "sha256:aab0b782fc2b8f53ff7a0c62cf62e8aca546c02a8b6eeebb892ca73baddc050c",
+      "manifestDigest": "sha256:700ca9209e62947b0e5c8615bfac1647cf9e32e863f57eb4579332111bc80844",
       "configDigest": null,
       "immutableReference": null,
       "tagDescriptorDigest": null,
