@@ -3,6 +3,7 @@ import { hostname } from "node:os";
 import { processAssessmentMasteryProjectionRepairBatch } from "../src/lib/assessment-corrections/mastery-repair";
 import { processAssessmentRegradeBatch } from "../src/lib/assessment-corrections/worker";
 import { pool } from "../src/lib/db/client";
+import { runWorkerLoop } from "../src/lib/worker-loop";
 import { createWorkerHealthReporter } from "./lib/worker-health";
 
 let healthReporter: ReturnType<typeof createWorkerHealthReporter> | undefined;
@@ -18,25 +19,29 @@ async function main() {
   }
   const workerId = `regrade-${hostname().replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 60)}`;
   const once = process.argv.includes("--once");
-  healthReporter = createWorkerHealthReporter({ worker: "regrade-worker" });
-  do {
-    const report = await processAssessmentRegradeBatch({ workerId, limit: batchSize });
-    const masteryRepairs = await processAssessmentMasteryProjectionRepairBatch({ limit: 20 });
-    console.info(JSON.stringify({
-      event: "assessment_regrade.batch",
-      processed: report.processed,
-      succeeded: report.succeeded,
-      failed: report.failed,
-      masteryRepairs: {
-        processed: masteryRepairs.processed,
-        applied: masteryRepairs.applied,
-        unresolved: masteryRepairs.unresolved,
-      },
-    }));
-    healthReporter.success();
-    if (once) break;
-    await new Promise((resolve) => setTimeout(resolve, report.processed ? 500 : pollSeconds * 1_000));
-  } while (true);
+  const reporter = createWorkerHealthReporter({ worker: "regrade-worker" });
+  healthReporter = reporter;
+  await runWorkerLoop({
+    once,
+    pollMs: pollSeconds * 1_000,
+    runBatch: async () => {
+      const report = await processAssessmentRegradeBatch({ workerId, limit: batchSize });
+      const masteryRepairs = await processAssessmentMasteryProjectionRepairBatch({ limit: 20 });
+      console.info(JSON.stringify({
+        event: "assessment_regrade.batch",
+        processed: report.processed,
+        succeeded: report.succeeded,
+        failed: report.failed,
+        masteryRepairs: {
+          processed: masteryRepairs.processed,
+          applied: masteryRepairs.applied,
+          unresolved: masteryRepairs.unresolved,
+        },
+      }));
+      reporter.success();
+      return report;
+    },
+  });
 }
 
 main()

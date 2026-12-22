@@ -3,6 +3,7 @@ import { hostname } from "node:os";
 
 import { pool } from "../src/lib/db/client";
 import { processProjectReviewCorrectionBatch } from "../src/lib/projects/review-correction-service";
+import { runWorkerLoop } from "../src/lib/worker-loop";
 import { createWorkerHealthReporter } from "./lib/worker-health";
 
 let healthReporter: ReturnType<typeof createWorkerHealthReporter> | undefined;
@@ -25,14 +26,18 @@ async function main() {
     randomUUID().slice(0, 8),
   ].join("-");
   const once = process.argv.includes("--once");
-  healthReporter = createWorkerHealthReporter({ worker: "project-review-correction-worker" });
-  do {
-    const report = await processProjectReviewCorrectionBatch({ workerId, limit: batchSize });
-    console.info(JSON.stringify({ event: "project_review_correction.batch", ...report }));
-    healthReporter.success();
-    if (once) break;
-    await new Promise((resolve) => setTimeout(resolve, report.processed ? 500 : pollSeconds * 1_000));
-  } while (true);
+  const reporter = createWorkerHealthReporter({ worker: "project-review-correction-worker" });
+  healthReporter = reporter;
+  await runWorkerLoop({
+    once,
+    pollMs: pollSeconds * 1_000,
+    runBatch: async () => {
+      const report = await processProjectReviewCorrectionBatch({ workerId, limit: batchSize });
+      console.info(JSON.stringify({ event: "project_review_correction.batch", ...report }));
+      reporter.success();
+      return report;
+    },
+  });
 }
 
 main()
