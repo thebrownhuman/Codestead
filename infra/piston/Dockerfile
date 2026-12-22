@@ -19,7 +19,9 @@ RUN cd /downloads && sha256sum -c /downloads.sha256 \
     && ln -s /usr/local/node/bin/node /usr/local/bin/node \
     && ln -s /usr/local/python/bin/python3 /usr/local/bin/python3
 WORKDIR /build/isolate
-RUN make -j2 CC=gcc-14 install
+# The isolate Makefile compiles the current date into the binary; use the locked date.
+ARG SOURCE_DATE_EPOCH
+RUN make -j2 CC=gcc-14 BUILD_DATE="$(date -u -d "@${SOURCE_DATE_EPOCH:?}" +%F)" install
 WORKDIR /piston_api
 COPY --chmod=0444 api-package.json package.json
 COPY --chmod=0444 api-package-lock.json package-lock.json

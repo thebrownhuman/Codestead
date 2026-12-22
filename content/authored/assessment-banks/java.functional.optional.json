@@ -162,7 +162,7 @@
         "engine": "isolated-runner",
         "language": "java",
         "version": "Java SE 21",
-        "imageDigest": "sha256:64fa29f0c867a8d3f3aa3b151dd3d4c59619c4e494217f388875ca8515bbe5b0",
+        "imageDigest": "sha256:ea5b712920663181803c584cee70e552b8d33629c028a6cb3d3612fa6098fd13",
         "entrypoint": "Main.java",
         "timeLimitMs": 2000,
         "memoryLimitMb": 256

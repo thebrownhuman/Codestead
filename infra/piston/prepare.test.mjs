@@ -80,6 +80,14 @@ test("the build is pinned to a reproducible epoch, timestamp rewrite and offline
   assert.ok(!args.includes("--load"), "--load unpacks and conflicts with rewrite-timestamp");
 });
 
+test("isolate embeds the locked snapshot date, not the day of the build", async () => {
+  // The isolate Makefile compiles `date +%Y-%m-%d` into the binary, so without an
+  // override the image digest changes every UTC day.
+  const dockerfile = await readFile(new URL("./Dockerfile", import.meta.url), "utf8");
+  const buildStage = dockerfile.split(/^FROM /m)[1];
+  assert.match(buildStage, /^ARG SOURCE_DATE_EPOCH\nRUN make .*BUILD_DATE="\$\(date -u -d "@\$\{SOURCE_DATE_EPOCH:\?\}" \+%F\)" install$/m);
+});
+
 test("AppCDS uses a deterministic static dump, never a dynamic archive", async () => {
   const script = await readFile(new URL("./build-cds.sh", import.meta.url), "utf8");
   assert.ok(!script.includes("ArchiveClassesAtExit"));
