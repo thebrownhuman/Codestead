@@ -107,7 +107,7 @@
         "reports": [
           {
             "path": "docs/evidence/dsa-parity-runtime-2026-07-12.json",
-            "sha256": "8226f1e9468c9bc3cb167f75cab5a054bc0f11ffaa9b9c665f17ebd5f7a27e8e"
+            "sha256": "0a357cf5c817bcc923c0c08396809b8390a37a20de971a3ed39b22cd73ff342a"
           },
           {
             "path": "docs/evidence/c-cpp-executable-runtime-2026-07-12.json",
@@ -115,11 +115,11 @@
           },
           {
             "path": "docs/evidence/java-python-executable-runtime-2026-07-12.json",
-            "sha256": "0e5ffe67d21348c6cf73379b245d6c97f4aa4d59832d976a12d6c180bace782a"
+            "sha256": "10f6d205d2edf1375ffab8810ca4a5dbefa7f6d1bc3e7cad7b9dd747491ac129"
           },
           {
             "path": "docs/evidence/ai-code-executable-runtime-2026-07-12.json",
-            "sha256": "42b0ba0b36a48b4f534c4892824e98e71e7b610e22d54264fb797e50badfa48b"
+            "sha256": "85a78bb4b261769a2b40e075713c550684c720e0ef5eb55b935f4f5c152e3e83"
           },
           {
             "path": "docs/evidence/web-executable-runtime-2026-07-12.json",

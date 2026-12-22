@@ -28,13 +28,13 @@
     },
     "python": {
       "tag": "learncoding/runtime-python:local",
-      "manifestDigest": "sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e",
-      "configDigest": "sha256:e9da33e66034bd3191f75b67c8d5ed5ff3300677ac2b738127f3db59ab11d9f9",
-      "immutableReference": "learncoding/runtime-python@sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e",
-      "tagDescriptorDigest": "sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e",
-      "tagImageId": "sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e",
-      "exactReferenceDescriptorDigest": "sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e",
-      "exactReferenceImageId": "sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e",
+      "manifestDigest": "sha256:e6f76d5e17045cf50cdefb99aecb599042574e50effdefd066b94a2c20c92fca",
+      "configDigest": "sha256:cbc921ba20e8f712667e2c5144acfb9df7621f9c121c5fdca105892744c42a50",
+      "immutableReference": "learncoding/runtime-python@sha256:e6f76d5e17045cf50cdefb99aecb599042574e50effdefd066b94a2c20c92fca",
+      "tagDescriptorDigest": "sha256:e6f76d5e17045cf50cdefb99aecb599042574e50effdefd066b94a2c20c92fca",
+      "tagImageId": "sha256:e6f76d5e17045cf50cdefb99aecb599042574e50effdefd066b94a2c20c92fca",
+      "exactReferenceDescriptorDigest": "sha256:e6f76d5e17045cf50cdefb99aecb599042574e50effdefd066b94a2c20c92fca",
+      "exactReferenceImageId": "sha256:e6f76d5e17045cf50cdefb99aecb599042574e50effdefd066b94a2c20c92fca",
       "independentlyValidated": true
     }
   },

@@ -14,7 +14,7 @@ export const PINNED_CURRICULUM_RUNTIMES = Object.freeze({
   },
   python: {
     tag: "learncoding/runtime-python:local",
-    imageDigest: "sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e",
+    imageDigest: "sha256:e6f76d5e17045cf50cdefb99aecb599042574e50effdefd066b94a2c20c92fca",
     version: "Python 3.14",
     entrypoint: "main.py",
   },

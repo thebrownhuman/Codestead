@@ -9,7 +9,7 @@
       "c": "sha256:a8a43b4e6f25b6c269d40333185ff60ea523a908d81cd1a1844080136e39c96e",
       "cpp": "sha256:700ca9209e62947b0e5c8615bfac1647cf9e32e863f57eb4579332111bc80844",
       "java": "sha256:ea5b712920663181803c584cee70e552b8d33629c028a6cb3d3612fa6098fd13",
-      "python": "sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e"
+      "python": "sha256:e6f76d5e17045cf50cdefb99aecb599042574e50effdefd066b94a2c20c92fca"
     }
   },
   "selectedItems": 240,
@@ -55,7 +55,7 @@
     },
     "python": {
       "tag": "learncoding/runtime-python:local",
-      "manifestDigest": "sha256:35bc5a68be3366fcda30ac190eefa66a0e45671fb96de2d06d5755e8fe871f4e",
+      "manifestDigest": "sha256:e6f76d5e17045cf50cdefb99aecb599042574e50effdefd066b94a2c20c92fca",
       "configDigest": null,
       "immutableReference": null,
       "tagDescriptorDigest": null,
