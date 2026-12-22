@@ -295,16 +295,69 @@ describe("result normalization", () => {
       ),
     ).toBe("OUTPUT_LIMIT");
     expect(
-      classifyProcess(processResult({ exitCode: 137 }), "RUN"),
-    ).toBe("MEMORY_LIMIT");
-    expect(
-      classifyProcess(processResult({ exitCode: 125 }), "RUN"),
-    ).toBe("INFRASTRUCTURE_ERROR");
-    expect(
       classifyProcess(processResult({ exitCode: 1 }), "COMPILE"),
     ).toBe("COMPILE_ERROR");
     expect(
       classifyProcess(processResult({ exitCode: 1 }), "RUN"),
     ).toBe("RUNTIME_ERROR");
+  });
+
+  describe("reserved exit codes", () => {
+    const started = { started: true, oomKilled: false };
+    const oomKilled = { started: true, oomKilled: true };
+    const neverStarted = { started: false, oomKilled: false };
+
+    it.each([125, 126, 127])(
+      "treats exit %i from a started run container as the learner's own exit",
+      (exitCode) => {
+        expect(
+          classifyProcess({ ...processResult({ exitCode }), evidence: started }, "RUN"),
+        ).toBe("RUNTIME_ERROR");
+      },
+    );
+
+    it.each([125, 126, 127, 137])(
+      "treats exit %i as infrastructure when the container never started or Docker cannot say",
+      (exitCode) => {
+        expect(
+          classifyProcess({ ...processResult({ exitCode }), evidence: neverStarted }, "RUN"),
+        ).toBe("INFRASTRUCTURE_ERROR");
+        expect(
+          classifyProcess(processResult({ exitCode }), "RUN"),
+        ).toBe("INFRASTRUCTURE_ERROR");
+      },
+    );
+
+    it.each([125, 126, 127, 137])(
+      "treats exit %i during compilation as infrastructure because no learner code runs",
+      (exitCode) => {
+        expect(
+          classifyProcess({ ...processResult({ exitCode }), evidence: started }, "COMPILE"),
+        ).toBe("INFRASTRUCTURE_ERROR");
+      },
+    );
+
+    it("reports a memory limit only when Docker recorded an OOM kill", () => {
+      for (const phase of ["COMPILE", "RUN"] as const) {
+        expect(
+          classifyProcess({ ...processResult({ exitCode: 137 }), evidence: oomKilled }, phase),
+        ).toBe("MEMORY_LIMIT");
+      }
+      expect(
+        classifyProcess({ ...processResult({ exitCode: 137 }), evidence: started }, "RUN"),
+      ).toBe("RUNTIME_ERROR");
+    });
+
+    it("does not let learner output imitate a Docker failure", () => {
+      expect(
+        classifyProcess({
+          ...processResult({
+            exitCode: 125,
+            stderr: "docker: Error response from daemon: No such image",
+          }),
+          evidence: started,
+        }, "RUN"),
+      ).toBe("RUNTIME_ERROR");
+    });
   });
 });

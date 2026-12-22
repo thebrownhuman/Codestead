@@ -10,8 +10,11 @@ import path from "node:path";
 import type { RunnerConfig } from "./config.js";
 import {
   classifyProcess,
+  isAmbiguousExitCode,
   normalizeTestResult,
   sanitizeOutput,
+  type ContainerEvidence,
+  type ContainerResult,
   type ProcessClassification,
 } from "./normalize.js";
 import type {
@@ -33,6 +36,13 @@ export interface JobExecutor {
 interface ExecutionBudget {
   readonly deadlineMs: number;
   outputBytesRemaining: number;
+}
+
+/** How long to keep listening for a container's late events after its exit. */
+const EVENT_SETTLE_MS = 250;
+
+function unixSeconds(timestampMs: number): string {
+  return (Math.max(0, timestampMs) / 1_000).toFixed(3);
 }
 
 function iso(timestamp: number): string {
@@ -356,7 +366,7 @@ export class DockerJobExecutor implements JobExecutor {
     stdin: string,
     suffix: string,
     budget: ExecutionBudget,
-  ): Promise<ProcessResult> {
+  ): Promise<ContainerResult> {
     const remainingMs = Math.floor(budget.deadlineMs - this.#clock());
     if (remainingMs <= 0 || budget.outputBytesRemaining <= 0) {
       return remainingMs <= 0
@@ -369,6 +379,7 @@ export class DockerJobExecutor implements JobExecutor {
     }
 
     const containerName = `${containerPrefix}-${suffix}`.toLowerCase();
+    const startedAtMs = this.#clock();
     let result: ProcessResult;
     try {
       result = await this.#process.run({
@@ -403,7 +414,63 @@ export class DockerJobExecutor implements JobExecutor {
     ) {
       await this.forceRemove(containerName);
     }
-    return result;
+    if (
+      result.timedOut ||
+      result.outputLimitExceeded ||
+      !isAmbiguousExitCode(result.exitCode)
+    ) {
+      return result;
+    }
+    const evidence = await this.containerEvidence(containerName, startedAtMs);
+    return evidence === undefined ? result : { ...result, evidence };
+  }
+
+  /**
+   * Reads the daemon's own event log, which still holds a `--rm` container's
+   * events after it is gone and which learner code cannot write to.
+   */
+  private async containerEvidence(
+    containerName: string,
+    startedAtMs: number,
+  ): Promise<ContainerEvidence | undefined> {
+    try {
+      const result = await this.#process.run({
+        command: this.#config.dockerBinary,
+        args: [
+          "events",
+          "--since",
+          unixSeconds(startedAtMs - 1_000),
+          // The daemon streams until this moment, so an OOM event that lands
+          // just after the exit is still seen.
+          "--until",
+          unixSeconds(this.#clock() + EVENT_SETTLE_MS),
+          "--filter",
+          "type=container",
+          "--filter",
+          `container=${containerName}`,
+          "--filter",
+          "event=start",
+          "--filter",
+          "event=oom",
+          "--format",
+          "{{.Action}} {{.Actor.Attributes.name}}",
+        ],
+        stdin: "",
+        timeoutMs: 5_000,
+        maxOutputBytes: 4_096,
+      });
+      if (result.exitCode !== 0 || result.timedOut) {
+        return undefined;
+      }
+      // The container filter matches name prefixes; compare the full name.
+      const events = result.stdout.split(/\r?\n/);
+      return {
+        started: events.includes(`start ${containerName}`),
+        oomKilled: events.includes(`oom ${containerName}`),
+      };
+    } catch {
+      return undefined;
+    }
   }
 
   private async forceRemove(containerName: string): Promise<void> {
