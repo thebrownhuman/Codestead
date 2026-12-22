@@ -91,7 +91,7 @@ Modes:
 - RUN: source plus optional top-level stdin;
 - TEST: source, immutable testBundleVersion, and one or more VISIBLE/HIDDEN tests.
 
-Compile and run results distinguish compile error, wrong answer, runtime error, timeout, memory/output limit, infrastructure failure, and accepted. Infrastructure failures are retryable operational outcomes, not learner failures.
+Compile and run results distinguish compile error, wrong answer, runtime error, timeout, memory/output limit, infrastructure failure, and accepted. Infrastructure failures are retryable operational outcomes, not learner failures. Exit codes 125–127 and 137 are ambiguous, because a learner program can return them too. For those the executor reads the daemon's own event log (`docker events`): a run container that never started, or whose events cannot be read, is an infrastructure failure; a started one is a runtime error; and only a recorded `oom` event is a memory limit. During compilation no learner code runs, so these codes are infrastructure failures there unless Docker recorded an `oom` event.
 
 ### GET /v1/jobs/:jobId
 

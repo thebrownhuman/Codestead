@@ -21,6 +21,10 @@ docker_log="$work/docker.log"
 cat >"$work/docker" <<STUB
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >>"$docker_log"
+if [[ "\$1 \$2" == "volume ls" ]]; then
+  [[ ! -e "$work/docker-down" ]] || exit 1
+  [[ ! -e "$work/volumes" ]] || cat "$work/volumes"
+fi
 exit 0
 STUB
 chmod +x "$work/docker"
@@ -117,12 +121,117 @@ grep -qxF "GLITCHTIP_DOMAIN=https://errors2.example.test" "$compose_env" || fail
 grep -qxF "GLITCHTIP_ALLOWED_HOSTS=errors2.example.test,glitchtip-web" "$compose_env" \
   || fail "compose env ignored GLITCHTIP_ALLOWED_HOSTS"
 
-# --- a half-present secret pair is refused ----------------------------------------
+# --- an interrupted first run is recovered by the next one -------------------------
+
+# Interrupt a first run at its Nth rename (a failing `mv` stands in for Ctrl+C or
+# a full disk), then prove that the next run completes with one matching pair.
+mkdir "$work/bin"
+real_mv="$(command -v mv)"
+cat >"$work/bin/mv" <<STUB
+#!/usr/bin/env bash
+count=\$((\$(cat "$work/mv-count") + 1))
+echo "\$count" >"$work/mv-count"
+[[ "\$count" != "\$FAIL_AT_RENAME" ]] || exit 1
+exec "$real_mv" "\$@"
+STUB
+chmod +x "$work/bin/mv"
+
+assert_complete_pair() {
+  local dir="$1" label="$2" recovered
+  recovered="$(cat "$dir/postgres_password")"
+  ((${#recovered} >= 40)) || fail "$label: password file is incomplete"
+  grep -qxF "DATABASE_URL=postgres://glitchtip:$recovered@postgres:5432/glitchtip" "$dir/glitchtip.env" \
+    || fail "$label: DATABASE_URL does not match the password file"
+  grep -qE '^SECRET_KEY=.{50,}$' "$dir/glitchtip.env" || fail "$label: SECRET_KEY is missing"
+  [[ "$(stat -c %a "$dir/glitchtip.env")" == "600" ]] || fail "$label: env file is not 0600"
+  [[ "$(stat -c %a "$dir/postgres_password")" == "644" ]] || fail "$label: password file mode unexpected"
+  [[ -z "$(find "$dir" -name '*.tmp')" ]] || fail "$label: a temporary secret file was left behind"
+}
+
+for rename in 1 2; do
+  interrupted_dir="$work/etc-interrupted-$rename"
+  echo 0 >"$work/mv-count"
+  if FAIL_AT_RENAME="$rename" PATH="$work/bin:$PATH" GLITCHTIP_ETC_DIR="$interrupted_dir" \
+    bash "$script" >/dev/null 2>&1; then
+    fail "run interrupted at rename $rename reported success"
+  fi
+  [[ "$(cat "$work/mv-count")" == "$rename" ]] || fail "first run did not reach rename $rename"
+  interrupted_key="$(sed -n 's/^SECRET_KEY=//p' "$interrupted_dir/glitchtip.env" 2>/dev/null || true)"
+  recovery_output="$(GLITCHTIP_ETC_DIR="$interrupted_dir" bash "$script" 2>&1)" \
+    || fail "run after an interruption at rename $rename failed:
+$recovery_output"
+  assert_complete_pair "$interrupted_dir" "rename $rename"
+  if grep -qF "$(cat "$interrupted_dir/postgres_password")" <<<"$recovery_output"; then
+    fail "recovery printed the password"
+  fi
+  if [[ -n "$interrupted_key" ]]; then
+    grep -qxF "SECRET_KEY=$interrupted_key" "$interrupted_dir/glitchtip.env" \
+      || fail "recovery replaced a SECRET_KEY that was already in place"
+  fi
+done
+
+# --- a lost password file is restored from the env file, never regenerated ---------
+
+env_before="$(cat "$GLITCHTIP_ETC_DIR/glitchtip.env")"
+rm "$GLITCHTIP_ETC_DIR/postgres_password"
+dry_restore="$(bash "$script" --dry-run 2>&1)" || fail "dry run with a missing password file failed"
+[[ ! -e "$GLITCHTIP_ETC_DIR/postgres_password" ]] || fail "dry run restored the password file"
+if grep -qF "$password" <<<"$dry_restore"; then fail "dry run printed the password"; fi
+bash "$script" >/dev/null 2>&1 || fail "run with a missing password file failed"
+[[ "$(cat "$GLITCHTIP_ETC_DIR/postgres_password")" == "$password" ]] || fail "restored password differs"
+[[ "$(cat "$GLITCHTIP_ETC_DIR/glitchtip.env")" == "$env_before" ]] || fail "restoring the password changed the env file"
+
+# An env file without a usable DATABASE_URL cannot restore it; nothing is guessed.
+rm "$GLITCHTIP_ETC_DIR/postgres_password"
+printf 'SECRET_KEY=owner-edited\n' >"$GLITCHTIP_ETC_DIR/glitchtip.env"
+if bash "$script" >/dev/null 2>&1; then
+  fail "script accepted an env file without a database password"
+fi
+[[ "$(cat "$GLITCHTIP_ETC_DIR/glitchtip.env")" == "SECRET_KEY=owner-edited" ]] || fail "a refused run changed the env file"
+
+# --- a password without its env file, as older versions of the script left it ------
+
+# GlitchTip never started: nothing has used a SECRET_KEY yet, so one is generated.
+old_dir="$work/etc-old-interrupted"
+seed_password_only() {
+  rm -rf "$old_dir"
+  mkdir -m 0700 "$old_dir"
+  printf '%s' "$password" >"$old_dir/postgres_password"
+  chmod 0644 "$old_dir/postgres_password"
+}
+seed_password_only
+echo glitchtip_postgres-data-copy >"$work/volumes"
+GLITCHTIP_ETC_DIR="$old_dir" bash "$script" >/dev/null 2>&1 || fail "a first run interrupted under the old order was not completed"
+assert_complete_pair "$old_dir" "old order"
+[[ "$(cat "$old_dir/postgres_password")" == "$password" ]] || fail "completing the old order replaced the password"
+
+# An empty file left by an interrupted write is not a secret worth keeping.
+rm -rf "$old_dir"
+mkdir -m 0700 "$old_dir"
+: >"$old_dir/postgres_password"
+GLITCHTIP_ETC_DIR="$old_dir" bash "$script" >/dev/null 2>&1 || fail "an empty password file blocked the next run"
+assert_complete_pair "$old_dir" "empty password file"
+
+# The database volume exists, or Docker cannot say: the setup may be complete.
+for evidence in volumes docker-down; do
+  seed_password_only
+  echo glitchtip_postgres-data >"$work/$evidence"
+  if GLITCHTIP_ETC_DIR="$old_dir" bash "$script" >/dev/null 2>&1; then
+    fail "script generated a SECRET_KEY for a setup that may have started ($evidence)"
+  fi
+  [[ ! -e "$old_dir/glitchtip.env" ]] || fail "a refused run created an env file ($evidence)"
+  rm "$work/$evidence"
+done
+
+# --- a completed setup that lost its env file is refused ----------------------------
 
 rm "$GLITCHTIP_ETC_DIR/glitchtip.env"
+printf '%s' "$password" >"$GLITCHTIP_ETC_DIR/postgres_password"
 if bash "$script" >/dev/null 2>&1; then
-  fail "script accepted a half-present secret pair"
+  fail "script accepted a password file without its env file"
 fi
+[[ "$(cat "$GLITCHTIP_ETC_DIR/postgres_password")" == "$password" ]] || fail "a refused run changed the password"
+[[ ! -e "$GLITCHTIP_ETC_DIR/glitchtip.env" ]] || fail "a refused run created an env file"
 
 # --- compose file stays isolated ---------------------------------------------------
 

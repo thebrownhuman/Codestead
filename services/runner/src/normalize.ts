@@ -14,6 +14,31 @@ export type ProcessClassification =
   | "OUTPUT_LIMIT"
   | "INFRASTRUCTURE_ERROR";
 
+/** What the Docker daemon itself recorded about a container. */
+export interface ContainerEvidence {
+  readonly started: boolean;
+  readonly oomKilled: boolean;
+}
+
+export interface ContainerResult extends ProcessResult {
+  /** Absent when it was not needed or the daemon could not be asked. */
+  readonly evidence?: ContainerEvidence;
+}
+
+/**
+ * Exit codes that Docker and the harness use for their own failures and kills,
+ * but that a learner program can also return. The code (and stderr, which the
+ * learner controls) proves nothing, so these need ContainerEvidence.
+ */
+export function isAmbiguousExitCode(exitCode: number | null): boolean {
+  return (
+    exitCode === 125 ||
+    exitCode === 126 ||
+    exitCode === 127 ||
+    exitCode === 137
+  );
+}
+
 export function sanitizeOutput(
   value: string,
   workspacePath: string,
@@ -48,7 +73,7 @@ export function normalizeOutput(
 }
 
 export function classifyProcess(
-  result: ProcessResult,
+  result: ContainerResult,
   phase: "COMPILE" | "RUN",
 ): ProcessClassification {
   if (result.timedOut) {
@@ -60,16 +85,19 @@ export function classifyProcess(
   if (result.exitCode === 0) {
     return "OK";
   }
-  if (result.exitCode === 137) {
-    return "MEMORY_LIMIT";
-  }
-  if (
-    result.exitCode === 125 ||
-    result.exitCode === 126 ||
-    result.exitCode === 127 ||
-    result.exitCode === null
-  ) {
+  if (result.exitCode === null) {
     return "INFRASTRUCTURE_ERROR";
+  }
+  if (isAmbiguousExitCode(result.exitCode)) {
+    if (result.exitCode === 137 && result.evidence?.oomKilled) {
+      return "MEMORY_LIMIT";
+    }
+    // Compilation runs only the harness and the compiler, never learner code,
+    // so there these codes are ours. A broken image or harness also fails here,
+    // before any run container is created.
+    return phase === "RUN" && result.evidence?.started
+      ? "RUNTIME_ERROR"
+      : "INFRASTRUCTURE_ERROR";
   }
   return phase === "COMPILE" ? "COMPILE_ERROR" : "RUNTIME_ERROR";
 }
@@ -99,7 +127,7 @@ function feedbackCode(
 
 export function normalizeTestResult(
   test: RunnerTestCase,
-  process: ProcessResult,
+  process: ContainerResult,
   workspacePath: string,
   maximumOutputBytes: number,
 ): NormalizedTestResult {

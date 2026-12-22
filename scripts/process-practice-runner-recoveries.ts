@@ -2,6 +2,7 @@ import { hostname } from "node:os";
 
 import { pool } from "../src/lib/db/client";
 import { processPracticeRunnerRecoveryBatch } from "../src/lib/runner/practice-recovery";
+import { runWorkerLoop } from "../src/lib/worker-loop";
 import { createWorkerHealthReporter } from "./lib/worker-health";
 
 let healthReporter: ReturnType<typeof createWorkerHealthReporter> | undefined;
@@ -17,14 +18,18 @@ async function main() {
   }
   const worker = `practice-recovery-${hostname().replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 60)}`;
   const once = process.argv.includes("--once");
-  healthReporter = createWorkerHealthReporter({ worker: "practice-runner-recovery-worker" });
-  do {
-    const report = await processPracticeRunnerRecoveryBatch({ limit: batchSize });
-    console.info(JSON.stringify({ event: "practice_runner_recovery.batch", worker, ...report }));
-    healthReporter.success();
-    if (once) break;
-    await new Promise((resolve) => setTimeout(resolve, report.processed ? 500 : pollSeconds * 1_000));
-  } while (true);
+  const reporter = createWorkerHealthReporter({ worker: "practice-runner-recovery-worker" });
+  healthReporter = reporter;
+  await runWorkerLoop({
+    once,
+    pollMs: pollSeconds * 1_000,
+    runBatch: async () => {
+      const report = await processPracticeRunnerRecoveryBatch({ limit: batchSize });
+      console.info(JSON.stringify({ event: "practice_runner_recovery.batch", worker, ...report }));
+      reporter.success();
+      return report;
+    },
+  });
 }
 
 main()

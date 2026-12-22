@@ -81,8 +81,12 @@ write_secret_file() {
     printf '[glitchtip] dry-run: would create %s (mode %s, contents not shown)\n' "$path" "$mode"
     return
   fi
-  (umask 077 && printf '%s' "$content" >"$path")
-  chmod "$mode" "$path"
+  # Written beside the target and renamed, so the final name never holds a
+  # partial secret or the wrong mode, wherever the run is interrupted.
+  (umask 077 && printf '%s' "$content" >"$path.tmp")
+  chmod "$mode" "$path.tmp"
+  sync "$path.tmp"
+  mv -f "$path.tmp" "$path"
 }
 
 # --- secrets -----------------------------------------------------------------
@@ -96,21 +100,57 @@ run chmod 0700 "$etc_dir"
 
 password_file="$etc_dir/postgres_password"
 env_file="$etc_dir/glitchtip.env"
+postgres_volume=glitchtip_postgres-data
 
+# The directory is root 0700, so the password file itself may be 0644:
+# the postgres entrypoint reads the bind-mounted secret as uid 999.
+write_password_file() { write_secret_file "$password_file" 0644 "$1"; }
+
+write_env_file() {
+  local secret_key
+  secret_key="$(random_secret 96 64)"
+  write_secret_file "$env_file" 0600 "SECRET_KEY=$secret_key
+DATABASE_URL=postgres://glitchtip:$1@postgres:5432/glitchtip
+"
+}
+
+# True only when no earlier run got as far as starting GlitchTip: $compose_env is
+# written before the start, and the first start creates the database volume.
+never_started() {
+  local volumes
+  [[ ! -e "$compose_env" ]] || return 1
+  volumes="$("$docker_bin" volume ls --quiet --filter "name=$postgres_volume")" || return 1
+  ! grep -qxF "$postgres_volume" <<<"$volumes"
+}
+
+# The two files cannot be renamed as one step. The env file is written first
+# because it holds both secrets: if a run stops in between, the next one restores
+# the password file from it.
 if [[ -s "$password_file" && -s "$env_file" ]]; then
   log "secrets already present; not regenerating"
-elif [[ -e "$password_file" || -e "$env_file" ]]; then
-  die "only one of $password_file / $env_file exists; refusing to guess. Restore or remove both."
+elif [[ -s "$env_file" ]]; then
+  db_password="$(sed -nE 's|^DATABASE_URL=postgres://glitchtip:([A-Za-z0-9]+)@postgres:5432/glitchtip$|\1|p' "$env_file")"
+  [[ "$db_password" =~ ^[A-Za-z0-9]+$ ]] \
+    || die "$password_file is missing and $env_file has no generated DATABASE_URL to restore it from. Restore $password_file."
+  write_password_file "$db_password"
+  unset db_password
+  log "restored $password_file from $env_file; no secret was regenerated"
+elif [[ -s "$password_file" ]]; then
+  # Left by an older version of this script, which wrote the password first.
+  never_started \
+    || die "$env_file is missing but GlitchTip may already have been started with it; refusing to generate a new SECRET_KEY. Restore $env_file."
+  db_password="$(<"$password_file")"
+  [[ "$db_password" =~ ^[A-Za-z0-9]+$ ]] || die "$password_file does not hold a generated password; restore or remove it."
+  write_env_file "$db_password"
+  unset db_password
+  log "completed an interrupted first run: kept $password_file and generated $env_file (not shown)"
+elif [[ -e "$password_file" || -e "$env_file" ]] && ! never_started; then
+  die "$password_file or $env_file is empty but GlitchTip may already have been started; restore both."
 else
   db_password="$(random_secret 48 48)"
-  secret_key="$(random_secret 96 64)"
-  # The directory is root 0700, so the password file itself may be 0644:
-  # the postgres entrypoint reads the bind-mounted secret as uid 999.
-  write_secret_file "$password_file" 0644 "$db_password"
-  write_secret_file "$env_file" 0600 "SECRET_KEY=$secret_key
-DATABASE_URL=postgres://glitchtip:$db_password@postgres:5432/glitchtip
-"
-  unset db_password secret_key
+  write_env_file "$db_password"
+  write_password_file "$db_password"
+  unset db_password
   log "generated SECRET_KEY and database password in $etc_dir (not shown)"
 fi
 

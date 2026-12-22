@@ -59,9 +59,14 @@ export function transport(provider: string, outcome: Outcome, persistedRequest?:
         const configured = { ...config, runtimes: { ...config.runtimes,
           [request.language]: { ...config.runtimes[request.language], imageDigest } } };
         let compiled = false;
+        let containerName = "";
         const executor = new DockerJobExecutor(configured, {
           async run(process) {
             if (process.args[0] === "rm") return processResult();
+            if (process.args[0] === "events") {
+              return processResult({ stdout: `start ${containerName}\n${outcome === "memory_limit" ? `oom ${containerName}\n` : ""}` });
+            }
+            containerName = process.args[process.args.indexOf("--name") + 1]!;
             if (!compiled) {
               compiled = true;
               return processResult(outcome === "compile_error" ? { exitCode: 1, stderr: "compile failed" } : {});

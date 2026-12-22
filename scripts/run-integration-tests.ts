@@ -527,18 +527,8 @@ async function main() {
     betterAuthSecret,
     databaseUrl,
     ownerDatabaseUrl,
-    roleCredentials.bootstrap,
-    roleCredentials.app,
-    roleCredentials.migrator,
-    roleCredentials.worker,
-    roleCredentials.ops,
-    roleCredentials.backupReporter,
-    roleUrls.bootstrap,
-    roleUrls.app,
-    roleUrls.migrator,
-    roleUrls.worker,
-    roleUrls.ops,
-    roleUrls.backupReporter,
+    ...Object.values(roleCredentials),
+    ...Object.values(roleUrls),
   ];
   const childController = createDisposableIntegrationChildController();
   const requestedImage = process.env.INTEGRATION_POSTGRES_IMAGE;

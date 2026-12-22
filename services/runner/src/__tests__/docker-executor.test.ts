@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { DockerJobExecutor } from "../docker-executor.js";
+import type { ProcessRequest, ProcessResult } from "../process-executor.js";
 import { validateJobRequest } from "../validation.js";
 import {
   FakeProcessExecutor,
@@ -252,5 +253,87 @@ describe("Docker CLI execution plan", () => {
     );
     expect(result.status).toBe("INFRASTRUCTURE_ERROR");
     expect(result.compile.stderr).not.toContain("docker unavailable");
+  });
+
+  describe("reserved exit codes", () => {
+    /** Answers `docker run`, `docker events` and `docker rm` like the daemon. */
+    async function run(options: {
+      readonly exitCode: number;
+      readonly events: (containerName: string) => ProcessResult;
+    }) {
+      const { config } = await environment();
+      const requests: ProcessRequest[] = [];
+      let containerName = "";
+      const executor = new DockerJobExecutor(config, {
+        async run(request) {
+          requests.push(request);
+          if (request.args[0] === "events") return options.events(containerName);
+          if (request.args[0] === "rm") return processResult();
+          containerName = request.args[request.args.indexOf("--name") + 1]!;
+          return processResult(
+            containerName.endsWith("-compile") ? {} : { exitCode: options.exitCode },
+          );
+        },
+      });
+      const result = await executor.execute(
+        validateJobRequest(jobRequest(), config),
+        "3".repeat(64),
+      );
+      return { result, requests, containerName };
+    }
+
+    it("reports a learner's exit 127 as a runtime error", async () => {
+      const { result, requests, containerName } = await run({
+        exitCode: 127,
+        events: (name) => processResult({ stdout: `start ${name}\n` }),
+      });
+      expect(result.status).toBe("RUNTIME_ERROR");
+      const query = requests.find((request) => request.args[0] === "events")!;
+      expect(query.args).toEqual(expect.arrayContaining([
+        "--since",
+        "--until",
+        `container=${containerName}`,
+        "event=start",
+        "event=oom",
+      ]));
+    });
+
+    it("keeps a refused container an infrastructure error", async () => {
+      const { result } = await run({
+        exitCode: 125,
+        events: () => processResult(),
+      });
+      expect(result.status).toBe("INFRASTRUCTURE_ERROR");
+    });
+
+    it("keeps an unanswered event query an infrastructure error", async () => {
+      const { result } = await run({
+        exitCode: 125,
+        events: () => processResult({ exitCode: 1, stderr: "cannot connect" }),
+      });
+      expect(result.status).toBe("INFRASTRUCTURE_ERROR");
+    });
+
+    it("separates an OOM kill from any other SIGKILL", async () => {
+      const oom = await run({
+        exitCode: 137,
+        events: (name) => processResult({ stdout: `start ${name}\noom ${name}\n` }),
+      });
+      expect(oom.result.status).toBe("MEMORY_LIMIT");
+      const killed = await run({
+        exitCode: 137,
+        events: (name) => processResult({ stdout: `start ${name}\noom ${name}0\n` }),
+      });
+      expect(killed.result.status).toBe("RUNTIME_ERROR");
+    });
+
+    it("does not query events for ordinary exits", async () => {
+      const { result, requests } = await run({
+        exitCode: 1,
+        events: () => processResult(),
+      });
+      expect(result.status).toBe("RUNTIME_ERROR");
+      expect(requests.some((request) => request.args[0] === "events")).toBe(false);
+    });
   });
 });

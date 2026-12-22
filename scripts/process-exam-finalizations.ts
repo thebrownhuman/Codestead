@@ -2,6 +2,7 @@ import { hostname } from "node:os";
 
 import { processExamFinalizationBatch } from "../src/app/api/exams/_lib/finalization-worker";
 import { pool } from "../src/lib/db/client";
+import { runWorkerLoop } from "../src/lib/worker-loop";
 import { createWorkerHealthReporter } from "./lib/worker-health";
 
 let healthReporter: ReturnType<typeof createWorkerHealthReporter> | undefined;
@@ -17,14 +18,18 @@ async function main() {
   }
   const workerId = `exam-finalizer-${hostname().replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 60)}`;
   const once = process.argv.includes("--once");
-  healthReporter = createWorkerHealthReporter({ worker: "exam-finalization-worker" });
-  do {
-    const report = await processExamFinalizationBatch({ workerId, limit: batchSize });
-    console.info(JSON.stringify({ event: "exam_finalization.batch", ...report }));
-    healthReporter.success();
-    if (once) break;
-    await new Promise((resolve) => setTimeout(resolve, report.processed ? 500 : pollSeconds * 1_000));
-  } while (true);
+  const reporter = createWorkerHealthReporter({ worker: "exam-finalization-worker" });
+  healthReporter = reporter;
+  await runWorkerLoop({
+    once,
+    pollMs: pollSeconds * 1_000,
+    runBatch: async () => {
+      const report = await processExamFinalizationBatch({ workerId, limit: batchSize });
+      console.info(JSON.stringify({ event: "exam_finalization.batch", ...report }));
+      reporter.success();
+      return report;
+    },
+  });
 }
 
 main()

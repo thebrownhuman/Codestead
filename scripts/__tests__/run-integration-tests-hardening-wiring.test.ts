@@ -208,12 +208,13 @@ describe("integration runner hardening wiring", () => {
     expect(terminal).not.toMatch(
       /error\.(?:message|stack|cause|code)|String\(error\)|JSON\.stringify\(error\)/u,
     );
+    // Built from every role, so a role added later cannot be left out.
     const secretInventory = source.slice(
       source.indexOf("const secrets = ["),
       source.indexOf("];", source.indexOf("const secrets = [")) + 2,
     );
-    expect(secretInventory).toContain("roleCredentials.backupReporter");
-    expect(secretInventory).toContain("roleUrls.backupReporter");
+    expect(secretInventory).toContain("...Object.values(roleCredentials),");
+    expect(secretInventory).toContain("...Object.values(roleUrls),");
     expect(source).toMatch(
       /backupReporter:\s*loopback\(\s*"learncoding_backup_reporter",\s*credentials\.backupReporter,\s*\)/u,
     );
