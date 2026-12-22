@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "platform": "linux/amd64",
-  "imageReference": "codestead-piston@sha256:e6449b397403616afe005f7d1f76a4123a70ff63e075e92a0a7953decc59176c",
-  "imageConfigDigest": "sha256:67ca7ce878a0c19ed41c95f95158652b385d0794d8882fc77c790884ba0c32b4",
+  "imageReference": "codestead-piston@sha256:24cc491e1aa8fd347146886d969c11676edd2dee64982fcb12578d3dd10cf0fa",
+  "imageConfigDigest": "sha256:3567b908f82d454d1407ab78bb2e4e9cbcd3cd398ba5d180670268c52dcf9622",
   "runtimeLabels": {
     "c": {
       "language": "c",
@@ -73,7 +73,7 @@
     }
   ],
   "buildInputSha256": {
-    "Dockerfile": "03be3cdbde8ad7bdbba5c3963c75c0a3503602592a534c631df1e2e692df4b1d",
+    "Dockerfile": "5903570aa7563866c006f4d5d9c3c67e503507015a8a8c24a402387d0acba102",
     "entrypoint.sh": "7ee5301283c7af996c3df931a7797df46b2e04513147d795f29b6f01eb9029bc",
     "build-cds.sh": "eff6279f7da056f959d84f687c635b2178ac66327f6006c2974e6ee4dc3161f1",
     "install-packages.mjs": "d0c95da04cb8c0196d5a05ac48343e629f8e5287c092d3e0ddc1db65dd7bde47",

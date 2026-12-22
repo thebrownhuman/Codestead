@@ -50,11 +50,10 @@ mapping is used, the local image digest, config and embedded input manifest must
 match the batch build metadata and reviewed sources.
 
 CI builds the batch parent twice in the same job, verifies identical digests,
-and additionally requires its manifest to equal
-`sha256:eb2e9802aa5e7658139ea8b06ccbd1de2f948ae7c5d2560257782d517a1c854f`
-before building the interactive variant. The local Docker Desktop reference
+and additionally requires its manifest to equal the digest pinned in
+`.github/workflows/piston-image.yml` before building the interactive variant. The local Docker Desktop reference
 builder produces parent
-`sha256:e6449b397403616afe005f7d1f76a4123a70ff63e075e92a0a7953decc59176c`;
+`sha256:24cc491e1aa8fd347146886d969c11676edd2dee64982fcb12578d3dd10cf0fa`;
 that different builder's reference digest is recorded in the committed handoff.
 The CI pin never falls back to the local reference digest or to a registry pull.
 

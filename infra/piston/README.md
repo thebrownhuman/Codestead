@@ -25,7 +25,8 @@ node infra/piston/test-image.mjs codestead-piston:pr5
 
 The build is reproducible. `build.mjs` sets `SOURCE_DATE_EPOCH` to the locked
 Debian snapshot time (`sourceDateEpoch` in the lock) and rewrites every layer
-timestamp to it. It also builds AppCDS as a static dump of a sorted class list.
+timestamp to it. It also builds AppCDS as a static dump of a sorted class list,
+and compiles that date, not the build day, into the `isolate` binary.
 The same builder gets the same manifest digest for the same commit. CI builds
 twice (the second with `--no-cache`), and `verify-digest.mjs` fails unless both
 digests match. Different BuildKit versions (Docker Desktop, the CI runner, the
