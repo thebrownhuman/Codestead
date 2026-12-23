@@ -565,7 +565,7 @@ test("known operational text types are fully inspected for split-token writers",
   }
 });
 
-test("known non-writer text types are read, unknown types fail closed", () => {
+test("known non-writer text types are read", () => {
   const root = fixtureRoot();
   try {
     const paths = exactFixture(root);
@@ -585,11 +585,76 @@ test("known non-writer text types are read, unknown types fail closed", () => {
       verifyWriterInventory({ repositoryRoot: root, paths: paths.sort() }),
       { delegatedEdges: 1, runtimeWriters: 5 },
     );
-    write(root, "assets/opaque.wat", "safe");
-    expectInventoryFailure(
-      root,
-      [...paths, "assets/opaque.wat"].sort(),
-      /unknown-file-type:assets\/opaque\.wat/u,
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("unknown file types are scanned as text when their bytes are text", () => {
+  const root = fixtureRoot();
+  try {
+    const paths = exactFixture(root);
+    const unknown = [
+      ["assets/opaque.wat", "(module)"],
+      ["docs/page.mdx", "# Safe page"],
+      ["public/site.webmanifest", "{\"name\":\"Codestead\"}"],
+      ["data/rows.csv", "a,b\n1,2\n"],
+      ["infra/ops/no-extension", "echo safe"],
+    ];
+    for (const [relativePath, source] of unknown) {
+      write(root, relativePath, source);
+      paths.push(relativePath);
+    }
+    assert.deepEqual(
+      verifyWriterInventory({ repositoryRoot: root, paths: paths.sort() }),
+      { delegatedEdges: 1, runtimeWriters: 5 },
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("an outbox write in an unknown text file type is still found", () => {
+  for (const [relativePath, source, expected] of [
+    ["docs/page.mdx", "insert into email_outbox (id) values (1)", /prohibited-direct-text-writer:docs\/page\.mdx/u],
+    ["scripts/job.unknownext", "perform * from public.enqueue_backup_status_mail_authority('k', 'ok')", /prohibited-text-routine-delegation:scripts\/job\.unknownext/u],
+  ]) {
+    const root = fixtureRoot();
+    try {
+      const paths = exactFixture(root);
+      write(root, relativePath, source);
+      expectInventoryFailure(root, [...paths, relativePath].sort(), expected);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  }
+});
+
+test("unknown file types whose bytes are binary are inspected as binary", () => {
+  for (const bytes of [
+    Buffer.from([0, 1, ...Buffer.from("insert into email_outbox"), 0x7f]),
+    Buffer.from([0xff, 0xfe, ...Buffer.from("insert into email_outbox")]),
+  ]) {
+    const root = fixtureRoot();
+    try {
+      const paths = exactFixture(root);
+      write(root, "assets/model.avif", bytes);
+      expectInventoryFailure(
+        root,
+        [...paths, "assets/model.avif"].sort(),
+        /prohibited-binary-writer-token:assets\/model\.avif/u,
+      );
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  }
+  const root = fixtureRoot();
+  try {
+    const paths = exactFixture(root);
+    write(root, "assets/model.avif", Buffer.from([0, 1, 2, 0xff, 0xfe]));
+    assert.deepEqual(
+      verifyWriterInventory({ repositoryRoot: root, paths: [...paths, "assets/model.avif"].sort() }),
+      { delegatedEdges: 1, runtimeWriters: 5 },
     );
   } finally {
     rmSync(root, { force: true, recursive: true });
