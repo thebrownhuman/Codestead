@@ -180,6 +180,12 @@ case "$2" in
   *) exit 64 ;;
 esac
 EOF
+# The fake repository has no node_modules, so the script installs them in the
+# clean clone; there is nothing to install.
+cat >"$fake_bin/npm" <<'EOF'
+#!/usr/bin/env bash
+[[ "$*" == ci ]] || exit 64
+EOF
 cat >"$fake_bin/docker" <<'EOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
