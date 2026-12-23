@@ -31,10 +31,10 @@ process.argv = [
   process.execPath,
   "next",
   "dev",
-  // The E2E server favors the mature compiler path. Turbopack dev startup can
-  // stall before binding on the supported Windows pilot host, while release
-  // builds still exercise the production compiler separately.
-  "--webpack",
+  // Turbopack dev startup can stall before binding on the supported Windows
+  // pilot host, so only that host uses webpack. Everywhere else Turbopack
+  // compiles cold routes faster, with the same compiler as the release build.
+  process.platform === "win32" ? "--webpack" : "--turbopack",
   "--hostname",
   "127.0.0.1",
   "--port",

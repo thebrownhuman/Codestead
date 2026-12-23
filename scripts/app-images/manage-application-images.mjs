@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -87,6 +87,29 @@ function run(command, args, options = {}) {
   }
   if (!options.capture) return "";
   return options.includeStderr ? `${result.stdout}${result.stderr}` : result.stdout;
+}
+
+// Output is held back and printed in one piece, so parallel builds stay readable.
+function runGrouped(command, args, input) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      cwd: repositoryRoot,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: resolveCommandEnvironment(process.env, {}),
+    });
+    const output = [];
+    child.stdout.on("data", (chunk) => output.push(chunk));
+    child.stderr.on("data", (chunk) => output.push(chunk));
+    // A command that exits early closes its input; its exit code tells the story.
+    child.stdin.on("error", () => {});
+    child.on("error", reject);
+    child.on("close", (status) => {
+      process.stdout.write(Buffer.concat(output));
+      if (status === 0) resolve();
+      else reject(new Error(`${command} exited ${status}`));
+    });
+    child.stdin.end(input);
+  });
 }
 
 function runBytes(command, args, options = {}) {
@@ -394,7 +417,24 @@ function builderVersions() {
   };
 }
 
-function build() {
+async function buildLocalImage(item, context) {
+  await runGrouped("docker", item.args, context.buildArchive);
+  const outputArgument = item.args[item.args.indexOf("--output") + 1];
+  const archive = /^type=oci,dest=(.+),rewrite-timestamp=true$/.exec(outputArgument)?.[1];
+  if (!archive) fail(`Application build output is invalid for ${item.target}.`);
+  const archiveIdentity = readArchiveIdentity(archive);
+  await runGrouped("docker", ["load", "--input", archive]);
+  const target = APPLICATION_IMAGE_TARGETS.find((entry) => entry.target === item.target);
+  const loaded = resolveLocalIdentity(target, context);
+  if (
+    loaded.manifestDigest !== archiveIdentity.manifestDigest
+    || loaded.configDigest !== archiveIdentity.configDigest
+  ) {
+    fail(`Loaded application identity differs from deterministic OCI archive for ${item.target}.`);
+  }
+}
+
+async function build() {
   const context = releaseContext();
   if (context.dirty) fail("Application image builds require a clean Git worktree.");
   builderVersions();
@@ -413,23 +453,24 @@ function build() {
       local: context.mode === "local",
       outputDirectory: temporary ?? "dist/application-images/registry",
     });
-    for (const item of plan) {
-      run("docker", item.args, { input: context.buildArchive });
-      if (context.mode === "local") {
-        const outputArgument = item.args[item.args.indexOf("--output") + 1];
-        const archive = /^type=oci,dest=(.+),rewrite-timestamp=true$/.exec(outputArgument)?.[1];
-        if (!archive) fail(`Application build output is invalid for ${item.target}.`);
-        const archiveIdentity = readArchiveIdentity(archive);
-        run("docker", ["load", "--input", archive]);
-        const target = APPLICATION_IMAGE_TARGETS.find((entry) => entry.target === item.target);
-        const loaded = resolveLocalIdentity(target, context);
-        if (
-          loaded.manifestDigest !== archiveIdentity.manifestDigest
-          || loaded.configDigest !== archiveIdentity.configDigest
-        ) {
-          fail(`Loaded application identity differs from deterministic OCI archive for ${item.target}.`);
+    if (context.mode === "local") {
+      // Most of each build is compressing its own layers on one core, so three
+      // run side by side. Shared stages are still built once by BuildKit.
+      const queue = [...plan];
+      const outcomes = await Promise.allSettled(Array.from({ length: 3 }, async () => {
+        while (queue.length > 0) {
+          try {
+            await buildLocalImage(queue.shift(), context);
+          } catch (error) {
+            queue.length = 0;
+            throw error;
+          }
         }
-      }
+      }));
+      const failed = outcomes.find((outcome) => outcome.status === "rejected");
+      if (failed) throw failed.reason;
+    } else {
+      for (const item of plan) run("docker", item.args, { input: context.buildArchive });
     }
     for (const target of APPLICATION_IMAGE_TARGETS) {
       resolveApplicationIdentity(target.target, context);
@@ -1074,8 +1115,8 @@ function record() {
   process.stdout.write(publication.envText);
 }
 
-export function main(command = process.argv[2]) {
-  if (command === "build" || command === "application:build") build();
+export async function main(command = process.argv[2]) {
+  if (command === "build" || command === "application:build") await build();
   else if (command === "inspect" || command === "application:inspect") inspect();
   else if (command === "sign" || command === "application:sign") sign();
   else if (command === "scan" || command === "application:scan") scan();
@@ -1084,5 +1125,5 @@ export function main(command = process.argv[2]) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
-  main();
+  await main();
 }

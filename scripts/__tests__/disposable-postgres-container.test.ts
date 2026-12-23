@@ -337,6 +337,11 @@ describe("disposable PostgreSQL container", () => {
     expect(runCall?.args).toContain(
       `POSTGRES_PASSWORD_FILE=${PASSWORD_CONTAINER_PATH}`,
     );
+    expect(runCall?.args.slice(-3)).toEqual([
+      PG18_IMAGE,
+      "-c",
+      "authentication_timeout=5s",
+    ]);
     expect(runCall?.args).not.toContain("POSTGRES_PASSWORD");
     expect(JSON.stringify(runCall?.args)).not.toContain(PASSWORD);
     expect(JSON.stringify(runCall?.environment)).not.toContain(PASSWORD);

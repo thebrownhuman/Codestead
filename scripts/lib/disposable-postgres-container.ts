@@ -27,6 +27,13 @@ const APPROVED_POSTGRES_IMAGES = new Set([
 const POSTGRES_DATA_DIRECTORY = "/var/lib/postgresql/data";
 const POSTGRES_TMPFS =
   `${POSTGRES_DATA_DIRECTORY}:rw,nosuid,nodev,size=512m`;
+// Each role bootstrap waits out the server's full authentication_timeout to be
+// sure no half-authenticated session survives. The 60 s default made every
+// disposable run sleep for two minutes; the same wait runs against 5 s here.
+export const DISPOSABLE_POSTGRES_SERVER_ARGUMENTS = Object.freeze([
+  "-c",
+  "authentication_timeout=5s",
+]);
 const CONTAINER_LABEL_TEMPLATE =
   `${RUN_LABEL_KEY}={{ index .Config.Labels "${RUN_LABEL_KEY}" }}`;
 const CONTAINER_VOLUMES_TEMPLATE =
@@ -482,6 +489,7 @@ export function createDisposablePostgresContainer(input: Readonly<{
       "--env",
       `POSTGRES_PASSWORD_FILE=${passwordFile.containerPath}`,
       image,
+      ...DISPOSABLE_POSTGRES_SERVER_ARGUMENTS,
     ], commandTimeoutMs);
     if (runResult.status !== 0) failStart("docker_run_failed");
 

@@ -277,7 +277,12 @@ async function main(): Promise<void> {
       }
     }
   }
-  if (!structureOnly && !mergeCount) await Promise.all([worker(), worker()]);
+  // Each case is one container capped at half a CPU, so a four-core runner can
+  // carry six of them without starving any case of its own time limit.
+  const workerCount = Math.min(6, Math.max(2, os.availableParallelism() + 2));
+  if (!structureOnly && !mergeCount) {
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  }
 
   if (shard) {
     const shardFailures = assigned.filter((index) => results[index]?.status !== "passed").length;

@@ -544,6 +544,41 @@ export function resolveLocalImageIdentity({ language, tag, repository, inspectIm
   };
 }
 
+/**
+ * Names a runtime archive after everything that decides its bytes: the build
+ * files, the pinned build arguments, the epoch and the tag. The source
+ * repository and revision are left out because the Dockerfile never reads them.
+ */
+export function runtimeArchiveFingerprint({ files, buildArguments, sourceDateEpoch, tag }) {
+  const inputs = {
+    files: files.map(({ name, contents }) => [
+      name,
+      createHash("sha256").update(contents).digest("hex"),
+    ]),
+    buildArguments: buildArguments.filter((argument) => !/^SOURCE_(?:REPOSITORY|REVISION)=/u.test(argument)),
+    sourceDateEpoch,
+    tag,
+  };
+  return createHash("sha256").update(JSON.stringify(inputs)).digest("hex");
+}
+
+/**
+ * Reuses an archive built earlier from the same inputs, or builds and keeps it.
+ * The caller still derives the identity from the archive bytes and checks the
+ * loaded image against it, so a damaged archive fails instead of passing.
+ */
+export function reuseOrBuildArchive({ cached, archive, exists, copy, rename, build }) {
+  if (exists(cached)) {
+    copy(cached, archive);
+    return "reused";
+  }
+  build();
+  const staging = `${cached}.staging`;
+  copy(archive, staging);
+  rename(staging, cached);
+  return "built";
+}
+
 export function runDeterministicLocalBuild({
   runtimes,
   temporaryPrefix,

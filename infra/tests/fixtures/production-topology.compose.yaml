@@ -16,6 +16,11 @@ services:
       - unix_socket_directories=/run/learncoding-postgres,/var/run/postgresql
       - -c
       - unix_socket_permissions=0700
+      # Every role bootstrap waits out this server's authentication_timeout.
+      # Four bootstraps at the 60 s default were four minutes of pure sleep;
+      # the fence itself still runs in full against the shorter setting.
+      - -c
+      - authentication_timeout=5s
     volumes:
       - type: bind
         source: ${TOPOLOGY_POSTGRES_DIR:?Set TOPOLOGY_POSTGRES_DIR}

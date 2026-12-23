@@ -22,6 +22,8 @@ describe("authenticated learn runtime database wiring", () => {
     expect(source).toContain("verifyDisposableRoleBoundaryAdapter");
     expect(source).toContain("verifyDatabaseRoleBoundaries");
     expect(source).not.toContain('"db:migrate"');
+    // Each role bootstrap waits out the server's authentication_timeout.
+    expect(source).toContain("...DISPOSABLE_POSTGRES_SERVER_ARGUMENTS,");
 
     const orchestration = source.slice(
       source.indexOf("containerStarted = true;"),
