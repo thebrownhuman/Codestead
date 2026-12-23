@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { RouteHandlerFailures } from "./route-handler-failures";
 
 function fakeRoute() {
-  return { abort: vi.fn(async (_errorCode?: string) => undefined) };
+  return { abort: vi.fn(async () => undefined) };
 }
 
 describe("RouteHandlerFailures", () => {
