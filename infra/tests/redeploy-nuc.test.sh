@@ -195,7 +195,8 @@ set -Eeuo pipefail
 printf '%s\t%s\n' "${SENTRY_RELEASE-}" "$*" >>"$TEST_COMPOSE_TRACE"
 # No daemon is contacted. By default ps reports no unhealthy services and exec
 # succeeds. TEST_HEALTH=new-bad makes the services unhealthy while compose.env
-# names the newly built images; TEST_HEALTH=never keeps them unhealthy.
+# names the newly built images; TEST_HEALTH=never keeps them unhealthy;
+# TEST_HEALTH=ps-fails makes ps itself fail.
 # TEST_ROLLBACK_UP_FAIL=1 fails `up -d` while compose.env names the old images.
 env_file=""
 previous=""
@@ -212,6 +213,7 @@ case "${TEST_HEALTH:-ok}" in
   new-bad) [[ "$new_images" != true ]] || unhealthy=true ;;
   never) unhealthy=true ;;
 esac
+[[ " $* " != *" ps "* || "${TEST_HEALTH:-ok}" != ps-fails ]] || exit 1
 if [[ " $* " == *" ps "* && "$unhealthy" == true ]]; then
   printf '%s\n' 'app unhealthy'
 fi
@@ -329,6 +331,14 @@ if deploy_output="$(TEST_HEALTH=never deploy "$plain_sha")"; then
 fi
 grep -qF -- "automatic rollback FAILED" <<<"$deploy_output" || fail "unhealthy rollback was not reported as failed"
 grep -qF -- "sudo cp -a" <<<"$deploy_output" || fail "unhealthy rollback did not print the manual rollback command"
+
+# --- a failing container listing never counts as healthy --------------------
+reset_images
+if deploy_output="$(TEST_HEALTH=ps-fails deploy "$plain_sha")"; then
+  fail "a deploy that could not read container health exited successfully"
+fi
+grep -qF -- "app did not become healthy" <<<"$deploy_output" \
+  || fail "unreadable container health was not reported as unhealthy"
 
 # --- a rollback whose restart fails says so and prints the command ----------
 reset_images

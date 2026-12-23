@@ -443,14 +443,13 @@ fi
 
 # Waits up to health_wait_seconds for every app service to be healthy and
 # /health/ready to answer 200. Reads compose.env at each probe, so it checks
-# whichever images compose.env names now.
+# whichever images compose.env names now. A failed listing counts as unhealthy.
 wait_for_health() {
   local deadline=$((SECONDS + health_wait_seconds)) unhealthy
   while [[ "$SECONDS" -lt "$deadline" ]]; do
-    unhealthy="$(docker compose -p "$compose_project" "${compose_files_args[@]}" --env-file "$compose_env_file" \
+    if unhealthy="$(docker compose -p "$compose_project" "${compose_files_args[@]}" --env-file "$compose_env_file" \
       ps --all --format '{{.Service}} {{.Health}}' "${app_services[@]}" 2>/dev/null \
-      | awk '$2 != "" && $2 != "healthy" { print }')"
-    if [[ -z "$unhealthy" ]]; then
+      | awk '$2 != "" && $2 != "healthy" { print }')" && [[ -z "$unhealthy" ]]; then
       if docker compose -p "$compose_project" "${compose_files_args[@]}" --env-file "$compose_env_file" \
         exec -T app node -e \
         "fetch('http://127.0.0.1:3000/health/ready', { redirect: 'manual' }).then((r) => { if (r.status !== 200) process.exit(1); }).catch(() => process.exit(1));" \
