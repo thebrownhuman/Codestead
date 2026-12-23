@@ -272,8 +272,11 @@ export function createApplicationBuildPlan({
 
   return APPLICATION_IMAGE_TARGETS.map(({ target, variable, repository }) => {
     const tag = `${registry}/${repository}:${release}`;
+    // Rewriting timestamps compresses every layer again on one core. The fastest
+    // gzip level more than halves that for an archive about 15% larger, which
+    // only the local Docker reads.
     const output = local
-      ? `type=oci,dest=${path.posix.join(outputDirectory.replaceAll("\\", "/"), `${target}.oci.tar`)},rewrite-timestamp=true`
+      ? `type=oci,dest=${path.posix.join(outputDirectory.replaceAll("\\", "/"), `${target}.oci.tar`)},compression=gzip,compression-level=1,rewrite-timestamp=true`
       : "type=image,push=true";
     const args = [
       "buildx", "build",
@@ -293,6 +296,24 @@ export function createApplicationBuildPlan({
     ];
     return { target, variable, repository, tag, output, args };
   });
+}
+
+/**
+ * Reads an image's config digest from its manifest bytes. The live manifest
+ * digest is the hash of those bytes, so a kept copy either proves itself or is
+ * exported from Docker again.
+ */
+export function configDigestForManifest({ manifestDigest, readKept, exportManifest, keep }) {
+  const matches = (raw) => raw !== undefined && `sha256:${hash(raw)}` === manifestDigest;
+  let raw = readKept();
+  if (!matches(raw)) {
+    raw = exportManifest();
+    if (!matches(raw)) fail("Exported application manifest does not match the live manifest digest.");
+    keep(raw);
+  }
+  const configDigest = JSON.parse(raw.toString("utf8")).config?.digest;
+  if (!OCI_DIGEST.test(configDigest ?? "")) fail("Application manifest names no valid config digest.");
+  return configDigest;
 }
 
 export function createApplicationImageRecord({

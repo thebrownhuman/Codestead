@@ -31,6 +31,7 @@ import {
 } from "../lib/image-security/runtime-operations.mjs";
 import {
   APPLICATION_IMAGE_TARGETS,
+  configDigestForManifest,
   createApplicationBuildPlan,
   createApplicationImageRecord,
   createApplicationLocalProvenance,
@@ -51,6 +52,7 @@ const scriptRoot = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(scriptRoot, "..", "..");
 const outputRoot = path.join(repositoryRoot, "dist", "application-images");
 const securityDirectory = path.join(outputRoot, "application-security");
+const manifestDirectory = path.join(outputRoot, "manifests");
 const dockerfile = path.join(repositoryRoot, "Dockerfile");
 const localInputFiles = ["Dockerfile", ".dockerignore", "package.json", "package-lock.json"];
 const localRiskAcceptanceFile = path.join(
@@ -286,19 +288,33 @@ function verifySourceLabels(labels, context, target) {
   }
 }
 
-function exportedConfigDigest(reference, manifestDigest, targetName) {
+function exportManifest(reference, manifestDigest, targetName) {
   const temporary = mkdtempSync(path.join(os.tmpdir(), "codestead-app-identity-"));
   try {
     const archive = path.join(temporary, "image.tar");
     run("docker", ["image", "save", "--platform", "linux/amd64", "--output", archive, reference]);
-    const identity = readArchiveIdentity(archive);
-    if (identity.manifestDigest !== manifestDigest) {
+    if (readArchiveIdentity(archive).manifestDigest !== manifestDigest) {
       fail(`Exported application archive does not match the tagged manifest for ${targetName}.`);
     }
-    return identity.configDigest;
+    return runBytes("tar", ["-xOf", archive, `blobs/sha256/${manifestDigest.slice(7)}`]);
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
+}
+
+// Exporting writes the whole image to disk, so each image is exported once and
+// its manifest kept for the later build, inspect, scan and record checks.
+function exportedConfigDigest(reference, manifestDigest, targetName) {
+  const kept = path.join(manifestDirectory, `${manifestDigest.slice(7)}.json`);
+  return configDigestForManifest({
+    manifestDigest,
+    readKept: () => (existsSync(kept) ? readFileSync(kept) : undefined),
+    exportManifest: () => exportManifest(reference, manifestDigest, targetName),
+    keep: (raw) => {
+      mkdirSync(manifestDirectory, { recursive: true });
+      writeFileSync(kept, raw, { mode: 0o600 });
+    },
+  });
 }
 
 function resolveLocalIdentity(target, context) {
@@ -420,7 +436,7 @@ function builderVersions() {
 async function buildLocalImage(item, context) {
   await runGrouped("docker", item.args, context.buildArchive);
   const outputArgument = item.args[item.args.indexOf("--output") + 1];
-  const archive = /^type=oci,dest=(.+),rewrite-timestamp=true$/.exec(outputArgument)?.[1];
+  const archive = /^type=oci,dest=(.+),compression=gzip,compression-level=1,rewrite-timestamp=true$/.exec(outputArgument)?.[1];
   if (!archive) fail(`Application build output is invalid for ${item.target}.`);
   const archiveIdentity = readArchiveIdentity(archive);
   await runGrouped("docker", ["load", "--input", archive]);
