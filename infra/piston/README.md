@@ -54,7 +54,10 @@ Commands and CI emit logs only on failure.
 
 The wrappers compile C23, C++20 and Java before running. Java uses the legacy
 bounded JVM heap/metaspace/code-cache settings, so a heap allocation failure is
-`RUNTIME_ERROR` (exit 1); a cgroup memory kill is still `MEMORY_LIMIT` (137).
+`RUNTIME_ERROR` (exit 1); a cgroup memory kill is still `MEMORY_LIMIT`.
+Every wrapper execs the program, so a memory kill arrives as SIGKILL with the
+cgroup peak at the run limit. The client reports SIGKILL or exit 137 with a peak
+below 90% of the limit as `RUNTIME_ERROR`: the program exited or killed itself.
 Python and JavaScript retain the adapter's separate syntax checks. Node disallows
 native addons and prototype mutation; Python runs isolated without bytecode.
 

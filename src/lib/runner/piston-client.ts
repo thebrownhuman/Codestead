@@ -96,6 +96,9 @@ const pistonStageSchema = (value: unknown): PistonStage | null => {
     wallTimeMs: typeof stage.wall_time === "number" && Number.isFinite(stage.wall_time) && stage.wall_time >= 0
       ? stage.wall_time
       : 0,
+    peakMemoryBytes: typeof stage.memory === "number" && Number.isFinite(stage.memory) && stage.memory >= 0
+      ? stage.memory
+      : null,
   };
 };
 
@@ -106,6 +109,8 @@ interface PistonStage {
   signal: string | null;
   status: string | null;
   wallTimeMs: number;
+  /** isolate's cgroup memory peak, as Piston reports it; null when absent. */
+  peakMemoryBytes: number | null;
 }
 
 type Classification =
@@ -116,13 +121,31 @@ type Classification =
   | "OUTPUT_LIMIT"
   | "INFRASTRUCTURE_ERROR";
 
-function classify(stage: PistonStage): Classification {
+// A cgroup memory kill peaks at the limit (observed: 134,216,000 bytes of a
+// 128 MiB limit). Leave headroom for rounding in isolate's accounting.
+const MEMORY_KILL_PEAK_RATIO = 0.9;
+
+/**
+ * `memoryLimitBytes` is the limit this client sent for the stage, or undefined
+ * when the limit is server-side (compile stages).
+ *
+ * On the live image every wrapper execs the program, so a cgroup memory kill
+ * arrives as SIGKILL with the peak at the limit. A program can also exit with
+ * 137 or SIGKILL itself; those peak far below the limit. Without a reported
+ * peak or a known limit the two cannot be told apart, and a kill stays
+ * MEMORY_LIMIT as before.
+ */
+function classify(stage: PistonStage, memoryLimitBytes?: number): Classification {
   if (stage.status === "XX") return "INFRASTRUCTURE_ERROR";
   if (stage.status === "TO") return "TIMEOUT";
   if (stage.status === "OL" || stage.status === "EL") return "OUTPUT_LIMIT";
   if (stage.code === 0) return "OK";
-  // isolate reports a cgroup OOM kill as exit 137 / SIGKILL without a status.
-  if (stage.code === 137 || (stage.code === null && stage.signal === "SIGKILL")) return "MEMORY_LIMIT";
+  if (stage.code === 137 || (stage.code === null && stage.signal === "SIGKILL")) {
+    const selfInflicted = memoryLimitBytes !== undefined
+      && stage.peakMemoryBytes !== null
+      && stage.peakMemoryBytes < memoryLimitBytes * MEMORY_KILL_PEAK_RATIO;
+    return selfInflicted ? "FAILED" : "MEMORY_LIMIT";
+  }
   if (stage.code === null) return "INFRASTRUCTURE_ERROR";
   return "FAILED";
 }
@@ -248,7 +271,7 @@ export class PistonRunnerClient {
       // and compilation work. Interpreter syntax checkers are run stages too.
       const remaining = Math.floor(runTimeRemainingMs);
       if (remaining <= 0 || budget.exhausted) {
-        const stage: PistonStage = { stdout: "", stderr: "", code: null, signal: null, status: remaining <= 0 ? "TO" : "OL", wallTimeMs: 0 };
+        const stage: PistonStage = { stdout: "", stderr: "", code: null, signal: null, status: remaining <= 0 ? "TO" : "OL", wallTimeMs: 0, peakMemoryBytes: null };
         return { compile: stage, run: stage };
       }
       const outcome = await this.call(deadline, {
@@ -304,7 +327,7 @@ export class PistonRunnerClient {
       const outcome = compiledRun ? { run: compiledRun } : await call(learnerFiles, request.stdin ?? "");
       if (outcome.compile) { budget.take(outcome.compile.stdout); budget.take(outcome.compile.stderr); }
       const stage = outcome.run;
-      const runClass = classify(stage);
+      const runClass = classify(stage, memoryBytes);
       const run = {
         stdout: budget.take(stage.stdout),
         stderr: budget.take(stage.stderr),
@@ -333,7 +356,7 @@ export class PistonRunnerClient {
       const outcome = await call(learnerFiles, test.stdin);
       if (outcome.compile) { budget.take(outcome.compile.stdout); budget.take(outcome.compile.stderr); }
       const stage = outcome.run;
-      const stageClass = outcome.compile && classify(outcome.compile) !== "OK" ? classify(outcome.compile) : classify(stage);
+      const stageClass = outcome.compile && classify(outcome.compile) !== "OK" ? classify(outcome.compile) : classify(stage, memoryBytes);
       const actual = budget.take(stage.stdout);
       const stderr = budget.take(stage.stderr);
       const runClass = budget.truncated && !["TIMEOUT", "MEMORY_LIMIT", "INFRASTRUCTURE_ERROR"].includes(stageClass) ? "OUTPUT_LIMIT" : stageClass;
@@ -426,7 +449,7 @@ export class PistonRunnerClient {
     const compile = parsed?.compile === undefined ? undefined : pistonStageSchema(parsed.compile);
     // Piston may omit the run stage when compilation failed.
     const run = parsed?.run === undefined && compile && compile.code !== 0
-      ? { stdout: "", stderr: "", code: null, signal: null, status: null, wallTimeMs: 0 }
+      ? { stdout: "", stderr: "", code: null, signal: null, status: null, wallTimeMs: 0, peakMemoryBytes: null }
       : pistonStageSchema(parsed?.run);
     if (!parsed || !run || compile === null) throw new RunnerClientError("PISTON_RESPONSE_UNTRUSTED", true, 502);
     return compile ? { compile, run } : { run };
