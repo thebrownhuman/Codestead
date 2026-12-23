@@ -69,6 +69,8 @@ grep -qF "dry run: would wait" <<<"$dry_run_output" \
   || fail "dry run did not describe the health-wait step"
 [[ "$(git -C "$fake_repo" rev-parse HEAD)" == "$head_sha" ]] \
   || fail "dry run mutated the fake repository's checked-out commit"
+[[ -z "$(find "$work" -maxdepth 1 -name 'compose.env.bak-*' -print -quit)" ]] \
+  || fail "dry run wrote a compose.env backup"
 
 # --- with no deploy-state record, the previous deployment is "unknown" and
 #     migration always runs, regardless of what /opt is checked out to -------
@@ -191,7 +193,36 @@ cat >"$fake_bin/docker" <<'EOF'
 set -Eeuo pipefail
 [[ "$1" == compose ]] || exit 64
 printf '%s\t%s\n' "${SENTRY_RELEASE-}" "$*" >>"$TEST_COMPOSE_TRACE"
-# No daemon is contacted: ps reports no unhealthy services, exec succeeds.
+# No daemon is contacted. By default ps reports no unhealthy services and exec
+# succeeds. TEST_HEALTH=new-bad makes the services unhealthy while compose.env
+# names the newly built images; TEST_HEALTH=never keeps them unhealthy.
+# TEST_ROLLBACK_UP_FAIL=1 fails `up -d` while compose.env names the old images.
+env_file=""
+previous=""
+for argument in "$@"; do
+  [[ "$previous" == --env-file ]] && env_file="$argument"
+  previous="$argument"
+done
+new_images=false
+if [[ -n "$env_file" ]] && grep -q '^APP_RUNTIME_IMAGE=registry.example.test/' "$env_file"; then
+  new_images=true
+fi
+unhealthy=false
+case "${TEST_HEALTH:-ok}" in
+  new-bad) [[ "$new_images" != true ]] || unhealthy=true ;;
+  never) unhealthy=true ;;
+esac
+if [[ " $* " == *" ps "* && "$unhealthy" == true ]]; then
+  printf '%s\n' 'app unhealthy'
+fi
+if [[ " $* " == *" up -d "* && "${TEST_ROLLBACK_UP_FAIL:-0}" == 1 && "$new_images" != true ]]; then
+  exit 1
+fi
+exit 0
+EOF
+cat >"$fake_bin/sleep" <<'EOF'
+#!/usr/bin/env bash
+exec /bin/sleep 0.1
 EOF
 chmod 0700 "$fake_bin"/*
 
@@ -266,6 +297,65 @@ deploy_output="$(deploy --no-migrate "$plain_sha")" || fail "--no-migrate deploy
 $deploy_output"
 [[ "$(<"$DEPLOY_STATE_FILE")" == "$plain_sha" ]] \
   || fail "--no-migrate did not record a commit that needed no migration"
+
+# --- a failed health wait rolls back automatically when no migration ran ----
+reset_images() {
+  sed -i 's|^\(APP_[A-Z_]*_IMAGE\)=.*|\1=ghcr.io/example/codestead@sha256:old|' "$fake_compose_env"
+}
+reset_images
+cp "$fake_compose_env" "$work/env-before-rollback"
+printf '%s\n' "$migration_sha" >"$DEPLOY_STATE_FILE"
+: >"$TEST_COMPOSE_TRACE"
+if deploy_output="$(TEST_HEALTH=new-bad deploy "$plain_sha")"; then
+  fail "a deploy whose health wait failed exited successfully"
+fi
+! grep -qF -- '--exit-code-from migrate migrate' "$TEST_COMPOSE_TRACE" || fail "rollback fixture unexpectedly migrated"
+cmp -s "$work/env-before-rollback" "$fake_compose_env" \
+  || fail "automatic rollback did not restore the previous compose.env:
+$deploy_output"
+[[ "$(grep -c -- ' up -d --no-build --pull never --no-deps app ' "$TEST_COMPOSE_TRACE")" == 2 ]] \
+  || fail "automatic rollback did not restart the services on the previous images"
+grep -- ' up -d --no-build --pull never --no-deps app ' "$TEST_COMPOSE_TRACE" | tail -n 1 \
+  | grep -q "^$migration_sha"$'\t' || fail "rollback did not run with the previous release as SENTRY_RELEASE"
+grep -qF -- "rolled back to the previous images" <<<"$deploy_output" \
+  || fail "automatic rollback did not report its outcome"
+[[ "$(<"$DEPLOY_STATE_FILE")" == "$migration_sha" ]] || fail "a failed deploy changed the deploy-state record"
+
+# --- a rollback that does not become healthy says so and prints the command -
+reset_images
+: >"$TEST_COMPOSE_TRACE"
+if deploy_output="$(TEST_HEALTH=never deploy "$plain_sha")"; then
+  fail "a deploy whose rollback stayed unhealthy exited successfully"
+fi
+grep -qF -- "automatic rollback FAILED" <<<"$deploy_output" || fail "unhealthy rollback was not reported as failed"
+grep -qF -- "sudo cp -a" <<<"$deploy_output" || fail "unhealthy rollback did not print the manual rollback command"
+
+# --- a rollback whose restart fails says so and prints the command ----------
+reset_images
+: >"$TEST_COMPOSE_TRACE"
+if deploy_output="$(TEST_HEALTH=new-bad TEST_ROLLBACK_UP_FAIL=1 deploy "$plain_sha")"; then
+  fail "a deploy whose rollback restart failed exited successfully"
+fi
+grep -qF -- "automatic rollback FAILED" <<<"$deploy_output" || fail "failed rollback restart was not reported"
+grep -qF -- "sudo cp -a" <<<"$deploy_output" || fail "failed rollback restart did not print the manual rollback command"
+
+# --- after a migration ran, a failed health wait never rolls back -----------
+reset_images
+rm -f "$DEPLOY_STATE_FILE"
+: >"$TEST_COMPOSE_TRACE"
+if deploy_output="$(TEST_HEALTH=new-bad deploy "$plain_sha")"; then
+  fail "a migrated deploy whose health wait failed exited successfully"
+fi
+grep -qF -- '--exit-code-from migrate migrate' "$TEST_COMPOSE_TRACE" || fail "migrated fixture did not migrate"
+grep -q '^APP_RUNTIME_IMAGE=registry.example.test/' "$fake_compose_env" \
+  || fail "a migrated deploy rolled compose.env back automatically"
+[[ "$(grep -c -- ' up -d --no-build --pull never --no-deps app ' "$TEST_COMPOSE_TRACE")" == 1 ]] \
+  || fail "a migrated deploy restarted the services a second time"
+grep -qF -- "rollback with:" <<<"$deploy_output" || fail "a migrated deploy did not print the manual rollback command"
+grep -qF -- "not rolled back automatically" <<<"$deploy_output" \
+  || fail "a migrated deploy did not say why it did not roll back"
+[[ ! -e "$DEPLOY_STATE_FILE" ]] || fail "a failed migrated deploy recorded its commit"
+reset_images
 
 
 # --- the piston profile adds the piston runner to the restarted services ----
