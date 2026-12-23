@@ -19,6 +19,9 @@ FROM ${RUNTIME_IMAGE}
 # Reproducible layers: apk 3 logs wall-clock install times, and the JDK trust
 # store is regenerated with non-deterministic bytes; the sandbox has no network
 # egress, so both are removed below.
+# Upgrading busybox creates the klogd account and stamps the build day into
+# /etc/shadow, which would give the same source a new digest every day; the
+# last-change field is cleared there too. Every account is locked anyway.
 ARG EXPECTED_LANGUAGE
 ARG EXPECTED_TOOL_VERSION
 ARG BASE_IMAGE_REFERENCE
@@ -59,6 +62,12 @@ RUN set -eu; \
         ;; \
       *) exit 64 ;; \
     esac; \
+    for shadow in /etc/shadow /etc/shadow-; do \
+      if [ -e "${shadow}" ]; then \
+        sed -i -E 's/^([^:]*:[^:]*):[0-9]+:/\1::/' "${shadow}"; \
+        if grep -Eq '^[^:]*:[^:]*:[0-9]+:' "${shadow}"; then exit 65; fi; \
+      fi; \
+    done; \
     rm -f /sbin/apk /var/log/apk.log
 LABEL org.opencontainers.image.title="Codestead ${EXPECTED_LANGUAGE} runtime" \
       org.opencontainers.image.description="Networkless, non-root learner-code runtime with fixed native harness" \

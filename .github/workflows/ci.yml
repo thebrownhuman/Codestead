@@ -131,6 +131,7 @@ jobs:
       - run: if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then bash scripts/ci/install-gitleaks.sh; fi
       - run: if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then node --test scripts/ci/gitleaks.test.mjs; fi
       - run: if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then GITLEAKS_BASE_SHA="$(node -p 'require(process.env.GITHUB_EVENT_PATH).pull_request.base.sha')" GITLEAKS_HEAD_SHA="$(node -p 'require(process.env.GITHUB_EVENT_PATH).pull_request.head.sha')" bash scripts/ci/scan-gitleaks.sh; fi
+      - run: node --test scripts/ci/install-playwright-deps.test.mjs
       - run: npm ci
       - run: node infra/tests/backup-ci-registration.test.mjs
       - run: npm run test:github-runner-context:registration
@@ -1012,30 +1013,31 @@ jobs:
         run: node -e 'const fs = require("node:fs"); const version = require("./package-lock.json").packages["node_modules/playwright"].version; fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);'
         id: playwright-version
       # Cache archives only: apt still refreshes signed indexes and installs OS dependencies.
+      # A weekly key picks up updated packages instead of downloading them on every run.
       - name: Prepare apt archive cache
         run: |
           sudo install -d -o "$(id -u)" -g "$(id -g)" /var/cache/apt/archives
           sudo rm -f /etc/apt/apt.conf.d/docker-clean
           printf '%s\n' 'APT::Keep-Downloaded-Packages "true";' 'Binary::apt::APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99-ci-cache >/dev/null
           printf 'image=%s\n' "$ImageVersion" >> "$GITHUB_OUTPUT"
+          printf 'week=%s\n' "$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
         id: apt-cache-config
       - name: Cache apt archives
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/apt/archives/*.deb
-          key: apt-playwright-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.apt-cache-config.outputs.image }}-${{ steps.playwright-version.outputs.version }}-chromium
+          key: apt-playwright-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.apt-cache-config.outputs.image }}-${{ steps.playwright-version.outputs.version }}-chromium-${{ steps.apt-cache-config.outputs.week }}
+          restore-keys: apt-playwright-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.apt-cache-config.outputs.image }}-${{ steps.playwright-version.outputs.version }}-chromium-
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
           key: playwright-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}-chromium
-      - run: npx playwright install --with-deps chromium
+      - run: bash scripts/ci/install-playwright-deps.sh chromium
+        timeout-minutes: 12
+      - run: npx playwright install chromium
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 10
-      - name: Install only OS dependencies on a browser cache hit
-        run: npx playwright install-deps chromium
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
         timeout-minutes: 10
       - run: npm run ${{ matrix.verify }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1168,18 +1170,21 @@ jobs:
         run: node -e 'const fs = require("node:fs"); const version = require("./package-lock.json").packages["node_modules/playwright"].version; fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);'
         id: playwright-version
       # Cache archives only: apt still refreshes signed indexes and installs OS dependencies.
+      # A weekly key picks up updated packages instead of downloading them on every run.
       - name: Prepare apt archive cache
         run: |
           sudo install -d -o "$(id -u)" -g "$(id -g)" /var/cache/apt/archives
           sudo rm -f /etc/apt/apt.conf.d/docker-clean
           printf '%s\n' 'APT::Keep-Downloaded-Packages "true";' 'Binary::apt::APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99-ci-cache >/dev/null
           printf 'image=%s\n' "$ImageVersion" >> "$GITHUB_OUTPUT"
+          printf 'week=%s\n' "$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
         id: apt-cache-config
       - name: Cache apt archives
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/apt/archives/*.deb
-          key: apt-playwright-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.apt-cache-config.outputs.image }}-${{ steps.playwright-version.outputs.version }}-${{ github.event_name == 'pull_request' && 'chromium' || 'chromium-firefox-webkit' }}
+          key: apt-playwright-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.apt-cache-config.outputs.image }}-${{ steps.playwright-version.outputs.version }}-${{ github.event_name == 'pull_request' && 'chromium' || 'chromium-firefox-webkit' }}-${{ steps.apt-cache-config.outputs.week }}
+          restore-keys: apt-playwright-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.apt-cache-config.outputs.image }}-${{ steps.playwright-version.outputs.version }}-${{ github.event_name == 'pull_request' && 'chromium' || 'chromium-firefox-webkit' }}-
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: playwright-cache
@@ -1188,12 +1193,10 @@ jobs:
           key: playwright-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}-${{ github.event_name == 'pull_request' && 'chromium' || 'chromium-firefox-webkit' }}
       # Owner-approved trade-off: pull requests exercise the Chromium profile only;
       # main, nightly and dispatch run every browser durability profile.
-      - run: npx playwright install --with-deps ${{ github.event_name == 'pull_request' && 'chromium' || 'chromium firefox webkit' }}
+      - run: bash scripts/ci/install-playwright-deps.sh ${{ github.event_name == 'pull_request' && 'chromium' || 'chromium firefox webkit' }}
+        timeout-minutes: 12
+      - run: npx playwright install ${{ github.event_name == 'pull_request' && 'chromium' || 'chromium firefox webkit' }}
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 10
-      - name: Install only OS dependencies on a browser cache hit
-        run: npx playwright install-deps ${{ github.event_name == 'pull_request' && 'chromium' || 'chromium firefox webkit' }}
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
         timeout-minutes: 10
       - run: npm run test:browser:auth
         env:
@@ -1231,30 +1234,31 @@ jobs:
         run: node -e 'const fs = require("node:fs"); const version = require("./package-lock.json").packages["node_modules/playwright"].version; fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);'
         id: playwright-version
       # Cache archives only: apt still refreshes signed indexes and installs OS dependencies.
+      # A weekly key picks up updated packages instead of downloading them on every run.
       - name: Prepare apt archive cache
         run: |
           sudo install -d -o "$(id -u)" -g "$(id -g)" /var/cache/apt/archives
           sudo rm -f /etc/apt/apt.conf.d/docker-clean
           printf '%s\n' 'APT::Keep-Downloaded-Packages "true";' 'Binary::apt::APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99-ci-cache >/dev/null
           printf 'image=%s\n' "$ImageVersion" >> "$GITHUB_OUTPUT"
+          printf 'week=%s\n' "$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
         id: apt-cache-config
       - name: Cache apt archives
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/apt/archives/*.deb
-          key: apt-playwright-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.apt-cache-config.outputs.image }}-${{ steps.playwright-version.outputs.version }}-${{ matrix.browser }}
+          key: apt-playwright-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.apt-cache-config.outputs.image }}-${{ steps.playwright-version.outputs.version }}-${{ matrix.browser }}-${{ steps.apt-cache-config.outputs.week }}
+          restore-keys: apt-playwright-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.apt-cache-config.outputs.image }}-${{ steps.playwright-version.outputs.version }}-${{ matrix.browser }}-
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
           key: playwright-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}-${{ matrix.browser }}
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: bash scripts/ci/install-playwright-deps.sh ${{ matrix.browser }}
+        timeout-minutes: 12
+      - run: npx playwright install ${{ matrix.browser }}
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 10
-      - name: Install only OS dependencies on a browser cache hit
-        run: npx playwright install-deps ${{ matrix.browser }}
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
         timeout-minutes: 10
       - run: npm run sync:monaco
       - run: npm run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}
