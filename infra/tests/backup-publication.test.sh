@@ -2537,6 +2537,12 @@ case "$command" in
       printf '%s' synthetic-postgresql-custom-dump
       [[ -z "${TEST_POSTGRES_DUMP_COMPLETE:-}" ]] \
         || /usr/bin/date +%s%N >"$TEST_POSTGRES_DUMP_COMPLETE"
+    elif [[ "$joined" == *"pg_restore --file=/dev/null" ]]; then
+      printf '%s\n' dump-read >&2
+      # A dump that is not the complete synthetic dump fails, like a truncated
+      # custom-format dump does when pg_restore reads it to the end.
+      [[ "$(/usr/bin/cat)" == synthetic-postgresql-custom-dump ]] || exit 1
+      [[ "${TEST_DUMP_READ_FAIL:-0}" != 1 ]] || exit 79
     elif [[ "$joined" == *"postgres --version"* ]]; then
       printf '%s\n' 'postgres (PostgreSQL) 17.5'
     elif [[ "$joined" == *"__drizzle_migrations"* ]]; then
@@ -4852,6 +4858,10 @@ for phase in quiesced dump_complete objects_complete encrypted candidate_verifie
   (( current > previous )) || fail "successful publication phase order is unsafe"
   previous="$current"
 done
+dump_read_line="$(grep -nFx dump-read "$success_case/log" | head -n 1 | cut -d: -f1 || true)"
+[[ -n "$dump_read_line" ]] || fail "successful publication never read the dump back"
+(( dump_read_line < $(phase_line dump_complete "$success_case/log") )) \
+  || fail "successful publication read the dump back after dump_complete"
 success_marker="$success_case/backups/state/local-last-success.env"
 success_name="$(sed -n 's/^SUCCESS_ARCHIVE=//p' "$success_marker")"
 success_hash="$(sed -n 's/^SUCCESS_SHA256=//p' "$success_marker")"
@@ -4914,6 +4924,12 @@ assert_precommit_failure probe false TEST_PROBE_FAIL=1
 assert_precommit_failure quiesce true TEST_QUIESCE_FAIL=1
 assert_precommit_failure migration-query true TEST_MIGRATION_FAIL=1
 assert_precommit_failure dump true TEST_DUMP_FAIL=1
+assert_precommit_failure dump-read true TEST_DUMP_READ_FAIL=1
+grep -Fxq dump-read "$last_precommit_failure_case/log" \
+  || fail "dump-read failure never read the dump back"
+if [[ -n "$(phase_line dump_complete "$last_precommit_failure_case/log")" ]]; then
+  fail "dump-read failure reached dump_complete"
+fi
 assert_precommit_failure object-packaging true TEST_APP_TAR_FAIL=1
 assert_precommit_failure encryption true TEST_AGE_ENCRYPT_FAIL=1
 assert_precommit_failure decryption true TEST_AGE_DECRYPT_FAIL=1

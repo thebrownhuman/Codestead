@@ -294,7 +294,6 @@ describe("Piston practice runner client", () => {
 
   it.each([
     [{ status: "TO", code: null, signal: "SIGKILL" }, "TIMEOUT"],
-    [{ status: "RE", code: 137 }, "MEMORY_LIMIT"],
     [{ status: "OL", code: null, signal: "SIGKILL", stdout: "y".repeat(100) }, "OUTPUT_LIMIT"],
     [{ status: "EL", code: null, signal: "SIGKILL" }, "OUTPUT_LIMIT"],
     [{ status: "RE", code: 3, stderr: "boom" }, "RUNTIME_ERROR"],
@@ -305,6 +304,46 @@ describe("Piston practice runner client", () => {
     const job = await client(piston.fetchImpl).submit(runnerRequest, "id");
     expect(job.result?.status).toBe(expected);
     expect(isTrustedRunnerJob(job, runnerRequest)).toBe(true);
+  });
+
+  // Observed on the live image (128 MiB run limit): a cgroup memory kill is
+  // SIGKILL / "SG" with a peak of 134,216,000 bytes in every language; exit(137)
+  // is "RE" code 137 and a self-inflicted kill -9 is SIGKILL / "SG", both with a
+  // small peak. Only the reported peak separates a memory kill from the others.
+  const limitBytes = PRACTICE_LIMITS.memoryMb * 1024 * 1024;
+  it.each([
+    ["a cgroup memory kill", { status: "SG", code: null, signal: "SIGKILL", memory: 134_216_000 }, "MEMORY_LIMIT"],
+    ["exit(137) by the program", { status: "RE", code: 137, memory: 11_652_000 }, "RUNTIME_ERROR"],
+    ["kill -9 by the program itself", { status: "SG", code: null, signal: "SIGKILL", memory: 4_096_000 }, "RUNTIME_ERROR"],
+    ["kill -9 after using most but not all of the limit", { status: "SG", code: null, signal: "SIGKILL", memory: 106_348_000 }, "RUNTIME_ERROR"],
+    ["exit 137 at the memory limit", { status: "RE", code: 137, memory: limitBytes }, "MEMORY_LIMIT"],
+    ["SIGKILL without a reported peak", { status: "SG", code: null, signal: "SIGKILL", memory: undefined }, "MEMORY_LIMIT"],
+    ["exit 137 without a reported peak", { status: "RE", code: 137, memory: undefined }, "MEMORY_LIMIT"],
+  ] as const)("classifies %s by the reported memory peak", async (_name, outcome, expected) => {
+    const piston = fakePiston((call) => isCheckCall(call) ? { run: { code: 0 } } : { run: outcome });
+    const runnerRequest = request("python");
+    const job = await client(piston.fetchImpl).submit(runnerRequest, "id");
+    expect(job.result?.status).toBe(expected);
+    expect(isTrustedRunnerJob(job, runnerRequest)).toBe(true);
+  });
+
+  it("classifies a self-kill in TEST mode as a runtime error, not a memory limit", async () => {
+    const piston = fakePiston((call) => isCheckCall(call)
+      ? { run: { code: 0 } }
+      : { run: { status: "SG", code: null, signal: "SIGKILL", memory: 4_096_000 } });
+    const tests = [{ id: "t", visibility: "VISIBLE" as const, category: "io", stdin: "", expectedStdout: "", comparison: "EXACT" as const }];
+    const job = await client(piston.fetchImpl).submit(request("python", "TEST", { tests }), "id");
+    expect(job.result?.tests[0]?.status).toBe("RUNTIME_ERROR");
+    expect(job.result?.status).toBe("RUNTIME_ERROR");
+  });
+
+  it("keeps a compiler SIGKILL as MEMORY_LIMIT because the compile memory limit is server-side", async () => {
+    const piston = fakePiston(() => ({
+      compile: { status: "SG", code: null, signal: "SIGKILL", memory: 4_096_000 },
+      run: { code: null },
+    }));
+    const job = await client(piston.fetchImpl).submit(request("c"), "id");
+    expect(job.result?.status).toBe("MEMORY_LIMIT");
   });
 
   it("caps combined output at the requested byte limit on our side", async () => {

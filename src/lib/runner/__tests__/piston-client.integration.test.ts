@@ -8,13 +8,17 @@ import { PRACTICE_LIMITS } from "../practice-dispatch";
 // PISTON_TEST_URL is set, e.g. PISTON_TEST_URL=http://127.0.0.1:2000.
 const url = process.env.PISTON_TEST_URL;
 
-const programs: Record<RunnerLanguage, Record<"hello" | "compileError" | "runtimeError" | "loop" | "memory", string>> = {
+type Program = "hello" | "compileError" | "runtimeError" | "loop" | "memory" | "exit137" | "selfKill";
+// Java cannot SIGKILL itself without a kill binary, which the image lacks.
+const programs: Record<RunnerLanguage, Record<Exclude<Program, "selfKill">, string> & { selfKill?: string }> = {
   c: {
     hello: "#include <stdio.h>\nint main(void){char b[64];if(fgets(b,64,stdin))fputs(b,stdout);puts(\"hello\");return 0;}\n",
     compileError: "int main(void){ return x; }\n",
     runtimeError: "int main(void){ return 3; }\n",
     loop: "int main(void){ for(;;); }\n",
     memory: "#include <stdlib.h>\n#include <string.h>\nint main(void){for(;;){char*p=malloc(1<<20);if(!p)return 3;memset(p,1,1<<20);}}\n",
+    exit137: "int main(void){ return 137; }\n",
+    selfKill: "#include <signal.h>\nint main(void){ raise(9); return 0; }\n",
   },
   cpp: {
     hello: "#include <iostream>\n#include <string>\nint main(){std::string l;std::getline(std::cin,l);std::cout<<l<<\"\\nhello\\n\";}\n",
@@ -22,6 +26,8 @@ const programs: Record<RunnerLanguage, Record<"hello" | "compileError" | "runtim
     runtimeError: "int main(){ return 3; }\n",
     loop: "int main(){ for(;;); }\n",
     memory: "#include <vector>\nint main(){std::vector<std::vector<char>> v;for(;;)v.emplace_back(1<<20,1);}\n",
+    exit137: "int main(){ return 137; }\n",
+    selfKill: "#include <csignal>\nint main(){ std::raise(9); }\n",
   },
   java: {
     hello: "import java.util.*;public class Main{public static void main(String[] a){Scanner s=new Scanner(System.in);System.out.println(s.nextLine());System.out.println(\"hello\");}}\n",
@@ -29,6 +35,7 @@ const programs: Record<RunnerLanguage, Record<"hello" | "compileError" | "runtim
     runtimeError: "public class Main{public static void main(String[] a){System.exit(3);}}\n",
     loop: "public class Main{public static void main(String[] a){while(true){}}}\n",
     memory: "import java.util.*;public class Main{public static void main(String[] a){List<byte[]> l=new ArrayList<>();while(true)l.add(new byte[1<<20]);}}\n",
+    exit137: "public class Main{public static void main(String[] a){System.exit(137);}}\n",
   },
   python: {
     hello: "print(input())\nprint(\"hello\")\n",
@@ -36,6 +43,8 @@ const programs: Record<RunnerLanguage, Record<"hello" | "compileError" | "runtim
     runtimeError: "raise SystemExit(3)\n",
     loop: "while True: pass\n",
     memory: "l=[]\nwhile True: l.append(bytearray(1<<20))\n",
+    exit137: "raise SystemExit(137)\n",
+    selfKill: "import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n",
   },
   javascript: {
     hello: "const l=require(\"fs\").readFileSync(0,\"utf8\").split(\"\\n\")[0];console.log(l);console.log(\"hello\");\n",
@@ -43,6 +52,8 @@ const programs: Record<RunnerLanguage, Record<"hello" | "compileError" | "runtim
     runtimeError: "process.exit(3);\n",
     loop: "for(;;){}\n",
     memory: "const l=[];for(;;)l.push(Buffer.alloc(1<<20,1));\n",
+    exit137: "process.exit(137);\n",
+    selfKill: "process.kill(process.pid, \"SIGKILL\");\n",
   },
 };
 
@@ -72,7 +83,7 @@ describe.skipIf(!url)("Piston client against a real Piston", () => {
   });
 
   it.each(languages)("%s: matches the legacy outcome for hello, compile error, runtime error, loop and memory bomb", async (language) => {
-    const expectations = [
+    const expectations: Array<readonly [Program, string]> = [
       ["hello", "ACCEPTED"],
       ["compileError", "COMPILE_ERROR"],
       ["runtimeError", "RUNTIME_ERROR"],
@@ -80,9 +91,13 @@ describe.skipIf(!url)("Piston client against a real Piston", () => {
       // Match the legacy JVM's bounded heap: allocation failure is exit 1,
       // not an isolate cgroup kill (137). Keep the wrapper's legacy JVM caps.
       ["memory", language === "java" ? "RUNTIME_ERROR" : "MEMORY_LIMIT"],
-    ] as const;
+      // A program that exits with 137 or SIGKILLs itself was not killed for
+      // memory: its peak stays far below the limit.
+      ["exit137", "RUNTIME_ERROR"],
+      ...(programs[language].selfKill ? [["selfKill", "RUNTIME_ERROR"] as const] : []),
+    ];
     for (const [program, status] of expectations) {
-      const runnerRequest = request(language, programs[language][program]);
+      const runnerRequest = request(language, programs[language][program]!);
       const job = await client.submit(runnerRequest, `it-${language}-${program}`);
       expect({ program, status: job.result?.status }).toEqual({ program, status });
       expect(isTrustedRunnerJob(job, runnerRequest)).toBe(true);
@@ -90,6 +105,7 @@ describe.skipIf(!url)("Piston client against a real Piston", () => {
       expect(job.result?.imageDigest).toBe(image);
       if (program === "hello") expect(job.result?.run?.stdout).toBe("x\nhello\n");
       if (program === "runtimeError") expect(job.result?.run?.exitCode).toBe(3);
+      if (program === "exit137") expect(job.result?.run?.exitCode).toBe(137);
       if (program === "compileError") expect(job.result?.run).toBeUndefined();
     }
   }, 120_000);

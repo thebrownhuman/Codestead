@@ -2283,7 +2283,20 @@ function classifyPath(relativePath) {
     return AST_EXTENSIONS.has(extension) ? "ast" : "text";
   }
   if (BINARY_EXTENSIONS.has(extension)) return "binary";
-  fail(`unknown-file-type:${relativePath}`);
+  // The extension lists cannot keep up with the repository. Decide an unknown
+  // file by its bytes instead: both branches still look for writer tokens.
+  return "unknown";
+}
+
+// A NUL byte or invalid UTF-8 marks binary content; anything else is text.
+function looksBinary(bytes) {
+  if (bytes.includes(0)) return true;
+  try {
+    decoder.decode(bytes);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 function countDirectWrites(source) {
@@ -2369,7 +2382,7 @@ export function verifyWriterInventory({
     const classification = classifyPath(relativePath);
     if (classification === "excluded") continue;
     const bytes = read(relativePath);
-    if (classification === "binary") {
+    if (classification === "binary" || (classification === "unknown" && looksBinary(bytes))) {
       inspectBinaryFile(relativePath, bytes);
       continue;
     }

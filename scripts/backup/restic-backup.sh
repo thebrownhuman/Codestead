@@ -53,9 +53,10 @@ restic_compose exec -T postgres sh -ceu \
   || restic_die "pg_dump failed"
 dump_completed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 [[ -s "$dump" ]] || restic_die "pg_dump produced an empty dump"
-# A truncated custom-format dump fails to list; never upload one.
-restic_compose exec -T postgres pg_restore --list <"$dump" >/dev/null \
-  || restic_die "database dump failed its table-of-contents check"
+# Read the dump to its end: a truncated one fails here. Listing it would only
+# read the table of contents at the start. Never upload a broken one.
+restic_compose exec -T postgres pg_restore --file=/dev/null <"$dump" >/dev/null \
+  || restic_die "database dump could not be read back"
 
 # The manifest lists every object the dump references, so the dump and the
 # files it needs share one recovery point. App writes are not fenced: an object

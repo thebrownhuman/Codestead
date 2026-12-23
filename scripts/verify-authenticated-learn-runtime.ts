@@ -36,6 +36,7 @@ import {
 } from "./lib/disposable-role-boundary-adapter";
 import { minimalNodeTestEnvironment } from "./lib/disposable-integration-environment";
 import { DISPOSABLE_POSTGRES_SERVER_ARGUMENTS } from "./lib/disposable-postgres-container";
+import { RouteHandlerFailures } from "./lib/route-handler-failures";
 import {
   hasAuthenticationCookies,
   waitForCommittedExamAnswer,
@@ -1929,6 +1930,12 @@ async function runSignOutPurge(input: {
   let examEventAbortCount = 0;
   let eventArmed = false;
   let examDatabaseBeforeLogout: Record<string, number> | null = null;
+  // An assertion thrown inside a route handler would leave the request
+  // pending and hide its cause; the guard aborts it and keeps the error.
+  const localOnlyRouteFailures = new RouteHandlerFailures();
+  // A guard may reject a capture before its bounded wait starts; mark it
+  // handled so that is not an unhandled rejection. The wait still rejects.
+  void draftCaptured.promise.catch(() => undefined);
 
   if (input.exam) {
     const exam = input.exam;
@@ -1936,7 +1943,9 @@ async function runSignOutPurge(input: {
     const expectedAnswerMarker = examAnswerMarker;
     const answerCaptured = deferred<{ body: ExamAnswerMutationBody; bodyHash: string }>();
     const eventCaptured = deferred<{ body: ExamEventMutationBody; bodyHash: string }>();
-    await context.route("**/api/exams/" + exam.sessionId + "/autosave", async (route) => {
+    void answerCaptured.promise.catch(() => undefined);
+    void eventCaptured.promise.catch(() => undefined);
+    await context.route("**/api/exams/" + exam.sessionId + "/autosave", localOnlyRouteFailures.guard(async (route) => {
       const request = route.request();
       if (request.method() !== "PUT") {
         await route.continue();
@@ -1969,8 +1978,8 @@ async function runSignOutPurge(input: {
       }
       examAnswerAbortCount += 1;
       await route.abort("failed");
-    });
-    await context.route("**/api/exams/" + exam.sessionId + "/events", async (route) => {
+    }, (error) => answerCaptured.reject(error)));
+    await context.route("**/api/exams/" + exam.sessionId + "/events", localOnlyRouteFailures.guard(async (route) => {
       const request = route.request();
       if (request.method() !== "POST") {
         await route.continue();
@@ -2000,7 +2009,7 @@ async function runSignOutPurge(input: {
       }
       examEventAbortCount += 1;
       await route.abort("failed");
-    });
+    }, (error) => eventCaptured.reject(error)));
 
     await page.goto("/exams/" + exam.sessionId, { waitUntil: "domcontentloaded" });
     const editor = await waitForExamEditor(page, {
@@ -2040,7 +2049,7 @@ async function runSignOutPurge(input: {
     assert(closedSession.rowCount === 1 && closedAttempt.rowCount === 1, "Synthetic exam could not be closed for the purge scenario.");
   }
 
-  await context.route("**/api/drafts", async (route) => {
+  await context.route("**/api/drafts", localOnlyRouteFailures.guard(async (route) => {
     const request = route.request();
     if (request.method() !== "PUT") {
       await route.continue();
@@ -2068,7 +2077,7 @@ async function runSignOutPurge(input: {
     }
     draftAbortCount += 1;
     await route.abort("failed");
-  });
+  }, (error) => draftCaptured.reject(error)));
 
   await page.goto("/playground", { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "Code lab." }).waitFor();
@@ -2171,6 +2180,7 @@ async function runSignOutPurge(input: {
       clientEventId: examEventIdentity.body.clientEventId,
     });
   }
+  localOnlyRouteFailures.throwIfAny();
   await reopened.unrouteAll({ behavior: "wait" });
   await reopenedPage.close();
   return {

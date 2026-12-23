@@ -21,7 +21,10 @@ commit, builds the seven reviewed application images from a clean clone,
 swaps only the seven APP_*_IMAGE lines in the running compose.env, runs
 migrations only if the migration set changed since the last commit this
 script actually deployed, restarts the app+worker services with --no-build
---pull never, and waits for /health/ready.
+--pull never, and waits for /health/ready. If the app does not become
+healthy and this run did not migrate, it restores the previous compose.env,
+restarts the services on the previous images, waits for health again and
+still exits non-zero; after a migration it only prints the rollback command.
 The resolved commit SHA is exported as SENTRY_RELEASE for Compose; it is
 never written into compose.env.
 
@@ -32,6 +35,8 @@ never written into compose.env.
   --no-migrate  Never run migrate, even if the migration set changed. For
                 migrations with their own ordered steps (e.g. a fenced role
                 bootstrap) that the operator runs by hand around this script.
+                A deploy whose migrations this skips is not recorded in
+                DEPLOY_STATE_FILE, so the next normal run applies them.
   --dry-run     Print every command instead of running it. No mutation.
 
 Environment overrides (all optional, defaults match the NUC pilot):
@@ -401,6 +406,13 @@ fi
 # --- step 4: run migrations only if the migration set changed ---------------
 
 run_migrate=false
+# Set when migrations were needed (or could not be ruled out) but --no-migrate
+# skipped them. The deployed commit is then not recorded, so the next normal
+# run still diffs from the last commit whose migrations are known applied.
+migration_skipped=false
+# Set once migrate has run against the database: the previous images may not
+# work with the new schema, so a failed health wait is then not rolled back.
+migrated=false
 migration_diff=""
 if [[ -z "$previous_sha" ]]; then
   run_migrate=true
@@ -416,10 +428,12 @@ fi
 if [[ "$run_migrate" == true && "$migrate_allowed" != true ]]; then
   [[ -n "$migration_diff" ]] && { echo "-- migration set changed since $previous_sha --"; echo "$migration_diff"; }
   echo "-- --no-migrate: NOT running migrate; the operator must apply these migrations by hand --"
+  migration_skipped=true
 elif [[ "$run_migrate" == true ]]; then
   [[ -n "$migration_diff" ]] && { echo "-- migration set changed since $previous_sha, running migrate --"; echo "$migration_diff"; }
   compose --profile operations up --no-deps --no-build --pull never \
     --force-recreate --exit-code-from migrate migrate
+  migrated=true
   compose --profile operations rm -f migrate
 else
   echo "-- no migration files changed since $previous_sha, skipping migrate --"
@@ -427,38 +441,75 @@ fi
 
 # --- step 5: restart app + worker services and wait for health --------------
 
+# Waits up to health_wait_seconds for every app service to be healthy and
+# /health/ready to answer 200. Reads compose.env at each probe, so it checks
+# whichever images compose.env names now. A failed listing counts as unhealthy.
+wait_for_health() {
+  local deadline=$((SECONDS + health_wait_seconds)) unhealthy
+  while [[ "$SECONDS" -lt "$deadline" ]]; do
+    if unhealthy="$(docker compose -p "$compose_project" "${compose_files_args[@]}" --env-file "$compose_env_file" \
+      ps --all --format '{{.Service}} {{.Health}}' "${app_services[@]}" 2>/dev/null \
+      | awk '$2 != "" && $2 != "healthy" { print }')" && [[ -z "$unhealthy" ]]; then
+      if docker compose -p "$compose_project" "${compose_files_args[@]}" --env-file "$compose_env_file" \
+        exec -T app node -e \
+        "fetch('http://127.0.0.1:3000/health/ready', { redirect: 'manual' }).then((r) => { if (r.status !== 200) process.exit(1); }).catch(() => process.exit(1));" \
+        >/dev/null 2>&1; then
+        return 0
+      fi
+    fi
+    sleep 5
+  done
+  return 1
+}
+
 compose up -d --no-build --pull never --no-deps "${app_services[@]}"
 
 if [[ "$dry_run" == true ]]; then
   echo "-- dry run: would wait up to ${health_wait_seconds}s for /health/ready --"
 else
+  manual_rollback="sudo cp -a '$backup_file' '$compose_env_file' && sudo bash -c 'cd $repo_root && docker compose -p $compose_project ${compose_files_args[*]} --env-file $compose_env_file up -d --no-build --pull never --no-deps ${app_services[*]}'"
   echo "-- waiting up to ${health_wait_seconds}s for containers healthy + /health/ready --"
-  deadline=$((SECONDS + health_wait_seconds))
-  ready=false
-  while [[ "$SECONDS" -lt "$deadline" ]]; do
-    unhealthy="$(docker compose -p "$compose_project" "${compose_files_args[@]}" --env-file "$compose_env_file" \
-      ps --all --format '{{.Service}} {{.Health}}' "${app_services[@]}" 2>/dev/null \
-      | awk '$2 != "" && $2 != "healthy" { print }')"
-    if [[ -z "$unhealthy" ]]; then
-      if docker compose -p "$compose_project" "${compose_files_args[@]}" --env-file "$compose_env_file" \
-        exec -T app node -e \
-        "fetch('http://127.0.0.1:3000/health/ready', { redirect: 'manual' }).then((r) => { if (r.status !== 200) process.exit(1); }).catch(() => process.exit(1));" \
-        >/dev/null 2>&1; then
-        ready=true
-        break
-      fi
+  if ! wait_for_health; then
+    if [[ "$migrated" == true ]]; then
+      fatal "app did not become healthy / /health/ready within ${health_wait_seconds}s; not rolled back automatically because migrate already ran and the previous images may not work with the new schema; rollback with:
+  $manual_rollback"
     fi
-    sleep 5
-  done
-  [[ "$ready" == true ]] || fatal "app did not become healthy / /health/ready within ${health_wait_seconds}s; rollback with:
-  sudo cp -a '$backup_file' '$compose_env_file' && sudo bash -c 'cd $repo_root && docker compose -p $compose_project ${compose_files_args[*]} --env-file $compose_env_file up -d --no-build --pull never --no-deps ${app_services[*]}'"
+    echo "-- app did not become healthy within ${health_wait_seconds}s; no migration ran, rolling back to the previous images --" >&2
+    if [[ -n "$previous_sha" ]]; then
+      export SENTRY_RELEASE="$previous_sha"
+    else
+      unset SENTRY_RELEASE
+    fi
+    if ! cp -a "$backup_file" "$compose_env_file"; then
+      fatal "automatic rollback FAILED: could not restore $compose_env_file; roll back by hand with:
+  $manual_rollback"
+    fi
+    if ! compose up -d --no-build --pull never --no-deps "${app_services[@]}"; then
+      fatal "automatic rollback FAILED: the services did not restart on the previous images; roll back by hand with:
+  $manual_rollback"
+    fi
+    echo "-- waiting up to ${health_wait_seconds}s for the previous images to become healthy --" >&2
+    if ! wait_for_health; then
+      fatal "automatic rollback FAILED: the previous images did not become healthy within ${health_wait_seconds}s either; investigate, then roll back by hand with:
+  $manual_rollback"
+    fi
+    fatal "deploy of $resolved_sha failed its health check and was rolled back to the previous images (compose.env restored from $backup_file); the deploy-state record is unchanged"
+  fi
 
   # Record the deployed commit only once the app is verified healthy, so a
-  # later run's migration-diff check reflects what's actually running.
-  mkdir -p "$(dirname "$deploy_state_file")"
-  state_tmp="$(mktemp "${deploy_state_file}.XXXXXX")"
-  printf '%s\n' "$resolved_sha" >"$state_tmp"
-  mv -f "$state_tmp" "$deploy_state_file"
+  # later run's migration-diff check reflects what's actually running. A
+  # commit whose migrations --no-migrate skipped is never recorded: the next
+  # normal run must still see (and apply) them.
+  if [[ "$migration_skipped" == true ]]; then
+    echo "-- deploy state NOT recorded: --no-migrate skipped migrations, so $deploy_state_file still names ${previous_sha:-no commit}."
+    echo "   The next run without --no-migrate applies them. After applying them by hand, record this deployment with:"
+    echo "   printf '%s\\n' '$resolved_sha' | sudo tee '$deploy_state_file' >/dev/null"
+  else
+    mkdir -p "$(dirname "$deploy_state_file")"
+    state_tmp="$(mktemp "${deploy_state_file}.XXXXXX")"
+    printf '%s\n' "$resolved_sha" >"$state_tmp"
+    mv -f "$state_tmp" "$deploy_state_file"
+  fi
 fi
 
 # --- step 6: summary + rollback command --------------------------------------
@@ -468,6 +519,7 @@ cat <<EOF
 == redeploy complete ==
 deployed commit:     $resolved_sha
 previous deployment: ${previous_sha:-unknown}
+deploy state:        $(if [[ "$dry_run" == true ]]; then echo "not changed (dry run)"; elif [[ "$migration_skipped" == true ]]; then echo "NOT recorded (--no-migrate skipped migrations)"; else echo "recorded in $deploy_state_file"; fi)
 image evidence:      $([[ "$scan" == true ]] && echo "scanned (Trivy + application-images record)" || echo "UNSCANNED beta deploy (--no-scan)")
 compose env backup:  $backup_file
 
