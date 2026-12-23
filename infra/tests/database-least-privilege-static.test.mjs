@@ -509,6 +509,12 @@ test("operator PostgreSQL clients name the custom socket", () => {
       `${file} must contain a PostgreSQL client`,
     );
     for (const line of clientLines) {
+      // pg_restore only connects when it gets --dbname. With --file it turns
+      // the dump into a script and never opens a socket.
+      if (
+        /\bpg_restore --file=\S+ \\$/u.test(line)
+        && !/--dbname|\s-d\b/u.test(line)
+      ) continue;
       assert.match(
         line,
         /\/run\/learncoding-postgres|POSTGRES_SOCKET/u,

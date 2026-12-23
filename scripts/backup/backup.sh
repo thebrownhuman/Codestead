@@ -1032,7 +1032,7 @@ start_event_monitor() {
   monitor_seconds=$((remaining - DEADLINE_KILL_GRACE_SECONDS \
     - DEADLINE_GROUP_PROOF_SECONDS - DEADLINE_RESUME_RESERVE_SECONDS))
   # This controller deliberately performs four read-only PostgreSQL execs
-  # (version, migration SELECT, logical dump, and its pg_restore read check).
+  # (version, migration SELECT, logical dump, and the check that reads the dump back).
   # Docker exec events do not carry authenticated caller identity, so they
   # cannot distinguish those commands from a Docker-socket administrator
   # without a spoofable heuristic. The reviewed boundary therefore requires
