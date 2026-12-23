@@ -170,7 +170,7 @@
         "engine": "isolated-runner",
         "language": "cpp",
         "version": "C++20 / G++ 14.2.0",
-        "imageDigest": "sha256:700ca9209e62947b0e5c8615bfac1647cf9e32e863f57eb4579332111bc80844",
+        "imageDigest": "sha256:9565c0a475bd97eb60d23376de84a23ad6744149eefe52eefeba82416ae39868",
         "entrypoint": "main.cpp",
         "timeLimitMs": 2000,
         "memoryLimitMb": 128

@@ -24,6 +24,8 @@ describe("runtime image release assets", () => {
       "RUNTIME_PACKAGES_C",
       "RUNTIME_PACKAGES_CPP",
       "RUNTIME_PACKAGES_JAVA",
+      "RUNTIME_PACKAGES_JAVASCRIPT",
+      "RUNTIME_PACKAGES_PYTHON",
     ]);
     for (const [, value] of packages) {
       for (const specification of value.split(/\s+/)) {
@@ -44,6 +46,18 @@ describe("runtime image release assets", () => {
     expect(dockerfile).toContain("rm -rf /usr/local/lib/python3.14/ensurepip");
     expect(dockerfile).toContain("rm -f /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.14");
     expect(dockerfile).not.toMatch(/\b(?:apt-get|apt|yum|dnf|pip|npm)\s+(?:add|install)\b/i);
+  });
+
+  it("keeps the build day out of the image so digests stay equal on every day", () => {
+    // busybox creates the klogd account while apk upgrades it, and adduser
+    // stamps the current day number into /etc/shadow.
+    const dockerfile = read("runtime/Dockerfile");
+    const lastPackageInstall = dockerfile.lastIndexOf("apk add --no-cache");
+    const normalize = dockerfile.indexOf("sed -i -E 's/^([^:]*:[^:]*):[0-9]+:/\\1::/' \"${shadow}\"");
+    const refuse = dockerfile.indexOf("if grep -Eq '^[^:]*:[^:]*:[0-9]+:' \"${shadow}\"; then exit 65; fi");
+    expect(dockerfile).toContain("for shadow in /etc/shadow /etc/shadow-; do");
+    expect(normalize).toBeGreaterThan(lastPackageInstall);
+    expect(refuse).toBeGreaterThan(normalize);
   });
 
   it("uses fixed execv commands and never constructs a learner shell command", () => {

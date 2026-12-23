@@ -57,7 +57,9 @@ jobs:
         working-directory: services/runner
       - run: npm run runtime:inspect
         working-directory: services/runner
-      - run: npx playwright install --with-deps chromium
+      - run: bash scripts/ci/install-playwright-deps.sh chromium
+        timeout-minutes: 12
+      - run: npx playwright install chromium
         timeout-minutes: 10
       - run: npm run curriculum:runtime-pins:apply
       - name: Regenerate evidence and structure files
