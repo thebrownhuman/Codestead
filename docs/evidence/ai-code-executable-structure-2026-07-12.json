@@ -13,7 +13,7 @@
   "externalProviderCalls": 0,
   "imageEvidence": {
     "tag": "learncoding/runtime-python:local",
-    "manifestDigest": "sha256:e6f76d5e17045cf50cdefb99aecb599042574e50effdefd066b94a2c20c92fca",
+    "manifestDigest": "sha256:f51914e97a3cdcf6c8e54789a5c0060cfdf4ce65d565c2830a75d299142b147a",
     "configDigest": null,
     "immutableReference": null,
     "tagDescriptorDigest": null,
