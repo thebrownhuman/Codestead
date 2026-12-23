@@ -35,6 +35,7 @@ import {
   verifyDisposableIntegrationRoleBoundaries as verifyDisposableRoleBoundaryAdapter,
 } from "./lib/disposable-role-boundary-adapter";
 import { minimalNodeTestEnvironment } from "./lib/disposable-integration-environment";
+import { DISPOSABLE_POSTGRES_SERVER_ARGUMENTS } from "./lib/disposable-postgres-container";
 import {
   hasAuthenticationCookies,
   waitForCommittedExamAnswer,
@@ -2448,6 +2449,7 @@ async function main() {
     "--env",
     "POSTGRES_PASSWORD",
     image,
+    ...DISPOSABLE_POSTGRES_SERVER_ARGUMENTS,
   ], {
     encoding: "utf8",
     env: { ...commandEnvironment(), POSTGRES_PASSWORD: databaseCredentials.bootstrap },

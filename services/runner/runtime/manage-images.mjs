@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -22,8 +22,10 @@ import {
   requireSourceDateEpoch,
   resolveLocalImageIdentity,
   resolveCommandEnvironment,
+  reuseOrBuildArchive,
   runDeterministicLocalBuild,
   runRuntimeSecurityScan,
+  runtimeArchiveFingerprint,
   validateLocalBuildIdentityRecord,
   validateRuntimeReleaseGateEvidence,
   validateRuntimeSecurityEvidence,
@@ -332,12 +334,40 @@ function build() {
   mkdirSync(path.dirname(localBuildIdentityPath), { recursive: true });
   rmSync(localBuildIdentityPath, { force: true });
   localBuildIdentities = undefined;
+  // CI jobs that only execute the images share archives through this directory.
+  // The job that scans and records them never sets it, so it always proves the
+  // images still build from source.
+  const archiveCache = process.env.RUNTIME_ARCHIVE_CACHE_DIR;
+  if (archiveCache) mkdirSync(archiveCache, { recursive: true });
+  const buildInputs = ["Dockerfile", ".dockerignore", "harness.c"].map((name) => ({
+    name,
+    contents: readFileSync(path.join(runtimeRoot, name)),
+  }));
+  const buildArchive = (runtime, archive) => {
+    const build = () => run("docker", buildArgumentsFor(runtime, archive));
+    if (!archiveCache) return build();
+    const fingerprint = runtimeArchiveFingerprint({
+      files: buildInputs,
+      buildArguments: runtime.buildArguments,
+      sourceDateEpoch,
+      tag: runtime.tag,
+    });
+    const outcome = reuseOrBuildArchive({
+      cached: path.join(archiveCache, `${runtime.id}-${fingerprint}.oci.tar`),
+      archive,
+      exists: existsSync,
+      copy: copyFileSync,
+      rename: renameSync,
+      build,
+    });
+    console.log(`Runtime archive ${runtime.id}: ${outcome}.`);
+  };
   const identities = runDeterministicLocalBuild({
     runtimes,
     temporaryPrefix: path.join(os.tmpdir(), "learncoding-runtime-build-"),
     createTemporaryDirectory: (prefix) => mkdtempSync(prefix),
     removeTemporaryDirectory: (directory) => rmSync(directory, { recursive: true, force: true }),
-    buildArchive: (runtime, archive) => run("docker", buildArgumentsFor(runtime, archive)),
+    buildArchive,
     readArchiveIdentity,
     loadArchive: (archive) => run("docker", ["load", "--input", archive]),
     inspectImage,

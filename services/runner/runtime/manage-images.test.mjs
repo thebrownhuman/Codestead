@@ -1219,3 +1219,58 @@ test("local immutable references reject malformed image identities", () => {
   assert.equal(localImageReference("learncoding/runtime-c", DIGEST), `learncoding/runtime-c@${DIGEST}`);
   assert.throws(() => localImageReference("learncoding/runtime-c", "sha256:invalid"), /invalid local image identity/i);
 });
+
+test("a cached runtime archive is named after every input that decides its bytes", () => {
+  const inputs = {
+    files: [{ name: "Dockerfile", contents: "FROM scratch\n" }, { name: "harness.c", contents: "int main;\n" }],
+    buildArguments: ["RUNTIME_IMAGE=alpine@sha256:base", "SOURCE_REPOSITORY=https://a.invalid", "SOURCE_REVISION=one"],
+    sourceDateEpoch: "1784332800",
+    tag: "learncoding/runtime-c:local",
+  };
+  const fingerprint = runtimeOperations.runtimeArchiveFingerprint(inputs);
+  assert.match(fingerprint, /^[a-f0-9]{64}$/);
+  assert.equal(runtimeOperations.runtimeArchiveFingerprint({
+    ...inputs,
+    buildArguments: ["RUNTIME_IMAGE=alpine@sha256:base", "SOURCE_REPOSITORY=https://b.invalid", "SOURCE_REVISION=two"],
+  }), fingerprint);
+  for (const changed of [
+    { files: [{ name: "Dockerfile", contents: "FROM alpine\n" }, inputs.files[1]] },
+    { files: [inputs.files[0], { name: "harness.c", contents: "int changed;\n" }] },
+    { buildArguments: ["RUNTIME_IMAGE=alpine@sha256:other"] },
+    { sourceDateEpoch: "1784332801" },
+    { tag: "learncoding/runtime-cpp:local" },
+  ]) {
+    assert.notEqual(runtimeOperations.runtimeArchiveFingerprint({ ...inputs, ...changed }), fingerprint);
+  }
+});
+
+test("archive reuse skips the build only on a hit and never leaves a partial cache entry", () => {
+  const files = new Map();
+  const events = [];
+  const options = {
+    cached: "cache/c.tar",
+    archive: "temporary/c.tar",
+    exists: (file) => files.has(file),
+    copy: (from, to) => { events.push(`copy ${from} ${to}`); files.set(to, files.get(from)); },
+    rename: (from, to) => { events.push(`rename ${from} ${to}`); files.set(to, files.get(from)); files.delete(from); },
+    build: () => { events.push("build"); files.set("temporary/c.tar", "bytes"); },
+  };
+  assert.equal(runtimeOperations.reuseOrBuildArchive(options), "built");
+  assert.deepEqual(events, [
+    "build",
+    "copy temporary/c.tar cache/c.tar.staging",
+    "rename cache/c.tar.staging cache/c.tar",
+  ]);
+  files.delete("temporary/c.tar");
+  events.length = 0;
+  assert.equal(runtimeOperations.reuseOrBuildArchive(options), "reused");
+  assert.deepEqual(events, ["copy cache/c.tar temporary/c.tar"]);
+  assert.equal(files.get("temporary/c.tar"), "bytes");
+
+  files.clear();
+  assert.throws(() => runtimeOperations.reuseOrBuildArchive({
+    ...options,
+    build: () => { throw new Error("build failed"); },
+  }), /build failed/);
+  assert.equal(files.size, 0);
+});

@@ -766,12 +766,29 @@ timeout 300 docker pull "$postgres_image" >/dev/null
 inspect_postgres_identity
 prepare_postgres_bind_dirs
 prepare_object_storage_root
-build_image runtime "$runtime_image"
-build_image tooling "$tooling_image"
-build_image worker "$worker_image"
-build_image regrade-worker "$regrade_image"
-build_image project-review-correction-worker "$project_review_image"
-build_image operations "$operations_image"
+# BuildKit runs the shared stages once, so the application build and the worker
+# images can compile side by side.
+build_pids=()
+build_image runtime "$runtime_image" &
+build_pids+=("$!")
+build_image tooling "$tooling_image" &
+build_pids+=("$!")
+build_image worker "$worker_image" &
+build_pids+=("$!")
+build_image regrade-worker "$regrade_image" &
+build_pids+=("$!")
+build_image project-review-correction-worker "$project_review_image" &
+build_pids+=("$!")
+build_image operations "$operations_image" &
+build_pids+=("$!")
+build_failed=0
+for build_pid in "${build_pids[@]}"; do
+  wait "$build_pid" || build_failed=1
+done
+if [[ "$build_failed" -ne 0 ]]; then
+  echo "A production topology image build failed." >&2
+  exit 1
+fi
 
 timeout 180 "${compose[@]}" config --quiet
 timeout 180 "${compose[@]}" up --detach --no-build --wait --wait-timeout 150 postgres

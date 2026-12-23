@@ -41,6 +41,7 @@ chmod 0711 "$work"
 # uses the kernel's unprivileged user-namespace path (uid 0 inside maps here).
 readonly containment_uid=65534
 cleanup() {
+  wait
   if [[ -d "$work" && ! -L "$work" && "$work" == "$tmp_base"/* ]]; then
     rm -rf -- "$work"
   fi
@@ -608,6 +609,7 @@ runtime_config_invocation=0
 make_fixture() {
   local label="$1"
   case_number=$((case_number + 1))
+  use_case_ownership_mapping
   # CONTAINMENT_RO_PROBES is colon-separated, so a label such as on-failure:4
   # must not put a colon into a probed path.
   case_dir="$work/$case_number-${label//:/-}"
@@ -1322,11 +1324,14 @@ assert_containment_gate_mutations() {
 # root-owned fixture paths to that uid just before a crossing so the code under
 # test still sees them as root-owned; a root group is mapped the same way and any
 # other owner or group a case chose deliberately is left unchanged. Concurrent
-# crossings share one reference-counted mapping so no crossing restores
-# ownership under another that is still running.
-containment_map_lock="$work/.containment-ownership.lock"
-containment_map_count="$work/.containment-ownership.count"
-containment_map_list="$work/.containment-ownership.list"
+# crossings of one case share a reference-counted mapping so no crossing restores
+# ownership under another that is still running. Cases never share fixture paths,
+# so each has its own mapping and a neighbour cannot delay its restore.
+use_case_ownership_mapping() {
+  containment_map_lock="$work/.containment-ownership.$case_number.lock"
+  containment_map_count="$work/.containment-ownership.$case_number.count"
+  containment_map_list="$work/.containment-ownership.$case_number.list"
+}
 map_one_fixture_path_to_containment() {
   local path="$1" original new_uid new_gid
   original="$(/usr/bin/stat -c '%u:%g' -- "$path")" || return 1
@@ -1797,7 +1802,36 @@ expect_preprivileged_success() {
   echo "ok - $label"
 }
 
+# A rejected case owns its whole fixture directory and nothing reads it
+# afterwards, so these checks run side by side. Each one records its own pass;
+# the run fails on the first failed check and on any check without a record.
+max_parallel_checks="$(/usr/bin/nproc)"
+running_checks=0
+started_checks=0
+passed_checks_log="$work/passed-checks.log"
+: >"$passed_checks_log"
+
+wait_for_one_check() {
+  wait -n || fail 'a parallel runtime validation check failed'
+  running_checks=$((running_checks - 1))
+}
+
+wait_for_all_checks() {
+  local passed_checks
+  while (( running_checks > 0 )); do wait_for_one_check; done
+  passed_checks="$(wc -l <"$passed_checks_log")"
+  (( started_checks > 0 && passed_checks == started_checks )) ||
+    fail "$passed_checks of $started_checks parallel runtime validation checks passed"
+}
+
 expect_failure() {
+  while (( running_checks >= max_parallel_checks )); do wait_for_one_check; done
+  check_failure "$@" &
+  running_checks=$((running_checks + 1))
+  started_checks=$((started_checks + 1))
+}
+
+check_failure() {
   local label="$1"
   local expected_fatal="$2"
   local validation_mode="${3:-pilot}"
@@ -1829,6 +1863,7 @@ expect_failure() {
     exit 1
   fi
 
+  echo "$case_number" >>"$passed_checks_log"
   echo "ok - $label"
 }
 
@@ -2752,6 +2787,8 @@ set_config MAIL_FROM noreply@example.test
 expect_failure \
   'Gmail adapter without Gmail client ID' \
   "fatal: required secret is empty: $secrets/gmail_client_id"
+
+wait_for_all_checks
 
 if grep -R -F -l --include='docker.log' "$secret_canary" "$work" >/dev/null 2>&1 ||
   grep -R -F -l --include='docker.log' "$database_canary" "$work" >/dev/null 2>&1; then

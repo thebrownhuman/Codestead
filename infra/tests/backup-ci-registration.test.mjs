@@ -1185,6 +1185,18 @@ const dockerSetupProjection = [
   "              }",
   "            }",
 ];
+// Jobs that only execute the runtime images may reuse archives. curriculum-runtime
+// scans and records the images, so its projection keeps the uncached build.
+const cachedRuntimeBuildProjection = [
+  "      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0",
+  "        with:",
+  "          path: ${{ runner.temp }}/runtime-archives",
+  "          key: runtime-archives-v1-${{ hashFiles('services/runner/runtime/Dockerfile', 'services/runner/runtime/.dockerignore', 'services/runner/runtime/harness.c', 'services/runner/runtime/images.env', 'services/runner/runtime/manage-images.mjs', 'services/runner/runtime/runtime-operations.mjs') }}",
+  "      - run: npm run runtime:build",
+  "        working-directory: services/runner",
+  "        env:",
+  "          RUNTIME_ARCHIVE_CACHE_DIR: ${{ runner.temp }}/runtime-archives",
+];
 const topologyDockerProjection = [
   "      - run: |",
   "          set -Eeuo pipefail",
@@ -2043,8 +2055,7 @@ const reviewedJobContracts = new Map([
       "      - run: npm ci",
       "        working-directory: services/runner",
       ...dockerSetupProjection,
-      "      - run: npm run runtime:build",
-      "        working-directory: services/runner",
+      ...cachedRuntimeBuildProjection,
       "      - run: npm run runtime:inspect",
       "        working-directory: services/runner",
       ...playwrightCacheProjection("chromium"),
@@ -2095,8 +2106,7 @@ const reviewedJobContracts = new Map([
       "      - run: npm ci",
       "        working-directory: services/runner",
       ...dockerSetupProjection,
-      "      - run: npm run runtime:build",
-      "        working-directory: services/runner",
+      ...cachedRuntimeBuildProjection,
       "      - run: npm run runtime:inspect",
       "        working-directory: services/runner",
       "      - run: npm run dsa:parity:verify -- --shard=${{ matrix.shard }}/2",

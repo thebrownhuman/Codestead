@@ -37,7 +37,7 @@ try {
   };
   await runNode(["node_modules/tsx/dist/cli.mjs", "scripts/sync-monaco-assets.ts"], buildEnvironment);
   await runNode(["node_modules/next/dist/bin/next", "build"], buildEnvironment);
-  docker(["run", "--detach", "--rm", "--name", container, "--publish", "127.0.0.1::5432", "--tmpfs", "/var/lib/postgresql/data:rw,nosuid,nodev,size=512m", "--env", "POSTGRES_DB=learncoding_integration", "--env", "POSTGRES_USER=codestead_ui", "--env", "POSTGRES_PASSWORD", "postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193"], { ...process.env, POSTGRES_PASSWORD: credentials.bootstrap });
+  docker(["run", "--detach", "--rm", "--name", container, "--publish", "127.0.0.1::5432", "--tmpfs", "/var/lib/postgresql/data:rw,nosuid,nodev,size=512m", "--env", "POSTGRES_DB=learncoding_integration", "--env", "POSTGRES_USER=codestead_ui", "--env", "POSTGRES_PASSWORD", "postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193", "-c", "authentication_timeout=5s"], { ...process.env, POSTGRES_PASSWORD: credentials.bootstrap });
   started = true;
   const port = docker(["port", container, "5432/tcp"]).split(":").at(-1);
   const names = { bootstrap: "codestead_ui", app: "learncoding_app", migrator: "learncoding_migrator", worker: "learncoding_worker", mailWorker: "learncoding_mail_worker", ops: "learncoding_ops", backupReporter: "learncoding_backup_reporter" };

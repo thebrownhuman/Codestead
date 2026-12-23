@@ -1005,8 +1005,17 @@ jobs:
                 "containerd-snapshotter": true
               }
             }
+      # These jobs only execute the runtime images, so they reuse archives built
+      # from identical inputs. curriculum-runtime always builds from source.
+      - name: Cache runtime image archives
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/runtime-archives
+          key: runtime-archives-v1-${{ hashFiles('services/runner/runtime/Dockerfile', 'services/runner/runtime/.dockerignore', 'services/runner/runtime/harness.c', 'services/runner/runtime/images.env', 'services/runner/runtime/manage-images.mjs', 'services/runner/runtime/runtime-operations.mjs') }}
       - run: npm run runtime:build
         working-directory: services/runner
+        env:
+          RUNTIME_ARCHIVE_CACHE_DIR: ${{ runner.temp }}/runtime-archives
       - run: npm run runtime:inspect
         working-directory: services/runner
       - name: Read locked Playwright version
@@ -1096,8 +1105,17 @@ jobs:
                 "containerd-snapshotter": true
               }
             }
+      # These jobs only execute the runtime images, so they reuse archives built
+      # from identical inputs. curriculum-runtime always builds from source.
+      - name: Cache runtime image archives
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/runtime-archives
+          key: runtime-archives-v1-${{ hashFiles('services/runner/runtime/Dockerfile', 'services/runner/runtime/.dockerignore', 'services/runner/runtime/harness.c', 'services/runner/runtime/images.env', 'services/runner/runtime/manage-images.mjs', 'services/runner/runtime/runtime-operations.mjs') }}
       - run: npm run runtime:build
         working-directory: services/runner
+        env:
+          RUNTIME_ARCHIVE_CACHE_DIR: ${{ runner.temp }}/runtime-archives
       - run: npm run runtime:inspect
         working-directory: services/runner
       - run: npm run dsa:parity:verify -- --shard=${{ matrix.shard }}/2
