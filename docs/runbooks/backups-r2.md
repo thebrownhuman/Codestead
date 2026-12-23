@@ -145,7 +145,7 @@ Recreate `/etc/learncoding/backup.env`, then run `restic.sh snapshots` and follo
 
 | Symptom | Action |
 |---------|--------|
-| `pg_dump failed` / `table-of-contents check` | Check postgres health (`docker compose ps postgres`) and disk space. Nothing was uploaded. Rerun the service. |
+| `pg_dump failed` / `could not be read back` | Check postgres health (`docker compose ps postgres`) and disk space. Nothing was uploaded. Rerun the service. |
 | `restic backup failed` | Check network egress from the NUC to `*.r2.cloudflarestorage.com` and that the token is still valid. |
 | `repository is already locked` | Another run, or a crashed one, holds the lock. List locks with `restic.sh list locks`. Only after confirming no restic container is running (`docker ps --filter ancestor=restic/restic`), run `restic.sh unlock`. |
 | `restic check failed` | Stop the timers. Run `restic.sh check --read-data` and **do not prune** until it is understood. |

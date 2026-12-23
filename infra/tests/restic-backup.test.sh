@@ -46,9 +46,9 @@ case "$args" in
     cat >/dev/null
     [[ -f "$STUB_DIR/stored_object.copy" ]] && cat "$STUB_DIR/stored_object.copy"
     ;;
-  *" pg_restore --list"*)
+  *" pg_restore --file=/dev/null "*)
     cat >/dev/null
-    [[ "$fail_on" == toc ]] && exit 1
+    [[ "$fail_on" == dump-read ]] && exit 1
     ;;
   *" backup --quiet "*)
     [[ "$fail_on" == backup ]] && exit 1
@@ -189,7 +189,7 @@ assert_no_secrets() {
 new_case backup-ok
 run_script restic-backup.sh || { cat "$case_dir/out" >&2; fail "backup-ok exited nonzero"; }
 grep -q ' pg_dump ' "$case_dir/docker.log" || fail "backup-ok did not dump the database"
-grep -q 'pg_restore --list' "$case_dir/docker.log" || fail "backup-ok did not verify the dump"
+grep -q 'pg_restore --file=/dev/null$' "$case_dir/docker.log" || fail "backup-ok did not verify the dump"
 grep -q -- '-v .*/case-backup-ok/data/app-data/objects:/uploads:ro' "$case_dir/docker.log" \
   || fail "backup-ok did not mount uploads read-only"
 grep -q 'backup --quiet --json --host codestead --tag codestead /stage /uploads' "$case_dir/docker.log" \
@@ -280,7 +280,7 @@ run_script restic-backup.sh && fail "backup-changed-object must fail"
 grep -q 'does not match the database' "$case_dir/out" || fail "backup-changed-object gave the wrong reason"
 
 # --- backup: failures never record success and always alert/report -------------
-for failure in dump empty-dump toc backup forget check; do
+for failure in dump empty-dump dump-read backup forget check; do
   new_case "backup-fail-$failure"
   if run_script restic-backup.sh STUB_FAIL="$failure"; then
     fail "backup-fail-$failure exited zero"
@@ -291,7 +291,7 @@ for failure in dump empty-dump toc backup forget check; do
   [[ -z "$(find "$case_dir/state" -maxdepth 1 -name 'learncoding-restic.*')" ]] || fail "backup-fail-$failure left staging behind"
   assert_no_secrets "backup-fail-$failure"
 done
-for failure in dump empty-dump toc; do
+for failure in dump empty-dump dump-read; do
   if grep -q 'backup --quiet' "$work/case-backup-fail-$failure/docker.log"; then
     fail "backup-fail-$failure uploaded a bad dump"
   fi

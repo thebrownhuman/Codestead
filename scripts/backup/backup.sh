@@ -1031,12 +1031,13 @@ start_event_monitor() {
     || return 1
   monitor_seconds=$((remaining - DEADLINE_KILL_GRACE_SECONDS \
     - DEADLINE_GROUP_PROOF_SECONDS - DEADLINE_RESUME_RESERVE_SECONDS))
-  # This controller deliberately performs three read-only PostgreSQL execs
-  # (version, migration SELECT, and logical dump). Docker exec events do not carry
-  # authenticated caller identity, so they cannot distinguish those commands
-  # from a Docker-socket administrator without a spoofable heuristic. The
-  # reviewed boundary therefore requires root/Docker-socket exclusivity during
-  # backup; every non-exec continuity action is monitored and fails closed.
+  # This controller deliberately performs four read-only PostgreSQL execs
+  # (version, migration SELECT, logical dump, and its pg_restore read check).
+  # Docker exec events do not carry authenticated caller identity, so they
+  # cannot distinguish those commands from a Docker-socket administrator
+  # without a spoofable heuristic. The reviewed boundary therefore requires
+  # root/Docker-socket exclusivity during backup; every non-exec continuity
+  # action is monitored and fails closed.
   event_monitor_containment_proven=0
   event_monitor_expected_parent_pid="$BASHPID"
   python3 "$managed_deadline" \
@@ -1669,6 +1670,12 @@ run_deadline bash -c "$redirect_command" _ "$stage/database.dump" \
     -f "$REPO_ROOT/compose.yaml" exec -T postgres sh -ceu \
     'exec pg_dump --host=/run/learncoding-postgres --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --format=custom --compress=9 --no-owner --no-acl'
 [[ -s "$stage/database.dump" ]] || die "PostgreSQL dump is empty"
+# Read the dump to its end: a truncated one fails here. Listing it would only
+# read the table of contents at the start. Never encrypt or publish a broken one.
+run_deadline bash -c 'input="$1"; shift; exec "$@" <"$input" >/dev/null' _ "$stage/database.dump" \
+  docker compose --env-file "$COMPOSE_ENV_FILE" \
+    -f "$REPO_ROOT/compose.yaml" exec -T postgres pg_restore --file=/dev/null \
+  || die "PostgreSQL dump could not be read back"
 assert_postgres_continuity \
   || die "PostgreSQL identity or health changed after logical dump"
 phase=dump_complete
