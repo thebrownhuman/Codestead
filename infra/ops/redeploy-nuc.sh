@@ -401,6 +401,10 @@ fi
 # --- step 4: run migrations only if the migration set changed ---------------
 
 run_migrate=false
+# Set when migrations were needed (or could not be ruled out) but --no-migrate
+# skipped them. The deployed commit is then not recorded, so the next normal
+# run still diffs from the last commit whose migrations are known applied.
+migration_skipped=false
 migration_diff=""
 if [[ -z "$previous_sha" ]]; then
   run_migrate=true
@@ -416,6 +420,7 @@ fi
 if [[ "$run_migrate" == true && "$migrate_allowed" != true ]]; then
   [[ -n "$migration_diff" ]] && { echo "-- migration set changed since $previous_sha --"; echo "$migration_diff"; }
   echo "-- --no-migrate: NOT running migrate; the operator must apply these migrations by hand --"
+  migration_skipped=true
 elif [[ "$run_migrate" == true ]]; then
   [[ -n "$migration_diff" ]] && { echo "-- migration set changed since $previous_sha, running migrate --"; echo "$migration_diff"; }
   compose --profile operations up --no-deps --no-build --pull never \
@@ -454,11 +459,19 @@ else
   sudo cp -a '$backup_file' '$compose_env_file' && sudo bash -c 'cd $repo_root && docker compose -p $compose_project ${compose_files_args[*]} --env-file $compose_env_file up -d --no-build --pull never --no-deps ${app_services[*]}'"
 
   # Record the deployed commit only once the app is verified healthy, so a
-  # later run's migration-diff check reflects what's actually running.
-  mkdir -p "$(dirname "$deploy_state_file")"
-  state_tmp="$(mktemp "${deploy_state_file}.XXXXXX")"
-  printf '%s\n' "$resolved_sha" >"$state_tmp"
-  mv -f "$state_tmp" "$deploy_state_file"
+  # later run's migration-diff check reflects what's actually running. A
+  # commit whose migrations --no-migrate skipped is never recorded: the next
+  # normal run must still see (and apply) them.
+  if [[ "$migration_skipped" == true ]]; then
+    echo "-- deploy state NOT recorded: --no-migrate skipped migrations, so $deploy_state_file still names ${previous_sha:-no commit}."
+    echo "   The next run without --no-migrate applies them. After applying them by hand, record this deployment with:"
+    echo "   printf '%s\\n' '$resolved_sha' | sudo tee '$deploy_state_file' >/dev/null"
+  else
+    mkdir -p "$(dirname "$deploy_state_file")"
+    state_tmp="$(mktemp "${deploy_state_file}.XXXXXX")"
+    printf '%s\n' "$resolved_sha" >"$state_tmp"
+    mv -f "$state_tmp" "$deploy_state_file"
+  fi
 fi
 
 # --- step 6: summary + rollback command --------------------------------------
@@ -468,6 +481,7 @@ cat <<EOF
 == redeploy complete ==
 deployed commit:     $resolved_sha
 previous deployment: ${previous_sha:-unknown}
+deploy state:        $(if [[ "$dry_run" == true ]]; then echo "not changed (dry run)"; elif [[ "$migration_skipped" == true ]]; then echo "NOT recorded (--no-migrate skipped migrations)"; else echo "recorded in $deploy_state_file"; fi)
 image evidence:      $([[ "$scan" == true ]] && echo "scanned (Trivy + application-images record)" || echo "UNSCANNED beta deploy (--no-scan)")
 compose env backup:  $backup_file
 

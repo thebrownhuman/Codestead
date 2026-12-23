@@ -227,6 +227,46 @@ $deploy_output"
 grep -qF -- "--no-migrate: NOT running migrate" <<<"$deploy_output"   || fail "--no-migrate did not say it skipped migrate"
 ! grep -qF -- '--exit-code-from migrate migrate' "$TEST_COMPOSE_TRACE"   || fail "--no-migrate still ran migrate"
 grep -qF -- 'up -d --no-build --pull never --no-deps app' "$TEST_COMPOSE_TRACE"   || fail "--no-migrate did not restart the app services"
+[[ ! -e "$DEPLOY_STATE_FILE" ]] \
+  || fail "--no-migrate with an unknown previous deployment recorded the deployed commit"
+grep -qF -- "deploy state NOT recorded" <<<"$deploy_output" \
+  || fail "--no-migrate did not tell the operator the deployed commit was not recorded"
+
+# --- --no-migrate records the commit only when no migration was needed ------
+first_sha="$head_sha"
+mkdir -p "$fake_repo/drizzle"
+echo "create table t (id int);" >"$fake_repo/drizzle/0001_t.sql"
+git -C "$fake_repo" add drizzle/0001_t.sql
+git -C "$fake_repo" commit --quiet -m "migration"
+migration_sha="$(git -C "$fake_repo" rev-parse HEAD)"
+echo "three" >"$fake_repo/README.md"
+git -C "$fake_repo" commit --quiet -am "no migration"
+plain_sha="$(git -C "$fake_repo" rev-parse HEAD)"
+
+deploy() {
+  PATH="$fake_bin:$PATH" REPO_ROOT="$fake_repo" BUILD_ROOT="$work/build" HEALTH_WAIT_SECONDS=1 \
+    "$script" --no-scan "$@" 2>&1
+}
+
+printf '%s\n' "$first_sha" >"$DEPLOY_STATE_FILE"
+deploy_output="$(deploy --no-migrate "$migration_sha")" || fail "--no-migrate deploy over a migration failed:
+$deploy_output"
+[[ "$(<"$DEPLOY_STATE_FILE")" == "$first_sha" ]] \
+  || fail "--no-migrate recorded a commit whose migration it skipped"
+grep -qF -- "deploy state NOT recorded" <<<"$deploy_output" \
+  || fail "--no-migrate did not say the skipped migration left the record unchanged"
+: >"$TEST_COMPOSE_TRACE"
+deploy_output="$(deploy "$migration_sha")" || fail "normal deploy after --no-migrate failed:
+$deploy_output"
+grep -qF -- '--exit-code-from migrate migrate' "$TEST_COMPOSE_TRACE" \
+  || fail "the next normal deploy did not apply the migration --no-migrate skipped"
+[[ "$(<"$DEPLOY_STATE_FILE")" == "$migration_sha" ]] || fail "normal deploy did not record its commit"
+
+deploy_output="$(deploy --no-migrate "$plain_sha")" || fail "--no-migrate deploy without a migration failed:
+$deploy_output"
+[[ "$(<"$DEPLOY_STATE_FILE")" == "$plain_sha" ]] \
+  || fail "--no-migrate did not record a commit that needed no migration"
+
 
 # --- the piston profile adds the piston runner to the restarted services ----
 printf '%s
