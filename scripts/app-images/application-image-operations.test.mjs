@@ -165,7 +165,7 @@ test("one deterministic build plan covers all seven exact linux/amd64 targets", 
     assert.ok(entry.args.includes(`SOURCE_TREE=${SOURCE_TREE}`));
     assert.ok(entry.args.includes(`SOURCE_CONTEXT_SHA256=${SOURCE_CONTEXT_SHA256}`));
     assert.ok(entry.args.includes("SOURCE_DATE_EPOCH=1784419200"));
-    assert.match(entry.output, /^type=oci,dest=.*\.oci\.tar,rewrite-timestamp=true$/);
+    assert.match(entry.output, /^type=oci,dest=.*\.oci\.tar,compression=gzip,compression-level=1,rewrite-timestamp=true$/);
     assert.doesNotMatch(entry.tag, /:latest(?:$|@)/);
   }
 });

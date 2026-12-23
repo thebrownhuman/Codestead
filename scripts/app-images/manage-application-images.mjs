@@ -436,7 +436,7 @@ function builderVersions() {
 async function buildLocalImage(item, context) {
   await runGrouped("docker", item.args, context.buildArchive);
   const outputArgument = item.args[item.args.indexOf("--output") + 1];
-  const archive = /^type=oci,dest=(.+),rewrite-timestamp=true$/.exec(outputArgument)?.[1];
+  const archive = /^type=oci,dest=(.+),compression=gzip,compression-level=1,rewrite-timestamp=true$/.exec(outputArgument)?.[1];
   if (!archive) fail(`Application build output is invalid for ${item.target}.`);
   const archiveIdentity = readArchiveIdentity(archive);
   await runGrouped("docker", ["load", "--input", archive]);

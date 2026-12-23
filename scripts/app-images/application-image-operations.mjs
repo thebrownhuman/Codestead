@@ -272,8 +272,11 @@ export function createApplicationBuildPlan({
 
   return APPLICATION_IMAGE_TARGETS.map(({ target, variable, repository }) => {
     const tag = `${registry}/${repository}:${release}`;
+    // Rewriting timestamps compresses every layer again on one core. The fastest
+    // gzip level more than halves that for an archive about 15% larger, which
+    // only the local Docker reads.
     const output = local
-      ? `type=oci,dest=${path.posix.join(outputDirectory.replaceAll("\\", "/"), `${target}.oci.tar`)},rewrite-timestamp=true`
+      ? `type=oci,dest=${path.posix.join(outputDirectory.replaceAll("\\", "/"), `${target}.oci.tar`)},compression=gzip,compression-level=1,rewrite-timestamp=true`
       : "type=image,push=true";
     const args = [
       "buildx", "build",
