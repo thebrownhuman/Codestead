@@ -55,6 +55,46 @@ function identities(local = true) {
   });
 }
 
+const MANIFEST = Buffer.from(JSON.stringify({ config: { digest: digest("app:config") } }));
+
+function configDigestCase({ kept, exported = MANIFEST, manifestDigest = digest(MANIFEST) } = {}) {
+  const calls = { exports: 0, kept: [] };
+  const resolve = () => operations.configDigestForManifest({
+    manifestDigest,
+    readKept: () => kept,
+    exportManifest: () => {
+      calls.exports += 1;
+      return exported;
+    },
+    keep: (raw) => calls.kept.push(raw),
+  });
+  return { calls, resolve };
+}
+
+test("a kept manifest that hashes to the live digest names its config without an export", () => {
+  const { calls, resolve } = configDigestCase({ kept: MANIFEST });
+  assert.equal(resolve(), digest("app:config"));
+  assert.deepEqual(calls, { exports: 0, kept: [] });
+});
+
+test("a missing or altered kept manifest is exported again and replaced", () => {
+  const altered = Buffer.from(JSON.stringify({ config: { digest: digest("other:config") } }));
+  for (const kept of [undefined, altered, Buffer.alloc(0)]) {
+    const { calls, resolve } = configDigestCase({ kept });
+    assert.equal(resolve(), digest("app:config"));
+    assert.deepEqual(calls, { exports: 1, kept: [MANIFEST] });
+  }
+});
+
+test("an exported manifest must hash to the live digest and name a config", () => {
+  const moved = configDigestCase({ manifestDigest: digest("another manifest") });
+  assert.throws(moved.resolve, /does not match the live manifest digest/);
+  assert.deepEqual(moved.calls.kept, []);
+  const nameless = Buffer.from(JSON.stringify({ config: {} }));
+  const invalid = configDigestCase({ exported: nameless, manifestDigest: digest(nameless) });
+  assert.throws(invalid.resolve, /names no valid config digest/);
+});
+
 function minimalSpdx(target) {
   return `${JSON.stringify({
     spdxVersion: "SPDX-2.3",

@@ -295,6 +295,24 @@ export function createApplicationBuildPlan({
   });
 }
 
+/**
+ * Reads an image's config digest from its manifest bytes. The live manifest
+ * digest is the hash of those bytes, so a kept copy either proves itself or is
+ * exported from Docker again.
+ */
+export function configDigestForManifest({ manifestDigest, readKept, exportManifest, keep }) {
+  const matches = (raw) => raw !== undefined && `sha256:${hash(raw)}` === manifestDigest;
+  let raw = readKept();
+  if (!matches(raw)) {
+    raw = exportManifest();
+    if (!matches(raw)) fail("Exported application manifest does not match the live manifest digest.");
+    keep(raw);
+  }
+  const configDigest = JSON.parse(raw.toString("utf8")).config?.digest;
+  if (!OCI_DIGEST.test(configDigest ?? "")) fail("Application manifest names no valid config digest.");
+  return configDigest;
+}
+
 export function createApplicationImageRecord({
   generatedAt,
   release,
