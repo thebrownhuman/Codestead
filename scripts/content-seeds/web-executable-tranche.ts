@@ -211,7 +211,7 @@ function Home() {
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");
   function submit(event: React.FormEvent) { event.preventDefault(); setMessage(name.trim() ? "Thanks " + name.trim() : "Name is required"); }
-  return <section aria-labelledby="welcome"><h2 id="welcome">Shivansh's learning portfolio</h2><p>Small projects with tested user journeys.</p><form onSubmit={submit}><label htmlFor="visitor-name">Your name</label><input id="visitor-name" value={name} required onChange={(event) => setName(event.target.value)} /><button>Send greeting</button></form><output aria-live="polite">{message}</output></section>;
+  return <section aria-labelledby="welcome"><h2 id="welcome">My learning portfolio</h2><p>Small projects with tested user journeys.</p><form onSubmit={submit}><label htmlFor="visitor-name">Your name</label><input id="visitor-name" value={name} required onChange={(event) => setName(event.target.value)} /><button>Send greeting</button></form><output aria-live="polite">{message}</output></section>;
 }
 
 function Projects() {

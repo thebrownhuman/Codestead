@@ -102,6 +102,20 @@ describe("web executable tranche structure", () => {
     expect(project.files["src/portfolio.test.tsx"]).toContain('from "@testing-library/user-event"');
   });
 
+  it("keeps the shared portfolio project free of a real person's name", () => {
+    const portfolioSkills = Object.entries(WEB_BROWSER_TASKS)
+      .filter(([, spec]) => spec.referenceSolution.includes('"browser-project-v1"'));
+    expect(portfolioSkills.map(([skillId]) => skillId).sort()).toEqual([
+      "react.project.spa", "react.routing.focus", "react.routing.params", "react.routing.routes",
+      "react.testing.async", "react.testing.queries", "react.testing.routes",
+    ]);
+    for (const [, spec] of portfolioSkills) {
+      const project = JSON.parse(spec.referenceSolution) as { files: Record<string, string> };
+      expect(project.files["src/App.tsx"]).toContain('<h2 id="welcome">My learning portfolio</h2>');
+      expect(project.files["src/App.tsx"]).not.toMatch(/<h2 id="welcome">[^<]*'s learning portfolio/);
+    }
+  });
+
   it("fails closed if an authoring-only browser item is forced into an official exam", async () => {
     const repository = new ContentRepository({ contentRoot });
     const course = (await repository.getCourse("html"))!;
