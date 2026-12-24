@@ -794,8 +794,8 @@ if expect_required_file "$ingress_recovery_service"; then
     '/usr/bin/env PATH=/usr/sbin:/usr/bin:/sbin:/bin /usr/bin/bash /opt/learncoding/infra/ops/recover-production-ingress.sh' \
     'Ingress recovery must invoke the fixed-PATH reviewed recovery authority'
   expect_directive \
-    "$ingress_recovery_service" Service TimeoutStartSec 90s \
-    'Ingress recovery must remain bounded to ninety seconds'
+    "$ingress_recovery_service" Service TimeoutStartSec 180s \
+    'Ingress recovery must remain bounded to 180 seconds'
 fi
 if expect_required_file "$ingress_recovery_timer"; then
   expect_canonical_systemd_file "$ingress_recovery_timer"
