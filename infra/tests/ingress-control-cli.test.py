@@ -71,6 +71,14 @@ class IngressControlCliTests(unittest.TestCase):
         self.assertEqual(self.run_cli("record-success").returncode, 0)
         self.assertEqual(self.run_cli("status", "--now", "4050").stdout, "clear\n")
 
+    def test_cli_docker_outage_tokens(self) -> None:
+        for expected in ("docker-outage:new\n", "docker-outage:known\n"):
+            result = self.run_cli("record-docker-outage")
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected, ""))
+        cleared = self.run_cli("clear-docker-outage")
+        self.assertEqual((cleared.returncode, cleared.stdout, cleared.stderr), (0, "", ""))
+        self.assertEqual(self.run_cli("record-docker-outage").stdout, "docker-outage:new\n")
+
     def test_cli_quarantine_blocks_recovery_mutation(self) -> None:
         self.assertEqual(self.run_cli("quarantine-create").returncode, 0)
         blocked = self.run_cli("record-failure", "--now", "100")

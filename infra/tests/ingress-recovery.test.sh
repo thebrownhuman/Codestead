@@ -80,7 +80,7 @@ cat >"$work/bin/docker" <<'EOF'
 #!/usr/bin/bash
 set -Eeuo pipefail
 [[ "${DOCKER_HOST:-}" == unix:///var/run/docker.sock ]] || exit 96
-[[ "${COMPOSE_PROFILES+x}" == x && -z "$COMPOSE_PROFILES" ]] || exit 96
+[[ "${COMPOSE_PROFILES+x}" == x && "$COMPOSE_PROFILES" == "${FAKE_EXPECTED_PROFILES-}" ]] || exit 96
 for ambient_name in DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_CONFIG \
   DOCKER_API_VERSION BUILDKIT_HOST COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PATH_SEPARATOR COMPOSE_PROJECT_NAME; do
   [[ -z "${!ambient_name-}" ]] || exit 96
@@ -141,21 +141,15 @@ exit 64
 EOF
 cat >"$work/repo/infra/ops/smoke-production.sh" <<'EOF'
 #!/usr/bin/bash
-[[ "$1" == --phase && ( "$2" == internal || "$2" == public || "$2" == full ) && "$3" == --startup-wait && ( "$4" == 1 || "$4" == 2 || "$4" == 5 ) && "$#" == 4 ]] || exit 64
-case "$2" in
-  full)
-    printf '%s\n' smoke:internal smoke:public >>"$FAKE_TRACE"
-    ;;
-  *)
-    printf 'smoke:%s\n' "$2" >>"$FAKE_TRACE"
-    ;;
-esac
+# The minute-by-minute probe must never run the full smoke (it writes test data).
+[[ "$*" == '--phase probe --startup-wait 8' ]] || { printf 'smoke:unexpected:%s\n' "$*" >>"$FAKE_TRACE"; exit 64; }
+printf '%s\n' smoke:probe >>"$FAKE_TRACE"
 [[ "${FAKE_HEALTHY:-false}" == true ]]
 EOF
 cat >"$work/repo/infra/ops/start-production-stack.sh" <<'EOF'
 #!/usr/bin/bash
 [[ "${DOCKER_HOST:-}" == unix:///var/run/docker.sock ]] || exit 96
-[[ "${COMPOSE_PROFILES+x}" == x && -z "$COMPOSE_PROFILES" ]] || exit 96
+[[ "${COMPOSE_PROFILES+x}" == x && "$COMPOSE_PROFILES" == "${FAKE_EXPECTED_PROFILES-}" ]] || exit 96
 for ambient_name in DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_CONFIG \
   DOCKER_API_VERSION BUILDKIT_HOST COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PATH_SEPARATOR COMPOSE_PROJECT_NAME; do
   [[ -z "${!ambient_name-}" ]] || exit 96
@@ -202,7 +196,7 @@ run_recovery() {
       bounded_environment=(DOCKER_HOST=tcp://attacker.invalid:2375 DOCKER_CONTEXT=attacker \
         DOCKER_TLS=1 COMPOSE_FILE=/attacker/compose.yaml COMPOSE_PROJECT_NAME=attacker COMPOSE_PROFILES=)
       ;;
-    hostile-profiles) bounded_environment=(COMPOSE_PROFILES=uploads) ;;
+    profiles:*) bounded_environment=("COMPOSE_PROFILES=${ambient_mode#profiles:}" "FAKE_EXPECTED_PROFILES=${ambient_mode#profiles:}") ;;
     *) fail "unknown ambient test mode: $ambient_mode" ;;
   esac
   : >"$work/trace"
@@ -233,6 +227,9 @@ seed_probe_streak() {
   control record-probe-failure --now "$(($1 - 120))" >/dev/null
   control record-probe-failure --now "$(($1 - 60))" >/dev/null
 }
+outage_record() {
+  if [[ -e "$work/control/docker-outage" ]]; then printf 'present\n'; else printf 'absent\n'; fi
+}
 probe_streak() {
   if [[ -e "$work/control/probe-failures.env" ]]; then
     sed -n 's/^consecutive_failures=//p' "$work/control/probe-failures.env"
@@ -256,6 +253,25 @@ run_recovery 170 false one
 (( result != 0 )) || fail 'third Docker probe timeout in a row must fail closed'
 [[ "$(trace_count control:record-failure)" == 0 ]] || fail 'Docker deferral mutated recovery state'
 assert_stopped 'Docker unavailability cleanup'
+# The same outage alerts once: later runs still try to stop the tunnel, quietly.
+for tick in 230 290; do
+  run_recovery "$tick" false one
+  (( result == 0 )) || fail 'the same Docker outage alerted again'
+  [[ "$(trace_count guarded:start)" == 0 && "$(trace_count control:record-failure)" == 0 ]] || fail 'a known Docker outage started recovery'
+  assert_stopped 'known Docker outage'
+  grep -Fq 'Docker is still unavailable' "$work/stderr" || fail 'known Docker outage was not reported'
+done
+run_recovery 350 false one false false false true 10 0
+(( result == 0 )) || fail 'known Docker outage that cannot stop the tunnel alerted again'
+grep -Fq 'did not take the order to stop the tunnel' "$work/stderr" || fail 'failed stop during a known Docker outage was not reported'
+# A healthy probe ends the outage, so the next one alerts again.
+run_recovery 410 true one true true false
+(( result == 0 )) || fail 'healthy probe after a Docker outage failed'
+[[ "$(outage_record)" == absent ]] || fail 'healthy probe did not end the Docker outage'
+seed_probe_streak 470
+run_recovery 470 false one
+(( result != 0 )) || fail 'a new Docker outage did not alert'
+reset_control
 
 run_recovery 100 true one false false false
 (( result == 0 )) || fail 'first setup failure was not timer-safe'
@@ -264,6 +280,32 @@ run_recovery 130 false one
 (( result != 0 )) || fail 'Docker unavailability during an eligible retry did not fail closed'
 [[ "$(control status --now 130)" == recovery-ready:1 ]] || fail 'Docker unavailability consumed an application recovery attempt'
 [[ "$(trace_count control:record-failure)" == 0 ]] || fail 'Docker unavailability persisted a false application failure'
+assert_stopped 'Docker unavailability during an eligible retry'
+run_recovery 190 false one
+(( result == 0 )) || fail 'the same Docker outage alerted again during an eligible retry'
+[[ "$(control status --now 190)" == recovery-ready:1 ]] || fail 'a known Docker outage consumed an application recovery attempt'
+assert_stopped 'known Docker outage during an eligible retry'
+# Docker answers again: the retry runs, and its record ends the outage.
+run_recovery 250 true one false false false
+(( result == 0 )) || fail 'retry after a Docker outage was not timer-safe'
+[[ "$(trace_count control:record-failure)" == 1 && "$(outage_record)" == absent ]] || fail 'retry after a Docker outage did not end the outage'
+# The same while recovery waits: Docker takes neither the list nor the stop order.
+run_recovery 260 false one false false false true 10 0
+(( result != 0 )) || fail 'Docker outage during backoff did not alert'
+[[ "$(outage_record)" == present ]] || fail 'Docker outage during backoff was not recorded'
+run_recovery 270 false one false false false true 10 0
+(( result == 0 )) || fail 'the same Docker outage alerted again during backoff'
+[[ "$(control status --now 270)" == recovery-wait:40 ]] || fail 'Docker outage during backoff changed recovery state'
+run_recovery 280 true one
+(( result == 0 )) || fail 'backoff after a Docker outage failed'
+assert_stopped 'backoff after a Docker outage'
+[[ "$(outage_record)" == absent ]] || fail 'backoff did not end the Docker outage'
+# Docker answers but will not stop the tunnel: that is not an outage, always alert.
+for tick in 285 286; do
+  run_recovery "$tick" true one false false false true 0 10
+  (( result != 0 )) || fail 'a tunnel that cannot be stopped during backoff was accepted'
+  [[ "$(outage_record)" == absent ]] || fail 'a refused stop was recorded as a Docker outage'
+done
 reset_control
 
 attempt_times=(100 130 190 310)
@@ -358,7 +400,7 @@ control record-probe-failure --now 990 >/dev/null
 run_recovery 1000 true one true true false
 (( result == 0 )) || fail 'healthy fast path failed'
 [[ "$(probe_streak)" == 0 ]] || fail 'healthy probe did not reset the failed-probe count'
-[[ "$(trace_count smoke:internal)" == 1 && "$(trace_count smoke:public)" == 1 ]] || fail 'healthy path did not prove both phases'
+[[ "$(trace_count smoke:probe)" == 1 && "$(grep -c '^smoke:' "$work/trace")" == 1 ]] || fail 'healthy path did not run exactly one light probe'
 [[ "$(trace_count guarded:start)" == 0 && "$(trace_count control:record-success)" == 0 && "$(trace_count docker:stop:aaaaaaaaaaaa)" == 0 ]] || fail 'healthy path was not a true no-op'
 run_recovery 1001 true one true true false
 (( result == 0 )) || fail 'repeated healthy timer tick failed'
@@ -367,14 +409,27 @@ run_recovery 1001 true one true true false
 reset_control
 run_recovery 1005 true one true true false true 0 0 1 false hostile-authority
 (( result == 0 )) || fail 'reviewed local Docker/Compose authority was not restored from hostile ambient values'
-[[ "$(trace_count smoke:internal)" == 1 && "$(trace_count smoke:public)" == 1 ]] || fail 'authority binding did not reach both healthy probes'
+[[ "$(trace_count smoke:probe)" == 1 ]] || fail 'authority binding did not reach the healthy probe'
 [[ "$(trace_count guarded:start)" == 0 && "$(trace_count docker:stop:aaaaaaaaaaaa)" == 0 ]] || fail 'authority binding changed healthy no-op behavior'
 
-reset_control
-run_recovery 1010 true one false false false true 0 0 1 false hostile-profiles
-(( result != 0 )) || fail 'non-empty ambient COMPOSE_PROFILES was accepted'
-[[ "$(trace_count guarded:start)" == 0 && "$(trace_count control:record-failure)" == 0 ]] || fail 'hostile profiles reached recovery mutation'
-assert_stopped 'hostile profiles cleanup'
+# systemd sets COMPOSE_PROFILES from compose.env. Each supported set must keep a
+# healthy site up and reach the guarded start, which selects the services by it.
+for profiles in uploads piston uploads,piston; do
+  reset_control
+  run_recovery 1010 true one true true false true 0 0 1 false "profiles:$profiles"
+  (( result == 0 )) || fail "healthy site with the $profiles profiles was rejected"
+  assert_not_stopped "healthy site with the $profiles profiles"
+  run_recovery 1011 true zero false false true true 0 0 1 false "profiles:$profiles"
+  (( result == 0 )) || fail "guarded recovery with the $profiles profiles failed"
+  [[ "$(trace_count guarded:start)" == 1 && "$(trace_count control:record-success)" == 1 ]] \
+    || fail "guarded recovery did not receive the $profiles profiles"
+done
+for profiles in operations piston,uploads 'uploads, piston' '*' ','; do
+  reset_control
+  run_recovery 1012 true one true true false true 0 0 1 false "profiles:$profiles"
+  (( result != 0 )) || fail "unsupported COMPOSE_PROFILES was accepted: $profiles"
+  [[ "$(trace_count guarded:start)" == 0 && "$(trace_count control:record-failure)" == 0 ]] || fail 'unsupported profiles reached recovery mutation'
+done
 
 reset_control
 : >"$work/trace"
@@ -550,6 +605,12 @@ run_recovery 1800 true one false false true
 (( result == 0 )) || fail 'release quarantine should defer recovery'
 [[ "$(trace_count guarded:start)" == 0 && "$(trace_count control:record-failure)" == 0 ]] || fail 'release quarantine invoked recovery'
 assert_stopped 'release quarantine'
+# Under a release quarantine a tunnel that cannot be stopped alerts on every run.
+for tick in 1801 1802; do
+  run_recovery "$tick" false one false false false true 10 0
+  (( result != 0 )) || fail 'release quarantine that cannot stop the tunnel was accepted'
+  [[ "$(outage_record)" == absent ]] || fail 'release quarantine recorded a Docker outage'
+done
 control quarantine-clear
 
 expect_fail_closed_mutation() {

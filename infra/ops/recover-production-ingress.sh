@@ -41,6 +41,9 @@ readonly guarded_start_kill_grace_seconds=5
 readonly recovery_attempt_budget_seconds=120
 readonly recovery_cleanup_budget_seconds=20
 readonly systemd_deadline_seconds=180
+# Both probes use the smoke's light phase (services, readiness, tunnel, public
+# address): it runs every minute on the live site, so it must not write to the
+# database or run learner code. The guarded start runs the full checks.
 # Worst path: status, docker info, full probe, streak status + record under the
 # lock, guarded start, then the locked re-check, fast probe, two quarantine
 # attempts and the failure record.
@@ -237,15 +240,45 @@ for file in "$repo_root/infra/ops/start-production-stack.sh" "$smoke"; do
   assert_trusted_file "$file" 'recovery executable input' true
 done
 
-ambient_compose_profiles="${COMPOSE_PROFILES-}"
-COMPOSE_PROFILES=
-export COMPOSE_PROFILES
-[[ -z "$ambient_compose_profiles" ]] || fatal 'ambient COMPOSE_PROFILES must be empty during ingress recovery'
+# systemd loads COMPOSE_PROFILES from compose.env. The guarded start reads it to
+# choose the services it starts, so pass on exactly the sets that it accepts.
+case "${COMPOSE_PROFILES-}" in
+  ''|uploads|piston|uploads,piston) export COMPOSE_PROFILES="${COMPOSE_PROFILES-}" ;;
+  *) fatal 'COMPOSE_PROFILES must be exactly empty, uploads, piston, or uploads,piston' ;;
+esac
 
 readonly -a compose=("$docker_bin" compose --project-name learncoding --env-file "$compose_env" -f "$compose_file")
 now="$("$date_bin" +%s)" || fatal 'unable to read recovery clock'
 [[ "$now" =~ ^(0|[1-9][0-9]*)$ ]] || fatal 'recovery clock is non-canonical'
 control_status="$("$timeout_bin" --signal=KILL "${control_deadline_seconds}s" "${control[@]}" status --now "$now")" || fatal 'ingress control state is invalid'
+
+# Docker does not answer. Every run still tries to stop the tunnel, but only the
+# first run of an outage fails and so sends the alert. The caller holds the
+# release lock. The record goes away as soon as recovery gets a Docker answer.
+defer_docker_outage() {
+  local outcome
+  outcome="$("$timeout_bin" --signal=KILL "${control_deadline_seconds}s" "${control[@]}" record-docker-outage)" \
+    || fatal 'unable to record the Docker outage'
+  case "$outcome" in
+    # The exit trap makes the attempt to stop the tunnel.
+    docker-outage:new) fatal 'Docker is unavailable during ingress recovery' ;;
+    docker-outage:known) ;;
+    *) fatal "unexpected Docker outage result: $outcome" ;;
+  esac
+  if enforce_quarantine >/dev/null 2>&1; then
+    printf '%s\n' 'warning: Docker is still unavailable; the tunnel stays stopped' >&2
+  else
+    printf '%s\n' 'warning: Docker is still unavailable and did not take the order to stop the tunnel' >&2
+  fi
+  release_release_lock
+  quarantine_required=false
+  exit 0
+}
+
+docker_answers() {
+  "$timeout_bin" --signal=KILL "${docker_deadline_seconds}s" "$docker_bin" info >/dev/null 2>&1
+}
+
 case "$control_status" in
   # An active release quarantine stays fail-closed exactly as before: enforce it
   # and never start anything. recovery-exhausted waits for its slow retry.
@@ -254,7 +287,15 @@ case "$control_status" in
       quarantine_required=false
       exit 0
     fi
-    enforce_quarantine || fatal 'unable to enforce deferred ingress quarantine'
+    if [[ "$control_status" == release-quarantined ]]; then
+      enforce_quarantine || fatal 'unable to enforce deferred ingress quarantine'
+    elif enforce_quarantine; then
+      "$timeout_bin" --signal=KILL "${control_deadline_seconds}s" "${control[@]}" clear-docker-outage \
+        || fatal 'unable to clear the Docker outage record'
+    else
+      ! docker_answers || fatal 'unable to enforce deferred ingress quarantine'
+      defer_docker_outage
+    fi
     release_release_lock
     quarantine_required=false
     exit 0
@@ -305,10 +346,14 @@ reset_probe_failures() {
   release_release_lock
 }
 
-if ! "$timeout_bin" --signal=KILL "${docker_deadline_seconds}s" "$docker_bin" info >/dev/null 2>&1; then
+if ! docker_answers; then
   # A Docker that is only slow must not cut a site whose tunnel may be serving.
   [[ "$control_status" != clear ]] || note_probe_failure
-  fatal 'Docker is unavailable during ingress recovery'
+  if ! acquire_release_lock_nonblocking; then
+    quarantine_required=false
+    exit 0
+  fi
+  defer_docker_outage
 fi
 
 # 0: healthy. 1: the probe failed or timed out while one tunnel is running.
@@ -331,7 +376,7 @@ probe_healthy_tunnel() {
   tunnel_running="$("$timeout_bin" --signal=KILL "${docker_deadline_seconds}s" "${compose[@]}" ps --services --status running cloudflared 2>/dev/null)" || return 1
   [[ -n "$tunnel_running" ]] || return 2
   [[ "$tunnel_running" == cloudflared ]] || return 3
-  "$timeout_bin" --signal=KILL "${health_smoke_deadline_seconds}s" "$bash_bin" "$smoke" --phase full --startup-wait 2 || return 1
+  "$timeout_bin" --signal=KILL "${health_smoke_deadline_seconds}s" "$bash_bin" "$smoke" --phase probe --startup-wait 8 || return 1
 }
 
 probe_healthy_tunnel_fast() {
@@ -342,7 +387,7 @@ probe_healthy_tunnel_fast() {
   ((${#tunnel_ids[@]} == 1)) || return 1
   tunnel_running="$("$timeout_bin" --signal=KILL "${fast_compose_deadline_seconds}s" "${compose[@]}" ps --services --status running cloudflared 2>/dev/null)" || return 1
   [[ "$tunnel_running" == cloudflared ]] || return 1
-  "$timeout_bin" --signal=KILL "${fast_smoke_deadline_seconds}s" "$bash_bin" "$smoke" --phase full --startup-wait 1
+  "$timeout_bin" --signal=KILL "${fast_smoke_deadline_seconds}s" "$bash_bin" "$smoke" --phase probe --startup-wait 8
 }
 
 persist_eligible_failure() {
