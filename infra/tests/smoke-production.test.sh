@@ -36,81 +36,69 @@ shift 4
 scenario="${FAKE_SCENARIO:?}"
 phase="${FAKE_SMOKE_PHASE:?}"
 
+# compose.env is the only source of the profiles; Compose lets a variable in the
+# environment win over it, also an empty one.
+[[ -z "${COMPOSE_PROFILES+x}" ]] || unknown
+
+workers=(reward-worker file-erasure-worker mail-worker regrade-worker exam-finalization-worker
+  practice-runner-recovery-worker project-review-correction-worker)
+services=(cloudflared "${workers[@]}" app postgres)
+case "$scenario" in
+  piston*) services+=(piston) ;;
+  uploads,piston*) services+=(scan-worker piston clamav) ;;
+  uploads*) services+=(scan-worker clamav) ;;
+esac
+
 if [[ "$#" == 2 && "$1" == "config" && "$2" == "--services" ]]; then
-  case "$scenario" in
-    missing-file-erasure)
-      printf '%s\n' reward-worker app postgres cloudflared mail-worker regrade-worker \
-        exam-finalization-worker practice-runner-recovery-worker project-review-correction-worker
-      ;;
-    missing-reward)
-      printf '%s\n' file-erasure-worker app postgres cloudflared mail-worker regrade-worker \
-        exam-finalization-worker practice-runner-recovery-worker project-review-correction-worker
-      ;;
-    forbidden-clamav)
-      printf '%s\n' reward-worker file-erasure-worker app postgres cloudflared mail-worker regrade-worker \
-        exam-finalization-worker practice-runner-recovery-worker project-review-correction-worker clamav
-      ;;
-    retired-runner-gateway)
-      printf '%s\n' reward-worker file-erasure-worker app postgres cloudflared mail-worker regrade-worker \
-        exam-finalization-worker practice-runner-recovery-worker project-review-correction-worker runner-egress-gateway
-      ;;
-    forbidden-scan-worker)
-      printf '%s\n' reward-worker file-erasure-worker app postgres cloudflared mail-worker regrade-worker \
-        exam-finalization-worker practice-runner-recovery-worker project-review-correction-worker scan-worker
-      ;;
-    *)
-      printf '%s\n' reward-worker file-erasure-worker app postgres cloudflared mail-worker regrade-worker \
-        exam-finalization-worker practice-runner-recovery-worker project-review-correction-worker
-      ;;
-  esac
-  exit 0
-fi
-
-if [[ "$#" == 3 && "$1" == "ps" && "$2" == "--all" && "$3" == "--services" ]]; then
-  printf '%s\n' reward-worker file-erasure-worker app postgres cloudflared mail-worker regrade-worker \
-    exam-finalization-worker practice-runner-recovery-worker project-review-correction-worker
-  case "$scenario" in
-    stopped-clamav) printf '%s\n' clamav ;;
-    stopped-scan-worker) printf '%s\n' scan-worker ;;
-    stopped-extra) printf '%s\n' stale-worker ;;
-  esac
-  exit 0
-fi
-
-if [[ "$#" == 4 && "$1" == "ps" && "$2" == "--services" && "$3" == "--status" && "$4" == "running" ]]; then
-  if [[ "$scenario" == "stopped-reward" ]]; then
-    printf '%s\n' cloudflared file-erasure-worker postgres app mail-worker regrade-worker \
-      exam-finalization-worker project-review-correction-worker practice-runner-recovery-worker
-  elif [[ "$scenario" == "stopped-file-erasure" ]]; then
-    printf '%s\n' cloudflared reward-worker postgres app mail-worker regrade-worker \
-      exam-finalization-worker project-review-correction-worker practice-runner-recovery-worker
-  elif [[ "$phase" == "internal" ]]; then
-    printf '%s\n' reward-worker file-erasure-worker postgres app mail-worker regrade-worker \
-      exam-finalization-worker project-review-correction-worker practice-runner-recovery-worker
-  else
-    printf '%s\n' cloudflared reward-worker file-erasure-worker postgres app mail-worker regrade-worker \
-      exam-finalization-worker project-review-correction-worker practice-runner-recovery-worker
-  fi
-  exit 0
-fi
-
-if [[ "$#" -ge 5 && "$1" == "ps" && "$2" == "--all" && "$3" == "--format" && \
-  "$4" == '{{.Service}}|{{.Health}}' ]]; then
-  shift 4
-  for service in "$@"; do
-    health=healthy
-    if [[ "$scenario" == "worker-unhealthy" && "$service" == "reward-worker" ]]; then
-      health=unhealthy
-    elif [[ "$scenario" == "worker-starting" && "$service" == "mail-worker" ]]; then
-      health=starting
-    elif [[ "$scenario" == "worker-missing-health" && "$service" == "regrade-worker" ]]; then
-      continue
-    fi
-    printf '%s|%s\n' "$service" "$health"
+  for service in "${services[@]}"; do
+    [[ "$scenario" != missing-file-erasure || "$service" != file-erasure-worker ]] || continue
+    [[ "$scenario" != missing-reward || "$service" != reward-worker ]] || continue
+    printf '%s\n' "$service"
   done
-  if [[ "$scenario" == "worker-extra-health" ]]; then
-    printf '%s\n' 'unexpected-worker|healthy'
-  fi
+  case "$scenario" in
+    forbidden-clamav) printf '%s\n' clamav ;;
+    retired-runner-gateway) printf '%s\n' runner-egress-gateway ;;
+    forbidden-scan-worker) printf '%s\n' scan-worker ;;
+  esac
+  exit 0
+fi
+
+# One call lists every container of the project, also stopped, orphaned and
+# one-off ones.
+if [[ "$#" == 4 && "$1" == "ps" && "$2" == "--all" && "$3" == "--format" && \
+  "$4" == '{{.Service}}|{{.State}}|{{.Health}}|{{.Label "com.docker.compose.oneoff"}}' ]]; then
+  for service in "${services[@]}"; do
+    state=running
+    health=healthy
+    case "$scenario|$service" in
+      stopped-reward\|reward-worker | stopped-file-erasure\|file-erasure-worker) state=exited; health= ;;
+      stopped-tunnel\|cloudflared) state=exited; health= ;;
+      piston-stopped\|piston) state=exited ;;
+      piston-restarting\|piston) state=restarting ;;
+      piston-container-missing\|piston) continue ;;
+      worker-unhealthy\|reward-worker | uploads-scanner-unhealthy\|clamav) health=unhealthy ;;
+      uploads-scan-worker-unhealthy\|scan-worker) health=unhealthy ;;
+      worker-starting\|mail-worker) health=starting ;;
+      worker-missing-health\|regrade-worker) health= ;;
+      tunnel-unhealthy\|cloudflared) health=unhealthy ;;
+    esac
+    # Kata has no exec, so the piston service has no Docker health check.
+    [[ "$service" != piston ]] || health=
+    if [[ "$phase" == internal && "$service" == cloudflared && "$scenario" != tunnel-exposed-early ]]; then
+      state=exited
+      health=
+    fi
+    printf '%s|%s|%s|False\r\n' "$service" "$state" "$health"
+  done
+  case "$scenario" in
+    stopped-clamav) printf '%s\n' 'clamav|exited||False' ;;
+    stopped-scan-worker) printf '%s\n' 'scan-worker|exited||False' ;;
+    stopped-extra) printf '%s\n' 'stale-worker|exited||False' ;;
+    running-extra) printf '%s\n' 'stale-worker|running||False' ;;
+    unconfigured-piston) printf '%s\n' 'piston|running||False' ;;
+    worker-extra-health) printf '%s\n' 'reward-worker|running|unhealthy|False' ;;
+    one-off-job) printf '%s\n' 'lifecycle|running||True' 'migrate|exited||True' ;;
+  esac
   exit 0
 fi
 
@@ -133,8 +121,12 @@ if [[ "$#" == 6 && "$1" == "exec" && "$2" == "-T" && "$3" == "app" && \
     esac
   fi
   if [[ "$node_program" == *"process.env.UPLOADS_ENABLED"* ]]; then
-    [[ "$node_program" == *"false"* ]] || unknown
-    [[ "$scenario" == "uploads-enabled" ]] && exit 24
+    # The running app must agree with the profile in compose.env.
+    app_uploads=false
+    [[ "$scenario" != uploads* ]] || app_uploads=true
+    [[ "$scenario" != app-uploads-enabled ]] || app_uploads=true
+    [[ "$scenario" != uploads-app-disabled ]] || app_uploads=false
+    [[ "$node_program" == *"process.env.UPLOADS_ENABLED !== \"$app_uploads\""* ]] || exit 24
     exit 0
   fi
   unknown
@@ -145,7 +137,7 @@ if [[ "$#" == 5 && "$1" == "exec" && "$2" == "-T" && "$3" == "app" && \
   program="$(cat)"
   if [[ "$program" == *"production authenticated smoke passed"* ]]; then
     printf '%s' "$program" >"$FAKE_AUTH_PROGRAM"
-    [[ "$phase" != "public" ]] || unknown
+    [[ "$phase" == "internal" || "$phase" == "full" ]] || unknown
     [[ "$scenario" != "authenticated-smoke-failure" ]] || exit 25
     exit 0
   fi
@@ -180,17 +172,6 @@ if [[ "$#" == 6 && "$1" == "exec" && "$2" == "-T" && "$3" == "postgres" && \
   exit 0
 fi
 
-if [[ "$#" == 5 && "$1" == "ps" && "$2" == "--all" && "$3" == "--format" && \
-  "$4" == '{{.Health}}' && "$5" == "cloudflared" ]]; then
-  [[ "$phase" != "internal" ]] || unknown
-  if [[ "$scenario" == "tunnel-unhealthy" ]]; then
-    printf '%s\n' unhealthy
-  else
-    printf '%s\n' healthy
-  fi
-  exit 0
-fi
-
 unknown
 EOF
 chmod 0755 "$work/bin/docker"
@@ -217,6 +198,7 @@ run_scenario() {
   PATH="$work/bin:/usr/bin:/bin" \
     COMPOSE_ENV_FILE="$compose_env" \
     COMPOSE_FILE_PATH="$compose_file" \
+    COMPOSE_PROFILES="${ambient_profiles-operations}" \
     EXPECTED_COMPOSE_ENV="$compose_env" \
     EXPECTED_COMPOSE_FILE="$compose_file" \
     FAKE_DOCKER_LOG="$work/docker.log" \
@@ -237,9 +219,8 @@ fi
 }
 [[ ! -s "$work/stderr" ]] || fail "successful smoke wrote diagnostics"
 grep -Fq $'config\t--services' "$work/docker.log" || fail "pilot inventory was not checked"
-grep -Fq $'ps\t--services\t--status\trunning' "$work/docker.log" || fail "running services were not checked"
-grep -Fq $'ps\t--all\t--format\t{{.Service}}|{{.Health}}' "$work/docker.log" \
-  || fail "recent worker health was not checked"
+grep -Fq $'ps\t--all\t--format\t{{.Service}}|{{.State}}|{{.Health}}|' "$work/docker.log" \
+  || fail "running services and their health were not checked"
 ! grep -Fq $'	ip	-4	route	get	' "$work/docker.log" \
   || fail "smoke must not probe the retired legacy runner route"
 grep -Fq '/health/ready' "$work/docker.log" || fail "readiness endpoint was not checked inside app"
@@ -321,7 +302,17 @@ expect_failure forbidden-scan-worker "forbidden scan-worker service"
 expect_failure stopped-clamav "stopped clamav container"
 expect_failure stopped-scan-worker "stopped scan-worker container"
 expect_failure stopped-extra "arbitrary stopped extra container"
-expect_failure uploads-enabled "enabled uploads in pilot"
+expect_failure running-extra "arbitrary running extra container"
+expect_failure stopped-tunnel "stopped tunnel"
+expect_failure app-uploads-enabled "app with uploads on but no uploads profile"
+expect_failure uploads-app-disabled "uploads profile with uploads off in the app"
+expect_failure uploads-scanner-unhealthy "unhealthy virus scanner"
+expect_failure uploads-scan-worker-unhealthy "unhealthy scan worker"
+expect_failure piston-stopped "stopped piston"
+expect_failure piston-restarting "restarting piston"
+expect_failure piston-container-missing "configured piston without a container"
+expect_failure unconfigured-piston "running piston that compose.env does not configure"
+expect_failure tunnel-exposed-early "running tunnel during the internal phase" internal
 expect_failure readiness-failure "failed app readiness"
 expect_failure durability-drift "PostgreSQL durability drift"
 expect_failure tunnel-unhealthy "unhealthy cloudflared"
@@ -337,9 +328,6 @@ if ! run_scenario success internal 2; then
   cat "$work/stderr" >&2
   fail "internal phase rejected a healthy stack with the tunnel stopped"
 fi
-if grep -Fq $'ps\t--all\t--format\t{{.Health}}\tcloudflared' "$work/docker.log"; then
-  fail "internal smoke required tunnel health before exposure"
-fi
 [[ -s "$work/auth-program.mjs" && ! -s "$work/public-program.mjs" ]] || {
   fail "internal phase did not isolate authenticated checks from public exposure"
 }
@@ -351,6 +339,42 @@ fi
 [[ ! -s "$work/auth-program.mjs" && -s "$work/public-program.mjs" ]] || {
   fail "public phase reran internal state-mutating checks"
 }
+
+# compose.env may select the reviewed profile sets. They must pass in every
+# phase, whatever COMPOSE_PROFILES the caller has in its own environment.
+for profiles in piston uploads uploads,piston; do
+  for phase in internal public full probe; do
+    for ambient_profiles in '' operations; do
+      if ! run_scenario "$profiles" "$phase" 2; then
+        cat "$work/stderr" >&2
+        fail "the $profiles profile was rejected in the $phase phase"
+      fi
+    done
+  done
+  unset ambient_profiles
+  echo "ok - $profiles profile"
+done
+for phase in full probe; do
+  run_scenario one-off-job "$phase" 2 || fail "a running one-off operations job failed the $phase phase"
+done
+echo "ok - one-off operations job"
+
+# The probe runs on the live site once a minute, so it must stay read-only and
+# cheap: no test user, no upload, no learner code.
+run_scenario success probe 2 || { cat "$work/stderr" >&2; fail "probe phase rejected a healthy stack"; }
+[[ "$(cat "$work/stdout")" == "production smoke passed" ]] || fail "probe stdout must be exactly production smoke passed"
+[[ ! -s "$work/auth-program.mjs" && -s "$work/public-program.mjs" ]] || {
+  fail "probe phase must run the public check and skip the authenticated one"
+}
+grep -Fq '/health/ready' "$work/docker.log" || fail "probe phase skipped the readiness endpoint"
+if grep -Eiq 'insert|delete|update ' "$work/docker.log"; then fail "probe phase writes to the database"; fi
+(( $(wc -l <"$work/docker.log") <= 6 )) || fail "probe phase makes too many Docker calls: $(wc -l <"$work/docker.log")"
+for scenario in missing-reward stopped-reward stopped-extra stopped-tunnel tunnel-unhealthy readiness-failure \
+  worker-unhealthy piston-stopped app-uploads-enabled public-origin-failure; do
+  expect_failure "$scenario" "probe phase: $scenario" probe
+done
+# Loading virus signatures takes minutes. That must not take the site down.
+run_scenario uploads-scanner-unhealthy probe 2 || fail "probe phase took the site down for a loading virus scanner"
 
 started="$SECONDS"
 expect_failure readiness-hangs "hanging app readiness" full 2
