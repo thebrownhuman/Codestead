@@ -3,7 +3,8 @@ from collections import Counter, deque
 
 TASK = __TASK__
 INF = 10**18
-t = [int(value) for value in sys.stdin.buffer.read().split()]
+# Like the C and Java kernels, read at most 512 integers (the stated input bound).
+t = [int(value) for value in sys.stdin.buffer.read().split()[:512]]
 group, variant = divmod(TASK, 4)
 
 def emit(values):
@@ -105,7 +106,9 @@ elif group == 4:
             seen[key] = value_hash
         print(int(valid))
     elif variant == 1:
-        capacity, n = t[:2]; used = [False] * capacity; collisions = 0
+        capacity, n = t[:2]
+        if capacity < 1 or n > capacity: print(-1); sys.exit(0)
+        used = [False] * capacity; collisions = 0
         for key in t[2:2+n]:
             position = key % capacity
             while used[position]: collisions += 1; position = (position + 1) % capacity
@@ -113,6 +116,7 @@ elif group == 4:
         print(collisions)
     elif variant == 2:
         capacity, n = t[:2]
+        if capacity < 1: print(-1); sys.exit(0)
         while n * 4 > capacity * 3: capacity *= 2
         print(capacity)
     else:
@@ -222,7 +226,9 @@ elif group == 12:
         print(int(target in possible))
     elif variant == 2: print(fib(t[0]))
     else:
-        n,target=t[:2]; coins=t[2:2+n]; dp=[0]+[INF]*target
+        n,target=t[:2]; coins=t[2:2+n]
+        if target < 0: print(-1); sys.exit(0)
+        dp=[0]+[INF]*target
         for amount in range(1,target+1): dp[amount]=min((dp[amount-coin]+1 for coin in coins if coin<=amount),default=INF)
         print(dp[target] if dp[target] < INF else -1)
 elif group == 13:
