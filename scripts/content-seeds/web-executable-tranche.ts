@@ -164,7 +164,7 @@ const PORTFOLIO_PROJECT: BrowserProjectArtifact = {
   format: "browser-project-v1",
   entrypoints: {
     app: "src/main.tsx",
-    test: "src/portfolio.test.tsx",
+    test: "src/portfolio.browser.tsx",
   },
   files: {
     "index.html": `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Portfolio - Codestead</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
@@ -173,8 +173,10 @@ const PORTFOLIO_PROJECT: BrowserProjectArtifact = {
       type: "module",
       scripts: { dev: "vite", build: "vite build", preview: "vite preview", test: "vitest run" },
       dependencies: { react: "19.2.7", "react-dom": "19.2.7", "react-router": "8.0.1" },
-      devDependencies: { "@testing-library/react": "16.3.2", "@testing-library/user-event": "14.6.1", typescript: "5.9.3", vite: "8.1.4", vitest: "4.1.10" },
+      devDependencies: { "@testing-library/react": "16.3.2", "@testing-library/user-event": "14.6.1", jsdom: "30.1.3", typescript: "5.9.3", vite: "8.1.4", vitest: "4.1.10" },
     }, null, 2),
+    "vitest.config.ts": `export default { test: { environment: "jsdom" } };
+`,
     "tsconfig.json": JSON.stringify({
       compilerOptions: { target: "ES2022", lib: ["ES2022", "DOM", "DOM.Iterable"], module: "ESNext", moduleResolution: "Bundler", jsx: "react-jsx", strict: true, noEmit: true },
       include: ["src"],
@@ -246,13 +248,14 @@ const root = document.getElementById("root");
 if (!root) throw new Error("Missing application root");
 createRoot(root).render(<BrowserRouter><AppRoutes /></BrowserRouter>);`,
     "src/styles.css": `:root { font-family: system-ui, sans-serif; color: #172033; background: #fff; } body { margin: 0; } header, main { inline-size: min(100% - 2rem, 64rem); margin-inline: auto; } nav { display: flex; gap: 1rem; padding-block: 1rem; } a:focus-visible, h1:focus-visible { outline: 3px solid #0759b8; outline-offset: 3px; } ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 1rem; padding: 0; list-style: none; } article { border: 1px solid #64748b; border-radius: .5rem; padding: 1rem; } @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }`,
-    "src/portfolio.test.tsx": `import React from "react";
+    "src/portfolio.checks.tsx": `import React from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { AppRoutes } from "./App";
 
-async function runPortfolioTests() {
+// Shared by npm test (src/portfolio.test.tsx) and the browser harness (src/portfolio.browser.tsx).
+export async function runPortfolioChecks(): Promise<string[]> {
   const checks: string[] = [];
   const user = userEvent.setup();
   render(<MemoryRouter initialEntries={["/"]}><AppRoutes /></MemoryRouter>);
@@ -284,10 +287,24 @@ async function runPortfolioTests() {
   render(<MemoryRouter initialEntries={["/projects?state=empty"]}><AppRoutes /></MemoryRouter>);
   await screen.findByText("No projects yet");
   checks.push("async-empty");
-  (globalThis as typeof globalThis & { __testResults?: string[] }).__testResults = checks;
-}
+  return checks;
+}`,
+    "src/portfolio.test.tsx": `import { expect, it } from "vitest";
+import { runPortfolioChecks } from "./portfolio.checks";
 
-runPortfolioTests().catch((error: unknown) => {
+it("passes the portfolio role/name, form, routing, focus and async-state checks", async () => {
+  expect(await runPortfolioChecks()).toEqual([
+    "role-name-query", "form-state", "realistic-click", "async-state", "route-param",
+    "route-focus", "direct-entry", "async-error", "async-empty",
+  ]);
+}, 20_000);
+`,
+    "src/portfolio.browser.tsx": `import { runPortfolioChecks } from "./portfolio.checks";
+
+// Entry for the browser harness, which reads the results from globalThis.
+runPortfolioChecks().then((checks) => {
+  (globalThis as typeof globalThis & { __testResults?: string[] }).__testResults = checks;
+}, (error: unknown) => {
   (globalThis as typeof globalThis & { __testError?: string }).__testError = error instanceof Error ? error.message : String(error);
 });`,
   },

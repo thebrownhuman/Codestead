@@ -92,14 +92,39 @@ describe("web executable tranche structure", () => {
       files: Record<string, string>;
     };
     expect(project.format).toBe("browser-project-v1");
-    expect(project.entrypoints).toEqual({ app: "src/main.tsx", test: "src/portfolio.test.tsx" });
+    expect(project.entrypoints).toEqual({ app: "src/main.tsx", test: "src/portfolio.browser.tsx" });
     expect(Object.keys(project.files).sort()).toEqual([
       "index.html", "package.json", "src/App.tsx", "src/data.ts", "src/main.tsx",
-      "src/portfolio.test.tsx", "src/styles.css", "tsconfig.json",
+      "src/portfolio.browser.tsx", "src/portfolio.checks.tsx", "src/portfolio.test.tsx", "src/styles.css",
+      "tsconfig.json", "vitest.config.ts",
     ]);
     expect(project.files["src/App.tsx"]).toContain('from "react-router"');
-    expect(project.files["src/portfolio.test.tsx"]).toContain('from "@testing-library/react"');
-    expect(project.files["src/portfolio.test.tsx"]).toContain('from "@testing-library/user-event"');
+    expect(project.files["src/portfolio.checks.tsx"]).toContain('from "@testing-library/react"');
+    expect(project.files["src/portfolio.checks.tsx"]).toContain('from "@testing-library/user-event"');
+  });
+
+  it("gives the portfolio template a real vitest suite and a separate browser-harness entry", () => {
+    const project = JSON.parse(WEB_BROWSER_TASKS["react.project.spa"]!.referenceSolution) as {
+      files: Record<string, string>;
+    };
+    const manifest = JSON.parse(project.files["package.json"]!) as {
+      scripts: Record<string, string>;
+      devDependencies: Record<string, string>;
+    };
+    expect(manifest.scripts.test).toBe("vitest run");
+    expect(manifest.devDependencies.jsdom).toBe("30.1.3");
+    expect(project.files["vitest.config.ts"]).toMatch(/environment: "jsdom"/);
+    // npm test: vitest needs at least one test() or it() in the file, or it reports "No test suite found".
+    const vitestFile = project.files["src/portfolio.test.tsx"]!;
+    expect(vitestFile).toContain('from "vitest"');
+    expect(vitestFile).toMatch(/\bit\(/);
+    expect(vitestFile).toContain("runPortfolioChecks");
+    // The custom browser harness bundles its own entry, which must not import vitest.
+    const browserEntry = project.files["src/portfolio.browser.tsx"]!;
+    expect(browserEntry).not.toContain("vitest");
+    expect(browserEntry).toContain("__testResults");
+    expect(browserEntry).toContain("runPortfolioChecks");
+    expect(project.files["src/portfolio.checks.tsx"]).toContain("export async function runPortfolioChecks");
   });
 
   it("keeps the shared portfolio project free of a real person's name", () => {

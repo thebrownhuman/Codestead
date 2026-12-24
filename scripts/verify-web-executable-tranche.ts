@@ -172,8 +172,9 @@ function parseProjectArtifact(source: string): BrowserProjectArtifact | null {
 function assertProjectArtifact(itemId: string, artifact: BrowserProjectArtifact): void {
   const paths = Object.keys(artifact.files);
   const required = [
-    "index.html", "package.json", "tsconfig.json", "src/App.tsx", "src/data.ts",
-    "src/main.tsx", "src/styles.css", "src/portfolio.test.tsx",
+    "index.html", "package.json", "tsconfig.json", "vitest.config.ts", "src/App.tsx", "src/data.ts",
+    "src/main.tsx", "src/styles.css", "src/portfolio.checks.tsx", "src/portfolio.test.tsx",
+    "src/portfolio.browser.tsx",
   ];
   for (const filePath of paths) {
     if (path.isAbsolute(filePath) || filePath.includes("\\") || path.posix.normalize(filePath) !== filePath || filePath.startsWith("../")) {
@@ -186,6 +187,12 @@ function assertProjectArtifact(itemId: string, artifact: BrowserProjectArtifact)
   if (!artifact.files[artifact.entrypoints.app] || !artifact.files[artifact.entrypoints.test]) {
     throw new Error(`${itemId} entrypoints do not resolve inside the virtual project.`);
   }
+  // vitest runs only under npm test; the bundled browser entrypoints must not import it.
+  for (const entry of [artifact.entrypoints.app, artifact.entrypoints.test]) {
+    if (/\bfrom\s+(['"])vitest\1/.test(artifact.files[entry]!)) {
+      throw new Error(`${itemId} browser entrypoint ${entry} imports vitest.`);
+    }
+  }
   const manifest = JSON.parse(artifact.files["package.json"]!) as {
     scripts?: Record<string, string>;
     dependencies?: Record<string, string>;
@@ -193,7 +200,7 @@ function assertProjectArtifact(itemId: string, artifact: BrowserProjectArtifact)
   };
   const expectedScripts = { dev: "vite", build: "vite build", preview: "vite preview", test: "vitest run" };
   const expectedDependencies = { react: "19.2.7", "react-dom": "19.2.7", "react-router": "8.0.1" };
-  const expectedDevDependencies = { "@testing-library/react": "16.3.2", "@testing-library/user-event": "14.6.1", typescript: "5.9.3", vite: "8.1.4", vitest: "4.1.10" };
+  const expectedDevDependencies = { "@testing-library/react": "16.3.2", "@testing-library/user-event": "14.6.1", jsdom: "30.1.3", typescript: "5.9.3", vite: "8.1.4", vitest: "4.1.10" };
   if (!isDeepStrictEqual(manifest.scripts, expectedScripts) ||
       !isDeepStrictEqual(manifest.dependencies, expectedDependencies) ||
       !isDeepStrictEqual(manifest.devDependencies, expectedDevDependencies)) {
@@ -234,7 +241,7 @@ function assertSourcePolicy(item: CodeAssessmentItem): void {
     );
     const allowedPackages = new Set([
       "react", "react-dom/client", "react-router", "@testing-library/react",
-      "@testing-library/user-event",
+      "@testing-library/user-event", "vitest",
     ]);
     if (imports.some((specifier) => !specifier.startsWith(".") && !allowedPackages.has(specifier))) {
       throw new Error(`${item.id} imports an unreviewed React package.`);
