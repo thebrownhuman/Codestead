@@ -187,6 +187,11 @@ cat >"$work/fakes/apt-get" <<'EOF'
 printf 'apt-get:%s\n' "$*" >>/tmp/fixture-output/commands
 exit 0
 EOF
+cat >"$work/fakes/apt-mark" <<'EOF'
+#!/usr/bin/bash
+printf 'apt-mark:%s\n' "$*" >>/tmp/fixture-output/commands
+exit 0
+EOF
 cat >"$work/fakes/dpkg-query" <<EOF
 #!/usr/bin/bash
 case "\${@: -1}" in
@@ -321,7 +326,7 @@ EOF
 chmod 0555 "$work/fakes/"*
 mkdir -p "$work/usr-bin"
 cp -al -- /usr/bin/. "$work/usr-bin/"
-for fake_name in apt-get dpkg-query curl gpg systemctl npm docker ip usermod useradd groupadd; do
+for fake_name in apt-get apt-mark dpkg-query curl gpg systemctl npm docker ip usermod useradd groupadd; do
   rm -f -- "$work/usr-bin/$fake_name"
   cp -- "$work/fakes/$fake_name" "$work/usr-bin/$fake_name"
 done
@@ -470,7 +475,11 @@ grep -Fq 'systemctl:enable --now learncoding-runner-guest-firewall.service' "$wo
 grep -Fq 'systemctl:enable --now learncoding-runner.service' "$work/output/commands" || fail 'runner was not enabled'
 grep -Fq 'apt-get:install --yes --no-install-recommends docker-ce=' "$work/output/commands" ||
   fail 'exact Docker packages were not requested'
-grep -Fq 'apt-get:install --yes --no-install-recommends docker-ce=' "$work/output/commands" || fail 'Docker pin was not used'
+grep -Eq '^apt-get:install .* nodejs=[^ ]+ --allow-change-held-packages$' "$work/output/commands" ||
+  fail 'a second run could not move the held packages to a new reviewed pin'
+grep -A1 '^apt-get:install .* docker-ce=' "$work/output/commands" >"$work/output/after-install"
+grep -Fxq 'apt-mark:hold docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin nodejs' \
+  "$work/output/after-install" || fail 'the pinned packages were not held right after their installation'
 grep -Fq 'scanner:image --cache-dir /var/cache/codestead/trivy --download-db-only' "$work/output/commands" ||
   fail 'the offline Trivy database was not preloaded'
 grep -Fxq 'deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu noble stable' \

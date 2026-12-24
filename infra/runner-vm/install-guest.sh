@@ -221,7 +221,13 @@ run_deadline 330 apt-get install --yes --no-install-recommends \
   "containerd.io=$containerd_version" \
   "docker-buildx-plugin=$buildx_version" \
   "docker-compose-plugin=$compose_version" \
-  "nodejs=$nodejs_version" >>"$install_log.bootstrap" 2>&1 || fail 'the pinned Docker and Node package installation failed'
+  "nodejs=$nodejs_version" --allow-change-held-packages >>"$install_log.bootstrap" 2>&1 ||
+  fail 'the pinned Docker and Node package installation failed'
+# System updates run in this VM. They must not move a pinned package; only a new
+# reviewed pin given to this installer may.
+run_deadline 30 apt-mark hold docker-ce docker-ce-cli containerd.io \
+  docker-buildx-plugin docker-compose-plugin nodejs >>"$install_log.bootstrap" 2>&1 ||
+  fail 'the pinned Docker and Node packages could not be held'
 
 install_scanner() {
   local scanner="$1"
