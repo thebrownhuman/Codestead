@@ -361,6 +361,9 @@ load_backup_config() {
   : "${MAX_OFFSITE_AGE_HOURS:=30}"
   : "${MAX_RESTORE_DRILL_AGE_HOURS:=2160}"
   : "${RESTORE_DRILL_SOURCE:=offsite}"
+  # Not /var/tmp: the drill unit uses PrivateTmp, so dockerd could not see the
+  # restored files there when bind-mounting them into the drill containers.
+  : "${RESTORE_DRILL_WORK_ROOT:=/var/lib/learncoding/restore-drill}"
   : "${RCLONE_REMOTE:=gdrive:Codestead/backups}"
   : "${RCLONE_CONFIG:=/etc/learncoding/rclone.conf}"
   : "${RCLONE_CONTROL_TIMEOUT_SECONDS:=120}"
@@ -495,6 +498,50 @@ acquire_backup_lock() {
   install -d -m 0755 "$(dirname -- "$BACKUP_LOCK_FILE")"
   exec {BACKUP_LOCK_FD}>"$BACKUP_LOCK_FILE"
   flock -n "$BACKUP_LOCK_FD" || die "another backup, restore, or prune operation is running"
+}
+
+prepare_restore_drill_work_root() {
+  local work_root="$1" resolved
+  require_absolute_path "$work_root"
+  resolved="$(realpath -m -- "$work_root")" || die "restore-drill work root is unsafe"
+  case "$resolved/" in
+    /tmp/* | /var/tmp/*)
+      die "RESTORE_DRILL_WORK_ROOT must not be in /tmp or /var/tmp: Docker cannot see the drill unit's private copy"
+      ;;
+  esac
+  install -d -m 0700 "$work_root"
+  [[ -d "$work_root" && ! -L "$work_root" && "$(stat -c '%u' "$work_root")" == "$(id -u)" ]] \
+    || die "restore-drill work root is unsafe"
+}
+
+restore_drill_leftover_directories() {
+  find -P "$1" -mindepth 1 -maxdepth 1 -type d -uid "$(id -u)" -regextype posix-extended \
+    -regex '.*/learncoding-restore-drill\.[A-Za-z0-9]{6}' -print0
+}
+
+# Removes what a killed drill left: its containers, its network and its decrypted
+# files. The caller must hold the backup lock, so no other drill is running.
+clear_restore_drill_leftovers() {
+  local work_root="$1" label='com.docker.compose.project' projects project
+  local -a containers networks directories
+  # Files first: they hold decrypted data and must go even when Docker is down.
+  mapfile -d '' -t directories < <(restore_drill_leftover_directories "$work_root")
+  ((${#directories[@]} == 0)) || rm -rf --one-file-system -- "${directories[@]}" \
+    || die "leftover restore-drill files could not be removed"
+  projects="$(
+    docker ps --all --filter "label=$label" --format "{{.Label \"$label\"}}" \
+      && docker network ls --filter "label=$label" --format "{{.Label \"$label\"}}"
+  )" || die "leftover restore-drill containers could not be listed"
+  while IFS= read -r project; do
+    [[ "$project" =~ ^codestead_restore_[0-9a-f]{16}$ ]] || continue
+    mapfile -t containers < <(docker ps --all --quiet --filter "label=$label=$project")
+    ((${#containers[@]} == 0)) || docker rm --force --volumes "${containers[@]}" >/dev/null \
+      || die "a leftover restore-drill container could not be removed"
+    mapfile -t networks < <(docker network ls --quiet --filter "label=$label=$project")
+    ((${#networks[@]} == 0)) || docker network rm "${networks[@]}" >/dev/null \
+      || die "a leftover restore-drill network could not be removed"
+    log "removed leftover restore-drill project $project"
+  done < <(sort -u <<<"$projects")
 }
 
 acquire_backup_lock_shared() {

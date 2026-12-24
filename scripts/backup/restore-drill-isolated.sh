@@ -17,7 +17,6 @@ done
 : "${RESTORE_INCIDENT_RECORD:?RESTORE_INCIDENT_RECORD is required for the drill}"
 : "${RESTORE_OPERATIONS_IMAGE:?RESTORE_OPERATIONS_IMAGE is required for the drill}"
 : "${RESTORE_DRILL_COMPOSE_FILE:=$REPO_ROOT/infra/restore/restore-drill.compose.yaml}"
-: "${RESTORE_DRILL_WORK_ROOT:=/var/tmp}"
 readonly restore_postgres_image="$RESTORE_REPORT_POSTGRES_IMAGE"
 readonly restore_secrets_gid=2000
 readonly POSTGRES_SOCKET=/run/learncoding-postgres
@@ -27,7 +26,7 @@ readonly POSTGRES_SOCKET=/run/learncoding-postgres
 [[ "$RESTORE_OPERATIONS_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]] \
   || die "RESTORE_OPERATIONS_IMAGE must be an immutable digest reference"
 for configured in "$AGE_IDENTITY_FILE" "$RECOVERY_KIT_IDENTITY_FILE" \
-  "$RESTORE_INCIDENT_RECORD" "$RESTORE_DRILL_COMPOSE_FILE" "$RESTORE_DRILL_WORK_ROOT"; do
+  "$RESTORE_INCIDENT_RECORD" "$RESTORE_DRILL_COMPOSE_FILE"; do
   require_absolute_path "$configured"
 done
 require_secure_regular_file "$AGE_IDENTITY_FILE" 600 "$(id -u)" \
@@ -40,10 +39,8 @@ require_secure_regular_file "$RESTORE_INCIDENT_RECORD" 600 "$(id -u)" \
   || die "restore-drill Compose file is unavailable"
 
 root="$(validated_root "$BACKUP_ROOT" "$FULL_BACKUP_MAGIC")"
-install -d -m 0700 "$root/restore-reports" "$RESTORE_DRILL_WORK_ROOT"
-[[ -d "$RESTORE_DRILL_WORK_ROOT" && ! -L "$RESTORE_DRILL_WORK_ROOT" \
-  && "$(stat -c '%u' "$RESTORE_DRILL_WORK_ROOT")" == "$(id -u)" ]] \
-  || die "restore-drill work root is unsafe"
+install -d -m 0700 "$root/restore-reports"
+prepare_restore_drill_work_root "$RESTORE_DRILL_WORK_ROOT"
 
 mapfile -t incident_lines <"$RESTORE_INCIDENT_RECORD"
 [[ ${#incident_lines[@]} -eq 2 \
@@ -93,6 +90,7 @@ approval_monotonic_ns="$(clock_monotonic_ns approval)" \
 [[ "$approval_monotonic_ns" =~ ^[0-9]+$ ]] || die "restore approval monotonic timestamp is invalid"
 
 acquire_backup_lock
+clear_restore_drill_leftovers "$RESTORE_DRILL_WORK_ROOT"
 work="$(mktemp -d -- "$RESTORE_DRILL_WORK_ROOT/learncoding-restore-drill.XXXXXX")"
 chmod 0700 "$work"
 work_identity="$(stat -c '%d:%i:%u:%a' "$work")"

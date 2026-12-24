@@ -132,6 +132,10 @@ grep -Fq 'prune-offsite.sh' "$systemd/learncoding-offsite-retention.service"
 if grep -Eq '(sync|purge|cleanup|delete)[[:space:]]' "$systemd/learncoding-offsite-retention.service"; then
   fail "retention unit contains a broad or permanent-delete command"
 fi
+# The drill has decrypted data outside PrivateTmp, so systemd must remove it even
+# when the drill itself was killed.
+require_exact "$systemd/learncoding-restore-drill.service" \
+  'ExecStopPost=/usr/bin/bash /opt/learncoding/scripts/backup/restore-drill.sh --clean-leftovers'
 [[ ! -e "$systemd/learncoding-restore-drill.timer" ]] \
   || fail "restore drill must remain manual"
 if grep -R -Eq 'enable .*learncoding-restore-drill\.(service|timer)([[:space:]]|$)' \
