@@ -233,7 +233,9 @@ configuration = helper.parse_runtime_environment(
     b"LEARN_DATA_ROOT=/srv/codestead-data\n"
     b"UPLOADS_ENABLED=false\n"
     b"COMPOSE_PROFILES=\n"
+    b"SECRETS_GID=2000\n"
 )
+assert configuration.secrets_gid == 2000
 assert configuration.public_url == "https://pilot.example.test/health/ready"
 assert configuration.runner_base == "http://192.168.122.12:4100"
 assert configuration.postgres_data == "/srv/codestead-data/postgres"
@@ -254,12 +256,39 @@ for candidate in [
     b"APP_URL=https://pilot.example.test\nRUNNER_BASE_URL=http://192.168.122.12:4100\nUPLOADS_ENABLED=false\n",
     b"APP_URL=https://pilot.example.test\nRUNNER_BASE_URL=http://192.168.122.12:4100\nCOMPOSE_PROFILES=\n",
 ]:
+    candidate = b"SECRETS_GID=2000\n" + candidate
     try:
         helper.parse_runtime_environment(candidate)
     except helper.ContractError:
         pass
     else:
         raise AssertionError(f"environment mutant was accepted: {candidate!r}")
+
+valid_environment = (
+    b"APP_URL=https://pilot.example.test\n"
+    b"RUNNER_BASE_URL=http://192.168.122.12:4100\n"
+    b"UPLOADS_ENABLED=false\n"
+    b"COMPOSE_PROFILES=\n"
+)
+assert helper.parse_runtime_environment(valid_environment + b"SECRETS_GID=3000\n").secrets_gid == 3000
+for gid_line in (
+    b"",
+    b"SECRETS_GID=\n",
+    b"SECRETS_GID=0\n",
+    b"SECRETS_GID=02000\n",
+    b"SECRETS_GID=-1\n",
+    b"SECRETS_GID=65534\n",
+    b"SECRETS_GID=65535\n",
+    b"SECRETS_GID=2000x\n",
+    b"SECRETS_GID= 2000\n",
+    b"SECRETS_GID=2000\nSECRETS_GID=2000\n",
+):
+    try:
+        helper.parse_runtime_environment(valid_environment + gid_line)
+    except helper.ContractError:
+        pass
+    else:
+        raise AssertionError(f"secrets GID mutant was accepted: {gid_line!r}")
 
 csp = helper.EXPECTED_CONTENT_SECURITY_POLICY
 public_headers = (
@@ -345,21 +374,62 @@ for status_code, headers, candidate_body, supplied_challenge, started, now in ru
 
 runner_gid_environment = "RECOVERY_CHECK_TEST_RUNNER_SECRET_GID"
 os.environ.pop(runner_gid_environment, None)
-assert helper._runner_secret_expected_gid(test_mode=False) == 2000
-assert helper._runner_secret_expected_gid(test_mode=True) == 2000
+assert helper._runner_secret_expected_gid(False, 2000) == 2000
+assert helper._runner_secret_expected_gid(False, 3000) == 3000
+assert helper._runner_secret_expected_gid(True, 3000) == 3000
 os.environ[runner_gid_environment] = "65534"
-assert helper._runner_secret_expected_gid(test_mode=True) == 65534
-assert helper._runner_secret_expected_gid(test_mode=False) == 2000
+assert helper._runner_secret_expected_gid(True, 3000) == 65534
+assert helper._runner_secret_expected_gid(False, 3000) == 3000
 for malformed_gid in ("-1", "2000", "065534", "65535", "65534x"):
     os.environ[runner_gid_environment] = malformed_gid
     try:
-        helper._runner_secret_expected_gid(test_mode=True)
+        helper._runner_secret_expected_gid(True, 2000)
     except helper.ContractError:
         pass
     else:
         raise AssertionError(f"unsafe test runner-secret GID was accepted: {malformed_gid!r}")
-    assert helper._runner_secret_expected_gid(test_mode=False) == 2000
+    assert helper._runner_secret_expected_gid(False, 2000) == 2000
 os.environ.pop(runner_gid_environment, None)
+
+# The runner secret is read and validated once, in load_inputs; polls reuse it.
+class _RunnerResponse:
+    status = 200
+    headers = {}
+    body = b""
+
+runner_secret_holder = helper._RunnerSecret(secret)
+assert "unit-test-runner-secret" not in repr(runner_secret_holder)
+assert "unit-test-runner-secret" not in str(runner_secret_holder)
+probe = object.__new__(helper.RecoveryChecker)
+probe.configuration = helper.RuntimeConfiguration(
+    public_url="https://pilot.example.test/health/ready",
+    runner_base="http://192.168.122.12:4100",
+    postgres_data="/srv/learncoding/postgres",
+    secrets_gid=2000,
+)
+probe._runner_secret = runner_secret_holder
+probe._last_challenge = ""
+probe.invocation_epoch = 1784116800
+probe._now_epoch = lambda: 1784116800
+probe._http = lambda url, challenge: _RunnerResponse()
+seen_secrets = []
+original_read_protected_file = helper.read_protected_file
+original_validate_runner_response = helper.validate_runner_response
+def _refuse_reread(*arguments, **keywords):
+    raise AssertionError("runner probe re-read a protected file")
+def _capture_secret(status, headers, body, challenge, supplied_secret, started, now):
+    seen_secrets.append(supplied_secret)
+helper.read_protected_file = _refuse_reread
+helper.validate_runner_response = _capture_secret
+try:
+    assert probe._runner_http() is True
+    assert probe._runner_http() is True
+finally:
+    helper.read_protected_file = original_read_protected_file
+    helper.validate_runner_response = original_validate_runner_response
+assert seen_secrets == [secret, secret]
+probe._runner_secret = None
+assert probe._runner_http() is False
 
 root = pathlib.Path(os.environ["RECOVERY_HELPER_TEST_ROOT"])
 shutil.rmtree(root, ignore_errors=True)
@@ -1179,7 +1249,8 @@ printf '%s\n' \
   'RUNNER_BASE_URL=http://192.168.122.12:4100' \
   'LEARN_DATA_ROOT=/srv/learncoding' \
   'UPLOADS_ENABLED=false' \
-  'COMPOSE_PROFILES=' >"$compose_env_path"
+  'COMPOSE_PROFILES=' \
+  'SECRETS_GID=2000' >"$compose_env_path"
 chown 0:0 "$compose_env_path"
 chmod 0640 "$compose_env_path"
 cp "$repo_root/compose.yaml" "$compose_file_path"
@@ -2665,7 +2736,7 @@ printf '%s\n' 'APP_URL=https://pilot.example.test' \
 expect_result compose-env-wrong-runner nonzero false false 0 "$all_false_health_map" 0 0
 printf '%s\n' 'APP_URL=https://pilot.example.test' \
   'RUNNER_BASE_URL=http://192.168.122.12:4100' \
-  'UPLOADS_ENABLED=false' 'COMPOSE_PROFILES=' >"$compose_env_path"
+  'UPLOADS_ENABLED=false' 'COMPOSE_PROFILES=' 'SECRETS_GID=2000' >"$compose_env_path"
 cp "$compose_env_path" "$compose_env_reviewed"
 chmod 0400 "$compose_env_reviewed"
 expect_result compose-env-default-data-root zero true false 0 "$all_true_health_map" 2 2
@@ -2683,6 +2754,10 @@ printf '%s\n' 'APP_URL=https://pilot.example.test' \
   'RUNNER_BASE_URL=http://192.168.122.12:4100' 'UPLOADS_ENABLED=false' \
   'COMPOSE_PROFILES=uploads,operations' >"$compose_env_path"
 expect_result compose-env-active-profiles nonzero false false 0 "$all_false_health_map" 0 0
+printf '%s\n' 'APP_URL=https://pilot.example.test' \
+  'RUNNER_BASE_URL=http://192.168.122.12:4100' 'UPLOADS_ENABLED=false' \
+  'COMPOSE_PROFILES=' >"$compose_env_path"
+expect_result compose-env-missing-secrets-gid nonzero false false 0 "$all_false_health_map" 0 0
 
 chmod 0644 "$compose_env_path"
 expect_result compose-env-mode nonzero false false 0 "$all_false_health_map" 0 0
