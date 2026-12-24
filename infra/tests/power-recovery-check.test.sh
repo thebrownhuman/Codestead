@@ -155,6 +155,38 @@ for candidate in invalid_compose:
     else:
         raise AssertionError(f"compose mutant was accepted: {candidate[:80]!r}")
 
+assert helper.compose_service_health(valid) == {service: True for service in expected}
+for unhealthy_service, mutation in (
+    ("cloudflared", {"health": "unhealthy"}),
+    ("reward-worker", {"state": "exited", "health": ""}),
+    ("app", {"health": "starting"}),
+    ("postgres", {"state": "restarting", "health": ""}),
+):
+    mutated = ("\n".join(
+        compose_line(service, **mutation) if service == unhealthy_service else compose_line(service)
+        for service in expected
+    ) + "\n").encode()
+    health = helper.compose_service_health(mutated)
+    assert health == {service: service != unhealthy_service for service in expected}, health
+    try:
+        helper.validate_compose_json_lines(mutated)
+    except helper.ContractError:
+        pass
+    else:
+        raise AssertionError(f"unhealthy {unhealthy_service} passed the exact inventory")
+for candidate in invalid_compose + [
+    valid.replace(b'"State":"running"', b'"State":"mystery"', 1),
+    valid.replace(b'"Health":"healthy"', b'"Health":"mystery"', 1),
+]:
+    if b'"Health":"unhealthy"' in candidate or b'"State":"exited"' in candidate:
+        continue
+    try:
+        helper.compose_service_health(candidate)
+    except helper.ContractError:
+        pass
+    else:
+        raise AssertionError(f"compose identity mutant was accepted: {candidate[:80]!r}")
+
 valid_services = ("\n".join(expected) + "\n").encode()
 helper.validate_compose_services(valid_services)
 for candidate in [
@@ -1338,6 +1370,9 @@ emit_compose_status() {
     [[ "$scenario" != worker-heartbeat-unhealthy || "$service" != mail-worker ]] || health=unhealthy
     [[ "$scenario" != cloudflared-malformed || "$service" != cloudflared ]] || state=mystery
     [[ "$scenario" != postgres-container-unhealthy || "$service" != postgres ]] || health=unhealthy
+    [[ "$scenario" != app-unhealthy || "$service" != app ]] || health=unhealthy
+    [[ "$scenario" != cloudflared-unhealthy || "$service" != cloudflared ]] || health=unhealthy
+    if [[ "$scenario" == worker-exited && "$service" == reward-worker ]]; then state=exited; health=; fi
     [[ "$scenario" != app-wrong-project || "$service" != app ]] || project=foreign-project
     [[ "$scenario" != compose-wrong-name || "$service" != app ]] || name=learncoding-wrong-app-1
     [[ "$scenario" != compose-wrong-service || "$service" != app ]] || emitted_service=postgres
@@ -2530,7 +2565,8 @@ for scenario in \
   postgres-unhealthy postgres-checksums-off postgres-fsync-off postgres-sync-off postgres-full-page-off \
   postgres-mount-type postgres-mount-source postgres-mount-readonly postgres-mount-duplicate \
   postgres-container-unhealthy file-erasure-incomplete app-incomplete app-malformed app-wrong-project app-duplicate \
-  worker-incomplete worker-malformed worker-heartbeat-unhealthy cloudflared-incomplete cloudflared-malformed \
+  worker-incomplete worker-malformed worker-heartbeat-unhealthy worker-exited app-unhealthy \
+  cloudflared-unhealthy cloudflared-incomplete cloudflared-malformed \
   compose-malformed-json compose-nested compose-duplicate-key compose-nonfinite compose-numeric-overflow compose-extra compose-stopped-extra \
   compose-model-missing compose-model-duplicate compose-model-extra \
   compose-wrong-name compose-wrong-service timer-incomplete timer-malformed timer-not-persistent ingress-recovery-timer-disabled; do
@@ -2542,7 +2578,10 @@ for scenario in \
     public-*) expected_false=publicHttpsHealthy ;;
     runner-*) expected_false=runnerHealthy ;;
     postgres-unhealthy) expected_false=postgresHealthy ;;
-    postgres-container-unhealthy) expected_false="$compose_failure_fields" ;;
+    postgres-container-unhealthy) expected_false='postgresDurable,postgresHealthy' ;;
+    worker-heartbeat-unhealthy|worker-exited) expected_false=workersHealthy ;;
+    app-unhealthy) expected_false=appHealthy ;;
+    cloudflared-unhealthy) expected_false=cloudflaredHealthy ;;
     postgres-*) expected_false=postgresDurable ;;
     app-*|worker-*|file-erasure-*|cloudflared-*|compose-*) expected_false="$compose_failure_fields" ;;
     timer-*|ingress-recovery-timer-disabled) expected_false=timersHealthy ;;

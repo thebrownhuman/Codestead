@@ -83,6 +83,15 @@ EXPECTED_COMPOSE_SERVICES: Final[dict[str, str]] = {
     "file-erasure-worker": "healthy",
     "cloudflared": "healthy",
 }
+WORKER_COMPOSE_SERVICES: Final[tuple[str, ...]] = tuple(
+    service for service in EXPECTED_COMPOSE_SERVICES if service.endswith("-worker")
+)
+# Docker Compose reports these exact values. Any other value is a malformed
+# inventory and fails the whole Compose check rather than one service.
+COMPOSE_CONTAINER_STATES: Final = frozenset(
+    ("created", "running", "paused", "restarting", "removing", "exited", "dead")
+)
+COMPOSE_HEALTH_VALUES: Final = frozenset(("", "starting", "healthy", "unhealthy"))
 
 EXPECTED_CONTENT_SECURITY_POLICY: Final = "; ".join(
     (
@@ -405,7 +414,14 @@ def validate_compose_services(raw: bytes) -> None:
         raise ContractError("Compose rendered service model is not the pilot model")
 
 
-def validate_compose_json_lines(raw: bytes) -> None:
+def compose_service_health(raw: bytes) -> dict[str, bool]:
+    """Validate the exact Compose inventory and report health per service.
+
+    Wrong identity, a missing, extra or duplicate service, or malformed JSON
+    raises ContractError. A known but not-ready state or health value only
+    marks that service unhealthy.
+    """
+
     if not raw or len(raw) > MAXIMUM_COMMAND_BYTES or b"\x00" in raw:
         raise ContractError("invalid Compose response size")
     lines = raw.split(b"\n")
@@ -414,7 +430,7 @@ def validate_compose_json_lines(raw: bytes) -> None:
     if len(lines) != len(EXPECTED_COMPOSE_SERVICES) or any(not line for line in lines):
         raise ContractError("Compose inventory is not exact")
 
-    observed: dict[str, Mapping[str, object]] = {}
+    observed: dict[str, bool] = {}
     for encoded_line in lines:
         if encoded_line.endswith(b"\r"):
             encoded_line = encoded_line[:-1]
@@ -427,16 +443,26 @@ def validate_compose_json_lines(raw: bytes) -> None:
         if service in observed:
             raise ContractError("duplicate Compose service")
         expected_name = f"{EXPECTED_PROJECT}-{service}-1"
+        state = value.get("State")
+        health = value.get("Health")
         if (
             value.get("Project") != EXPECTED_PROJECT
             or value.get("Name") != expected_name
-            or value.get("State") != "running"
-            or value.get("Health") != EXPECTED_COMPOSE_SERVICES[service]
+            or state not in COMPOSE_CONTAINER_STATES
+            or health not in COMPOSE_HEALTH_VALUES
         ):
-            raise ContractError("Compose service identity or health mismatch")
-        observed[service] = value
+            raise ContractError("Compose service identity mismatch")
+        observed[service] = (
+            state == "running" and health == EXPECTED_COMPOSE_SERVICES[service]
+        )
     if set(observed) != set(EXPECTED_COMPOSE_SERVICES):
         raise ContractError("Compose inventory is incomplete")
+    return {service: observed[service] for service in EXPECTED_COMPOSE_SERVICES}
+
+
+def validate_compose_json_lines(raw: bytes) -> None:
+    if not all(compose_service_health(raw).values()):
+        raise ContractError("Compose service health mismatch")
 
 
 def _strict_required_environment(raw: bytes) -> dict[str, str]:
@@ -1770,7 +1796,9 @@ class RecoveryChecker:
         except (ContractError, ProbeError):
             return False
 
-    def _compose_inventory(self) -> bool:
+    def _compose_inventory(self) -> Mapping[str, bool] | None:
+        """Return per-service health, or None when the inventory is untrusted."""
+
         try:
             rendered = self._run(
                 "docker",
@@ -1783,10 +1811,9 @@ class RecoveryChecker:
                 (*self._compose_arguments(), "ps", "--all", "--format", "json"),
                 cap=MAXIMUM_COMMAND_BYTES,
             )
-            validate_compose_json_lines(raw)
-            return True
+            return compose_service_health(raw)
         except (ContractError, ProbeError):
-            return False
+            return None
 
     def _postgres_ready(self) -> bool:
         try:
@@ -2309,14 +2336,20 @@ class RecoveryChecker:
                 state.dockerHealthy = False
         state.libvirtHealthy = self._unit_active("libvirtd.service")
         state.firewallHealthy = self._unit_active("learncoding-runner-firewall.service")
-        compose_ok = self._compose_inventory()
-        state.postgresHealthy = compose_ok and self._postgres_ready()
-        state.postgresDurable = compose_ok and self._postgres_durable()
-        state.appHealthy = (
-            compose_ok and self._unit_active("learncoding-compose.service")
+        compose_health = self._compose_inventory()
+
+        def services_healthy(*services: str) -> bool:
+            return compose_health is not None and all(
+                compose_health[service] for service in services
+            )
+
+        state.postgresHealthy = services_healthy("postgres") and self._postgres_ready()
+        state.postgresDurable = services_healthy("postgres") and self._postgres_durable()
+        state.appHealthy = services_healthy("app") and self._unit_active(
+            "learncoding-compose.service"
         )
-        state.workersHealthy = compose_ok
-        state.cloudflaredHealthy = compose_ok
+        state.workersHealthy = services_healthy(*WORKER_COMPOSE_SERVICES)
+        state.cloudflaredHealthy = services_healthy("cloudflared")
         state.publicHttpsHealthy = self._public_https()
         state.runnerHealthy = (
             state.libvirtHealthy
