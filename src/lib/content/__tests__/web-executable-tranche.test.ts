@@ -141,6 +141,23 @@ describe("web executable tranche structure", () => {
     }
   });
 
+  it("has no browser assertion that is constant or only runs a side effect", () => {
+    // Review item #147: "true" and "(sideEffect(),true)" passed for any answer.
+    // scripts/lib/web-grading-checks.live.test.ts proves the replacements fail wrong answers.
+    const constant: string[] = [];
+    for (const [skillId, task] of Object.entries(WEB_BROWSER_TASKS)) {
+      for (const visibility of ["visible", "hidden"] as const) {
+        for (const check of task[visibility].assertions) {
+          const expression = check.expression.trim();
+          if (/^(?:true|false|\d+|(['"]).*\1)$/.test(expression) || /,\s*true\s*\)$/.test(expression)) {
+            constant.push(`${skillId} ${visibility}: ${check.description}`);
+          }
+        }
+      }
+    }
+    expect(constant).toEqual([]);
+  });
+
   it("fails closed if an authoring-only browser item is forced into an official exam", async () => {
     const repository = new ContentRepository({ contentRoot });
     const course = (await repository.getCourse("html"))!;

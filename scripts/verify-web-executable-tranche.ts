@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild-authoring";
 import { chromium, type Browser, type Page } from "playwright";
@@ -78,7 +79,7 @@ interface CaseResult {
   readonly failure?: string;
 }
 
-interface BundledReactArtifact {
+export interface BundledReactArtifact {
   readonly script: string;
   readonly css?: string;
 }
@@ -400,7 +401,8 @@ async function applyActions(page: Page, testCase: BrowserVerificationCase): Prom
   }
 }
 
-async function executeBrowser(args: {
+// Exported for scripts/lib/web-grading-checks.live.test.ts, which runs single cases against wrong answers.
+export async function executeBrowser(args: {
   readonly browser: Browser;
   readonly item: CodeAssessmentItem;
   readonly testCase: BrowserVerificationCase;
@@ -845,7 +847,11 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 1;
-});
+const isDirectExecution = process.argv[1] !== undefined
+  && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isDirectExecution) {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  });
+}
