@@ -62,7 +62,7 @@ describe("C and C++ executable tranche", () => {
     expect(executable).toBe(66);
   });
 
-  it("pins all 66 reference tasks and their 199 exact visible/hidden cases", async () => {
+  it("pins all 66 reference tasks and their 200 exact visible/hidden cases", async () => {
     const { banks } = await loadTranche();
     const runtimeImages = JSON.parse(
       await readFile(
@@ -81,10 +81,10 @@ describe("C and C++ executable tranche", () => {
     expect(codeItems).toHaveLength(66);
     expect(codeItems.filter((item) => item.runtime.language === "c")).toHaveLength(31);
     expect(codeItems.filter((item) => item.runtime.language === "cpp")).toHaveLength(35);
-    expect(tests).toHaveLength(199);
+    expect(tests).toHaveLength(200);
     expect(tests.filter((test) => test.visibility === "visible")).toHaveLength(66);
-    expect(tests.filter((test) => test.visibility === "hidden")).toHaveLength(133);
-    expect(tests.filter((test) => test.visibility === "hidden" && test.category === "boundary")).toHaveLength(120);
+    expect(tests.filter((test) => test.visibility === "hidden")).toHaveLength(134);
+    expect(tests.filter((test) => test.visibility === "hidden" && test.category === "boundary")).toHaveLength(121);
 
     for (const item of codeItems) {
       const language = item.runtime.language as "c" | "cpp";
@@ -141,5 +141,24 @@ describe("C and C++ executable tranche", () => {
       });
       expect(bank.items.every((item) => item.examEligibility.eligible === false)).toBe(true);
     }
+  });
+});
+
+describe("C and C++ reference program seeds", () => {
+  it("includes <utility> in every C++ reference that names std::pair or std::move", () => {
+    for (const [skillId, spec] of Object.entries(C_CPP_NEW_EXECUTABLE_SPECS)) {
+      if (!skillId.startsWith("cpp.")) continue;
+      if (!/std::(pair|move)\b/.test(spec.referenceSolution)) continue;
+      expect(spec.referenceSolution, skillId).toContain("#include <utility>");
+    }
+  });
+
+  it("rejects the smallest long long withdrawal without negating it", () => {
+    const spec = C_CPP_NEW_EXECUTABLE_SPECS["cpp.classes.encapsulation"]!;
+    expect(spec.referenceSolution).not.toContain("-amount");
+    expect(spec.referenceSolution).toContain("amount < -balance_");
+    expect(spec.tests.map((test) => [test.stdin, test.expectedStdout, test.visibility, test.category])).toContainEqual(
+      ["5 -9223372036854775808\n", "rejected\n", "hidden", "boundary"],
+    );
   });
 });

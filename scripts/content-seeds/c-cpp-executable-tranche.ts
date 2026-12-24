@@ -309,8 +309,8 @@ export const C_CPP_NEW_EXECUTABLE_SPECS: Readonly<Record<string, CCppExecutableS
     "private invariant protected by public operations",
     "Implement Account with a private nonnegative balance, deposit and withdraw operations that reject negative amounts and overdrafts, then print the resulting balance or rejected.",
     `#include <iostream>\n\nclass Account {\n    long long balance_;\npublic:\n    explicit Account(long long balance);\n    bool apply(long long amount);\n    long long balance() const;\n};\n\nint main() {\n    // read initial balance and signed transaction\n}\n`,
-    `#include <iostream>\n\nclass Account {\n    long long balance_;\npublic:\n    explicit Account(long long balance) : balance_(balance >= 0 ? balance : 0) {}\n    bool apply(long long amount) { if (amount < 0 && -amount > balance_) return false; balance_ += amount; return true; }\n    long long balance() const { return balance_; }\n};\n\nint main() {\n    long long initial{}, transaction{};\n    if (!(std::cin >> initial >> transaction) || initial < 0) return 1;\n    Account account(initial);\n    if (!account.apply(transaction)) std::cout << "rejected\\n";\n    else std::cout << account.balance() << '\\n';\n}\n`,
-    [["100 -30\n", "70\n", "normal"], ["0 0\n", "0\n", "boundary"], ["10 -11\n", "rejected\n", "boundary"]],
+    `#include <iostream>\n\nclass Account {\n    long long balance_;\npublic:\n    explicit Account(long long balance) : balance_(balance >= 0 ? balance : 0) {}\n    bool apply(long long amount) { if (amount < 0 && amount < -balance_) return false; balance_ += amount; return true; }\n    long long balance() const { return balance_; }\n};\n\nint main() {\n    long long initial{}, transaction{};\n    if (!(std::cin >> initial >> transaction) || initial < 0) return 1;\n    Account account(initial);\n    if (!account.apply(transaction)) std::cout << "rejected\\n";\n    else std::cout << account.balance() << '\\n';\n}\n`,
+    [["100 -30\n", "70\n", "normal"], ["0 0\n", "0\n", "boundary"], ["10 -11\n", "rejected\n", "boundary"], ["5 -9223372036854775808\n", "rejected\n", "boundary"]],
   ),
   "cpp.classes.construction": define(
     "cpp.classes.construction",
@@ -485,7 +485,7 @@ export const C_CPP_NEW_EXECUTABLE_SPECS: Readonly<Record<string, CCppExecutableS
     "embedded boundary assertions plus observable classification",
     "Implement is_even, keep the supplied embedded checks for zero, negative, odd, and even values, then classify one input as even or odd only after the checks pass.",
     `#include <array>\n#include <iostream>\n\nbool is_even(long long value) {\n    // implement\n}\n\nint main() {\n    // retain embedded boundary checks, then classify input\n}\n`,
-    `#include <array>\n#include <iostream>\n\nbool is_even(long long value) { return value % 2 == 0; }\n\nint main() {\n    const std::array<std::pair<long long, bool>, 4> checks{{{0, true}, {-2, true}, {1, false}, {7, false}}};\n    for (const auto& [input, expected] : checks) if (is_even(input) != expected) return 2;\n    long long value{};\n    if (!(std::cin >> value)) return 1;\n    std::cout << (is_even(value) ? "even" : "odd") << '\\n';\n}\n`,
+    `#include <array>\n#include <iostream>\n#include <utility>\n\nbool is_even(long long value) { return value % 2 == 0; }\n\nint main() {\n    const std::array<std::pair<long long, bool>, 4> checks{{{0, true}, {-2, true}, {1, false}, {7, false}}};\n    for (const auto& [input, expected] : checks) if (is_even(input) != expected) return 2;\n    long long value{};\n    if (!(std::cin >> value)) return 1;\n    std::cout << (is_even(value) ? "even" : "odd") << '\\n';\n}\n`,
     [["8\n", "even\n", "normal"], ["0\n", "even\n", "boundary"], ["-3\n", "odd\n", "boundary"]],
   ),
 };
