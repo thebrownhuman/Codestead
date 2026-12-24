@@ -11,7 +11,7 @@ sha256_bin=/usr/bin/sha256sum
 perl_bin=/usr/bin/perl
 validator="$repo_root/infra/ops/validate-runtime.sh"
 validator_shebang='#!/usr/bin/env bash'
-validator_reviewed_sha256='b216ae7d8d33bd18125ebda81472facba51d70ef61827b2cd604cd2542c3254b'
+validator_reviewed_sha256='611af7f26db45ba9b180c3b48ec5fbc381e5e7428143d86167c4d1a16598b708'
 
 if [[ "$(/usr/bin/uname -s 2>/dev/null || true)" != Linux ]]; then
   echo 'FAIL: authoritative runtime contract requires Linux Bubblewrap containment' >&2
@@ -432,14 +432,14 @@ if tail -n +2 "$validator_stage" | grep -Eq '(^|[;&|()[:space:]])(env|sh|bash|da
   echo 'FAIL: runtime validator can spawn an uninstrumented shell command' >&2
   exit 1
 fi
-runtime_source_count="$(grep -Fxc 'source "$compose_env"' "$validator_stage" || true)"
 all_runtime_source_count="$(tail -n +2 "$validator_stage" | grep -Ec '(^|[;&|()[:space:]])source([;&|()[:space:]]|$)|(^|[;&|()[:space:]])\.[[:space:]]+/' || true)"
-if [[ "$runtime_source_count" != 1 || "$all_runtime_source_count" != 1 ]]; then
-  echo 'FAIL: runtime validator may source only the already-validated Compose environment file' >&2
+if [[ "$all_runtime_source_count" != 0 ]]; then
+  echo 'FAIL: runtime validator must read the Compose environment as data and source nothing' >&2
   exit 1
 fi
 runtime_input_redirects="$(tail -n +2 "$validator_stage" | grep -E '(^|[^<])<[[:space:]]*([^<(&]|$)' || true)"
 expected_runtime_input_redirects="$(printf '%s\n' \
+  '  if IFS= read -r -d '\'''\'' content <"$compose_env"; then' \
   '  done <"$config_path"' \
   'cloudflare_credentials="$(<"$secrets_dir/cloudflare_tunnel_credentials.json")"' \
   '  tr -d '\''[:space:]'\'' <"$file" | wc -c' \
@@ -2341,6 +2341,64 @@ set_config UPLOADS_ENABLED true
 set_config COMPOSE_PROFILES uploads,piston
 set_config CLAMAV_IMAGE "clamav/clamav:1.4.3_base@sha256:$digest_c"
 expect_success 'uploads profile accepts an immutable ClamAV digest without operations validation'
+
+# The parser alone. Pairs: file content, then the value it must give or the
+# reason it must refuse. Every accepted value was compared with Docker Compose
+# v2.40.3, which reads the same file.
+parser_function="$(sed -n '/^load_compose_environment() {$/,/^}$/p' "$validator_stage")"
+[[ "$parser_function" == *'printf -v "$key"'* ]] || fail 'could not extract the Compose environment parser'
+parse_compose_value() {
+  printf '%b' "$1" >"$work/parser.env"
+  "$env_bin" -i compose_env="$work/parser.env" MARKER="$work/parser-ran" PARSER="$parser_function" \
+    "$bash_bin" -c 'set -Eeuo pipefail
+      fatal() { printf "refused: %s" "$*"; exit 1; }
+      eval "$PARSER"; load_compose_environment; printf "[%s]" "${V-UNSET}"' 2>&1 || true
+}
+parser_cases=(
+  'V=plain' '[plain]'
+  'V= lead  ' '[lead]'
+  'V =key' '[key]'
+  '  export  V=x' '[x]'
+  'V=Codestead <mail@example.test> ; a & b | c' '[Codestead <mail@example.test> ; a & b | c]'
+  'V=a#b' '[a#b]'
+  'V=a  # note' '[a]'
+  'V= #b' '[#b]'
+  "V='a \$b #c' # note" '[a $b #c]'
+  'V="a #c"#note' '[a #c]'
+  "V=\"it's\"" "[it's]"
+  'V=a`touch $MARKER`' 'refused: compose environment value with a dollar sign needs single quotes: V'
+  'V=a`id`' '[a`id`]'
+  'V=~/x*' '[~/x*]'
+  'V=a=b' '[a=b]'
+  'V=' '[]'
+  "V=''" '[]'
+  'V=1\nV=2\n' '[2]'
+  '# V=1\n\n' '[UNSET]'
+  'V=$(touch $MARKER)' 'refused: compose environment value with a dollar sign needs single quotes: V'
+  'V="${HOME}"' 'refused: compose environment value with a dollar sign needs single quotes: V'
+  "V='a'b" 'refused: compose environment value has text after its closing quote: V'
+  "V='open" 'refused: compose environment value has an unclosed quote: V'
+  "V='a\nb'" 'refused: compose environment value has an unclosed quote: V'
+  'V=a"b"' 'refused: compose environment value has a quote inside: V'
+  'V=a\\b' 'refused: compose environment value must not contain a backslash: V'
+  'V=a\tb' 'refused: compose environment value has a control character: V'
+  'V=a\0b' 'refused: compose environment file contains a NUL byte'
+  '# note\nV' 'refused: compose environment line 2 is not KEY=value'
+  'V: a' 'refused: compose environment line 1 is not KEY=value'
+  'touch "$MARKER"' 'refused: compose environment line 1 is not KEY=value'
+  'v=a' 'refused: compose environment key must be uppercase: v'
+  'PATH=/tmp' 'refused: compose environment file must not set PATH'
+  'BASH_ENV=/tmp/x' 'refused: compose environment file must not set BASH_ENV'
+  'NODE_OPTIONS=--require=/tmp/x' 'refused: compose environment file must not set NODE_OPTIONS'
+  'DOCKER_HOST=tcp://203.0.113.9' 'refused: compose environment file must not set DOCKER_HOST'
+  'COMPOSE_PROJECT_NAME=other' 'refused: compose environment file must not set COMPOSE_PROJECT_NAME'
+)
+for ((parser_index = 0; parser_index < ${#parser_cases[@]}; parser_index += 2)); do
+  parser_actual="$(parse_compose_value "${parser_cases[parser_index]}")"
+  [[ "$parser_actual" == "${parser_cases[parser_index + 1]}" ]] ||
+    fail "Compose environment parser: ${parser_cases[parser_index]} gave $parser_actual instead of ${parser_cases[parser_index + 1]}"
+done
+[[ ! -e "$work/parser-ran" ]] || fail 'the Compose environment parser ran a command from the file'
 
 set_piston_profile() {
   set_config COMPOSE_PROFILES "$1"

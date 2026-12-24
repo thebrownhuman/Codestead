@@ -540,9 +540,9 @@ expect(
     runtimeHarness.includes('verify_compose_env_fixture "$runtime_config_stage"') &&
     runtimeHarness.includes("verify_staged_runtime_config") &&
     runtimeHarness.includes("RUNTIME_CONFIG_VERIFY_SHA256") &&
-    runtimeHarness.includes('source "$compose_env"') &&
+    runtimeHarness.includes("read the Compose environment as data and source nothing") &&
     runtimeHarness.includes('--ro-bind "$runtime_config_stage" "$config"'),
-  "runtime harness must validate and hash the sole sourced Compose environment immediately before execution",
+  "runtime harness must validate and hash the sole Compose environment immediately before execution",
 );
 
 expect(/@sha256:[0-9a-f]{64}/i.test(dockerfile), "Docker base image must be digest-pinned");
