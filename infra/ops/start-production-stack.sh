@@ -266,7 +266,8 @@ authorize_ingress_state() {
   control_status="$(run_with_deadline 15 "${control_prefix[@]}" status --now "$now")" || fatal "$checkpoint ingress control state is invalid or startup deadline exhausted"
   if [[ "$recover_if_needed" == true ]]; then
     case "$control_status" in
-      clear|recovery-ready:[1-4]) ;;
+      # recovery-exhausted-ready is the slow (hourly) retry after five failures.
+      clear|recovery-ready:[1-4]|recovery-exhausted-ready) ;;
       *) fatal "ingress control blocks $checkpoint recovery: $control_status" ;;
     esac
   else

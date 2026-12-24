@@ -17,16 +17,36 @@ PRODUCTION_CONTROL_DIR = Path("/var/lib/learncoding/ingress-control")
 QUARANTINE_NAME = "release-quarantine"
 RECOVERY_STATE_NAME = "recovery-state.env"
 EXHAUSTED_NAME = "recovery-exhausted"
+PROBE_STREAK_NAME = "probe-failures.env"
 QUARANTINE_BYTES = b"codestead-release-quarantine-v1\n"
-EXHAUSTED_BYTES = b"codestead-ingress-recovery-exhausted-v1\n"
+# A v1 marker (written before slow retries existed) carries no time. It is still
+# accepted after an upgrade and treated as due for its next slow retry at once.
+LEGACY_EXHAUSTED_BYTES = b"codestead-ingress-recovery-exhausted-v1\n"
 BACKOFF_SECONDS = (30, 60, 120, 240)
 MAX_ATTEMPTS = 5
+# After MAX_ATTEMPTS the recovery job alerts once, then keeps retrying this often
+# until a guarded start succeeds (or an operator runs reset-recovery).
+EXHAUSTED_RETRY_SECONDS = 3600
+# Consecutive failed health probes of a running tunnel needed before recovery may
+# stop it, and how far apart two failures may be and still count as consecutive.
+PROBE_FAILURE_THRESHOLD = 3
+PROBE_STREAK_WINDOW_SECONDS = 600
 MAX_EPOCH = 9_223_372_036_854_775_807
 STATE_PATTERN = re.compile(
     rb"schema=1\n"
     rb"failure_count=([1-4])\n"
     rb"incident_started_epoch=(0|[1-9][0-9]*)\n"
     rb"next_attempt_epoch=(0|[1-9][0-9]*)\n"
+)
+EXHAUSTED_PATTERN = re.compile(
+    rb"codestead-ingress-recovery-exhausted-v2\n"
+    rb"exhausted_epoch=(0|[1-9][0-9]*)\n"
+    rb"next_attempt_epoch=(0|[1-9][0-9]*)\n"
+)
+PROBE_STREAK_PATTERN = re.compile(
+    rb"schema=1\n"
+    rb"consecutive_failures=([1-3])\n"
+    rb"last_failure_epoch=(0|[1-9][0-9]*)\n"
 )
 
 
@@ -39,6 +59,19 @@ class RecoveryState:
     failure_count: int
     incident_started_epoch: int
     next_attempt_epoch: int
+
+
+@dataclass(frozen=True)
+class ExhaustedState:
+    exhausted_epoch: int
+    next_attempt_epoch: int
+    legacy: bool = False
+
+
+@dataclass(frozen=True)
+class ProbeStreak:
+    consecutive_failures: int
+    last_failure_epoch: int
 
 
 def _require_root() -> None:
@@ -263,16 +296,60 @@ def _optional_recovery_state(control: Path) -> RecoveryState | None:
     return read_recovery_state(control)
 
 
+def _optional_exhausted_state(control: Path) -> ExhaustedState | None:
+    payload = _read_state_file(control / EXHAUSTED_NAME)
+    if payload is None:
+        return None
+    if payload == LEGACY_EXHAUSTED_BYTES:
+        return ExhaustedState(0, 0, legacy=True)
+    match = EXHAUSTED_PATTERN.fullmatch(payload)
+    if match is None:
+        raise ControlError(f"ingress control marker is malformed: {EXHAUSTED_NAME}")
+    exhausted, next_attempt = (int(value) for value in match.groups())
+    if exhausted > MAX_EPOCH - EXHAUSTED_RETRY_SECONDS or next_attempt > MAX_EPOCH:
+        raise ControlError("recovery exhaustion epoch is out of range")
+    if next_attempt < exhausted + EXHAUSTED_RETRY_SECONDS:
+        raise ControlError("recovery exhaustion chronology is invalid")
+    return ExhaustedState(exhausted, next_attempt)
+
+
+def _write_exhausted_state(control: Path, exhausted: int, now: int) -> None:
+    if now > MAX_EPOCH - EXHAUSTED_RETRY_SECONDS:
+        raise ControlError("recovery exhaustion epoch would overflow")
+    payload = (
+        "codestead-ingress-recovery-exhausted-v2\n"
+        f"exhausted_epoch={exhausted}\n"
+        f"next_attempt_epoch={now + EXHAUSTED_RETRY_SECONDS}\n"
+    ).encode("ascii")
+    _atomic_write(control, EXHAUSTED_NAME, payload)
+
+
+def _optional_probe_streak(control: Path) -> ProbeStreak | None:
+    payload = _read_state_file(control / PROBE_STREAK_NAME)
+    if payload is None:
+        return None
+    match = PROBE_STREAK_PATTERN.fullmatch(payload)
+    if match is None:
+        raise ControlError("probe failure streak is malformed")
+    count, last = (int(value) for value in match.groups())
+    if last > MAX_EPOCH:
+        raise ControlError("probe failure streak epoch is out of range")
+    return ProbeStreak(count, last)
+
+
 def status(control: Path, now: int) -> str:
     _validate_now(now)
     _validate_path_components(control)
     quarantined = _validate_exact_marker(control, QUARANTINE_NAME, QUARANTINE_BYTES)
-    exhausted = _validate_exact_marker(control, EXHAUSTED_NAME, EXHAUSTED_BYTES)
+    exhausted = _optional_exhausted_state(control)
     state = _optional_recovery_state(control)
+    _optional_probe_streak(control)
     if quarantined:
         return "release-quarantined"
-    if exhausted:
-        return "recovery-exhausted"
+    if exhausted is not None:
+        if now < exhausted.next_attempt_epoch:
+            return "recovery-exhausted"
+        return "recovery-exhausted-ready"
     if state is None:
         return "clear"
     if now < state.next_attempt_epoch:
@@ -290,15 +367,25 @@ def record_failure(control: Path, now: int) -> str:
     _validate_path_components(control)
     if _validate_exact_marker(control, QUARANTINE_NAME, QUARANTINE_BYTES):
         raise ControlError("release quarantine blocks recovery state mutation")
-    if _validate_exact_marker(control, EXHAUSTED_NAME, EXHAUSTED_BYTES):
-        raise ControlError("recovery is exhausted; explicit reset is required")
+    exhausted = _optional_exhausted_state(control)
     previous = _optional_recovery_state(control)
+    _optional_probe_streak(control)
+    if exhausted is not None:
+        # A failed slow retry: wait another interval. The caller alerted when
+        # recovery first became exhausted, so this outcome must stay quiet.
+        if now < exhausted.next_attempt_epoch:
+            raise ControlError("recovery backoff has not elapsed")
+        first_exhausted = now if exhausted.legacy else exhausted.exhausted_epoch
+        _write_exhausted_state(control, first_exhausted, now)
+        _durable_remove(control, PROBE_STREAK_NAME, required=False)
+        return f"recovery-exhausted-wait:{EXHAUSTED_RETRY_SECONDS}"
     if previous is not None and now < previous.next_attempt_epoch:
         raise ControlError("recovery backoff has not elapsed")
     failure_count = 1 if previous is None else previous.failure_count + 1
     incident_started = now if previous is None else previous.incident_started_epoch
     if failure_count >= MAX_ATTEMPTS:
-        _atomic_write(control, EXHAUSTED_NAME, EXHAUSTED_BYTES)
+        _write_exhausted_state(control, now, now)
+        _durable_remove(control, PROBE_STREAK_NAME, required=False)
         return "recovery-exhausted"
     wait = BACKOFF_SECONDS[failure_count - 1]
     if now > MAX_EPOCH - wait:
@@ -311,26 +398,66 @@ def record_failure(control: Path, now: int) -> str:
         f"next_attempt_epoch={next_attempt}\n"
     ).encode("ascii")
     _atomic_write(control, RECOVERY_STATE_NAME, payload)
+    _durable_remove(control, PROBE_STREAK_NAME, required=False)
     return f"recovery-wait:{wait}"
 
 
 def record_success(control: Path) -> None:
+    """Clear every recovery record after a proven guarded start, exhaustion included."""
     _validate_path_components(control)
     if _validate_exact_marker(control, QUARANTINE_NAME, QUARANTINE_BYTES):
         raise ControlError("release quarantine blocks recovery success")
-    if _validate_exact_marker(control, EXHAUSTED_NAME, EXHAUSTED_BYTES):
-        raise ControlError("recovery exhaustion requires explicit reset")
-    if _optional_recovery_state(control) is not None:
+    exhausted = _optional_exhausted_state(control)
+    state = _optional_recovery_state(control)
+    _optional_probe_streak(control)
+    # Remove the counter before the exhaustion marker: a crash in between leaves
+    # recovery exhausted (retried slowly), never a state that would alert again.
+    if state is not None:
         _durable_remove(control, RECOVERY_STATE_NAME, required=True)
+    if exhausted is not None:
+        _durable_remove(control, EXHAUSTED_NAME, required=True)
+    _durable_remove(control, PROBE_STREAK_NAME, required=False)
+
+
+def record_probe_failure(control: Path, now: int) -> str:
+    """Count one failed health probe of a running tunnel while recovery is clear."""
+    _validate_now(now)
+    _validate_path_components(control)
+    if _validate_exact_marker(control, QUARANTINE_NAME, QUARANTINE_BYTES):
+        raise ControlError("release quarantine blocks probe failure counting")
+    if _optional_exhausted_state(control) is not None or _optional_recovery_state(control) is not None:
+        raise ControlError("probe failures are only counted while recovery state is clear")
+    previous = _optional_probe_streak(control)
+    consecutive = (
+        previous is not None
+        and previous.last_failure_epoch <= now
+        and now - previous.last_failure_epoch <= PROBE_STREAK_WINDOW_SECONDS
+    )
+    count = min(previous.consecutive_failures + 1, PROBE_FAILURE_THRESHOLD) if consecutive and previous else 1
+    payload = (
+        f"schema=1\n"
+        f"consecutive_failures={count}\n"
+        f"last_failure_epoch={now}\n"
+    ).encode("ascii")
+    _atomic_write(control, PROBE_STREAK_NAME, payload)
+    return f"probe-failure:{count}"
+
+
+def reset_probe_failures(control: Path) -> None:
+    _validate_path_components(control)
+    if _optional_probe_streak(control) is not None:
+        _durable_remove(control, PROBE_STREAK_NAME, required=True)
 
 
 def reset_recovery(control: Path) -> None:
     _validate_path_components(control)
     _validate_exact_marker(control, QUARANTINE_NAME, QUARANTINE_BYTES)
-    _validate_exact_marker(control, EXHAUSTED_NAME, EXHAUSTED_BYTES)
+    _optional_exhausted_state(control)
     _optional_recovery_state(control)
+    _optional_probe_streak(control)
     _durable_remove(control, RECOVERY_STATE_NAME, required=False)
     _durable_remove(control, EXHAUSTED_NAME, required=False)
+    _durable_remove(control, PROBE_STREAK_NAME, required=False)
 
 
 def resolve_control_directory(test_harness_root: str | None) -> Path:
@@ -380,6 +507,9 @@ def build_parser() -> argparse.ArgumentParser:
     failure_parser = commands.add_parser("record-failure")
     failure_parser.add_argument("--now", required=True, type=_epoch)
     commands.add_parser("record-success")
+    probe_parser = commands.add_parser("record-probe-failure")
+    probe_parser.add_argument("--now", required=True, type=_epoch)
+    commands.add_parser("reset-probe-failures")
     commands.add_parser("reset-recovery")
     return parser
 
@@ -397,6 +527,10 @@ def main(arguments: list[str] | None = None) -> int:
         print(record_failure(control, options.now))
     elif options.command == "record-success":
         record_success(control)
+    elif options.command == "record-probe-failure":
+        print(record_probe_failure(control, options.now))
+    elif options.command == "reset-probe-failures":
+        reset_probe_failures(control)
     elif options.command == "reset-recovery":
         reset_recovery(control)
     else:  # pragma: no cover - argparse enforces the command set

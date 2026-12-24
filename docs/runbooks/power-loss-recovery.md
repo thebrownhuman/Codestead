@@ -52,6 +52,25 @@ Success is exit status zero and one bounded JSON object with `schemaVersion: 1`,
 
 Do not pipe a failure through a command that hides the checker exit status. Do not retry repeatedly until a transient green result appears; retain the first failure time and investigate it.
 
+## Public ingress recovery
+
+`learncoding-ingress-recovery.timer` runs `recover-production-ingress.sh` every minute. Read its state with:
+
+```bash
+sudo python3.12 /opt/learncoding/infra/ops/ingress-control.py status --now "$(date +%s)"
+```
+
+- `clear`: nothing to do. A running tunnel whose health probe fails (or times out) is left serving for the first two failures in a row; the journal shows `health probe failed (1 of 3 in a row)`. Only the third failure in a row starts a guarded recovery, which stops the tunnel first. A tunnel that is not running at all is recovered at once.
+- `release-quarantined`: a release or rollback owns ingress. Recovery never opens the site in this state.
+- `recovery-wait:N` / `recovery-ready:N`: guarded retries after 30, 60, 120 and 240 seconds.
+- `recovery-exhausted`: five attempts failed. The unit failed once and sent one alert. Recovery keeps the tunnel stopped and retries once an hour (`recovery-exhausted-ready` when the retry is due) without further alerts; the first successful retry clears everything.
+
+To retry at once after fixing the cause, clear the recovery state (this never removes a release quarantine):
+
+```bash
+sudo python3.12 /opt/learncoding/infra/ops/ingress-control.py reset-recovery
+```
+
 ## Unexpected restart triage
 
 After reconnecting, record the UTC time and boot identity, then inspect only bounded operational status:

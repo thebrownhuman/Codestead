@@ -450,6 +450,27 @@ assert_quarantined
 assert_no_start
 control_cli reset-recovery
 
+# The hourly retry after exhaustion (here: a marker from before the upgrade,
+# which carries no time and is due at once) may run a guarded recovery, and
+# its success clears the exhaustion.
+mkdir -p "$work/control"
+chmod 0700 "$work/control"
+printf '%s\n' codestead-ingress-recovery-exhausted-v1 >"$work/control/recovery-exhausted"
+chmod 0600 "$work/control/recovery-exhausted"
+[[ "$(control_cli status --now 100)" == recovery-exhausted-ready ]] || fail 'legacy exhausted marker is not due for a slow retry'
+seed_tunnels "$old_a"
+run_subject '' false true
+(( result == 0 )) || fail "slow retry after exhaustion did not permit guarded recovery: $(<"$work/stderr")"
+[[ "$(control_cli status --now 100)" == clear ]] || fail 'successful slow retry did not clear exhaustion'
+seed_tunnels "$old_a"
+printf '%s\n' codestead-ingress-recovery-exhausted-v1 >"$work/control/recovery-exhausted"
+chmod 0600 "$work/control/recovery-exhausted"
+run_subject
+(( result != 0 )) || fail 'a normal start was accepted during recovery exhaustion'
+assert_quarantined
+assert_no_start
+control_cli reset-recovery
+
 mkdir -p "$work/control"
 chmod 0700 "$work/control"
 printf '%s\n' 'schema=1' 'failure_count=invalid' 'incident_started_epoch=0' 'next_attempt_epoch=0' >"$work/control/recovery-state.env"

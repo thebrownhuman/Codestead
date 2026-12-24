@@ -1084,19 +1084,22 @@ expect(
       "ExecStart",
       "/usr/bin/env PATH=/usr/sbin:/usr/bin:/sbin:/bin /usr/bin/bash /opt/learncoding/infra/ops/recover-production-ingress.sh",
     ) &&
-    hasSingleSystemdDirective(ingressRecoveryService, "Service", "TimeoutStartSec", "90s"),
+    hasSingleSystemdDirective(ingressRecoveryService, "Service", "TimeoutStartSec", "180s"),
   "ingress recovery must be a bounded root oneshot with an alerting Docker-unavailable path",
 );
 expect(
   /DOCKER_HOST=unix:\/\/\/var\/run\/docker\.sock/u.test(ingressRecoveryScript) &&
     /unset DOCKER_CONTEXT[\s\S]*?COMPOSE_PROJECT_NAME/u.test(ingressRecoveryScript) &&
     /compose=\("\$docker_bin" compose --project-name learncoding/u.test(ingressRecoveryScript) &&
-    /readonly recovery_attempt_budget_seconds=60/u.test(ingressRecoveryScript) &&
-    /readonly recovery_cleanup_budget_seconds=10/u.test(ingressRecoveryScript) &&
+    /readonly recovery_attempt_budget_seconds=120/u.test(ingressRecoveryScript) &&
+    /readonly recovery_cleanup_budget_seconds=20/u.test(ingressRecoveryScript) &&
+    /readonly systemd_deadline_seconds=180/u.test(ingressRecoveryScript) &&
     /recovery_attempt_budget_seconds \+ recovery_cleanup_budget_seconds < systemd_deadline_seconds/u.test(
       ingressRecoveryScript,
     ) &&
-    /forced worst-case trace was \$\{traced_seconds\}s instead of 60s/u.test(ingressRecoveryHarness) &&
+    /forced worst-case trace was \$\{traced_seconds\}s instead of 120s/u.test(ingressRecoveryHarness) &&
+    /third failed probe must enter timer-safe backoff/u.test(ingressRecoveryHarness) &&
+    /failed slow retry after exhaustion alerted again/u.test(ingressRecoveryHarness) &&
     /five concurrent timer ticks did not reach the serialized decision point/u.test(ingressRecoveryHarness) &&
     /persistent discovery uncertainty was silently accepted/u.test(ingressRecoveryHarness) &&
     /Internal containers retain `unless-stopped`; the tunnel alone uses `on-failure:5`/u.test(
@@ -1105,7 +1108,7 @@ expect(
     /Docker authority to `unix:\/\/\/var\/run\/docker\.sock` and Compose project `learncoding`/u.test(
       ingressRecoveryPlan,
     ),
-  "ingress recovery must bind local authority, prove concurrency and persistent uncertainty, and fit 60+10 inside 90 seconds",
+  "ingress recovery must bind local authority, prove concurrency and persistent uncertainty, and fit 120+20 inside 180 seconds",
 );
 expect(
   hasSingleSystemdDirective(ingressRecoveryTimer, "Timer", "OnBootSec", "1min") &&
