@@ -231,6 +231,8 @@ chmod 0700 "$fake_bin"/*
 for stored_release in "" "previous-release"; do
   sed -i "s/^SENTRY_RELEASE=.*/SENTRY_RELEASE=$stored_release/" "$fake_compose_env"
   grep -v '^APP_.*_IMAGE=' "$fake_compose_env" >"$work/unrelated-before"
+  # An older deploy left 0600; the runtime validator accepts only 0640.
+  chmod 0600 "$fake_compose_env"
   : >"$TEST_COMPOSE_TRACE"
   # Force migrations so both operation and long-running services are checked.
   rm -f "$DEPLOY_STATE_FILE"
@@ -246,6 +248,7 @@ for stored_release in "" "previous-release"; do
   ! grep -qF -- 'file-erasure-worker piston' "$TEST_COMPOSE_TRACE" || fail "deploy restarted piston without its profile"
   grep -qF -- '--exit-code-from migrate migrate' "$TEST_COMPOSE_TRACE" || fail "migration invocation was not exercised"
   grep -qF -- 'exec -T app node -e' "$TEST_COMPOSE_TRACE" || fail "health invocation was not exercised"
+  [[ "$(stat -c %a "$fake_compose_env")" == 640 ]] || fail "deploy left compose.env with a mode the validator refuses"
   grep -v '^APP_.*_IMAGE=' "$fake_compose_env" >"$work/unrelated-after"
   cmp -s "$work/unrelated-before" "$work/unrelated-after" \
     || fail "deploy changed SENTRY_RELEASE or another non-image compose.env setting"
@@ -306,6 +309,7 @@ reset_images() {
 }
 reset_images
 cp "$fake_compose_env" "$work/env-before-rollback"
+chmod 0600 "$fake_compose_env"
 printf '%s\n' "$migration_sha" >"$DEPLOY_STATE_FILE"
 : >"$TEST_COMPOSE_TRACE"
 if deploy_output="$(TEST_HEALTH=new-bad deploy "$plain_sha")"; then
@@ -315,6 +319,8 @@ fi
 cmp -s "$work/env-before-rollback" "$fake_compose_env" \
   || fail "automatic rollback did not restore the previous compose.env:
 $deploy_output"
+[[ "$(stat -c %a "$fake_compose_env")" == 640 ]] \
+  || fail "automatic rollback left compose.env with a mode the validator refuses"
 [[ "$(grep -c -- ' up -d --no-build --pull never --no-deps app ' "$TEST_COMPOSE_TRACE")" == 2 ]] \
   || fail "automatic rollback did not restart the services on the previous images"
 grep -- ' up -d --no-build --pull never --no-deps app ' "$TEST_COMPOSE_TRACE" | tail -n 1 \
