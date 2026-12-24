@@ -8,9 +8,27 @@ Type=oneshot
 User=root
 ExecStart=/usr/bin/bash /opt/learncoding/scripts/backup/restic-freshness.sh
 Nice=10
+# No MemoryDenyWriteExecute: this job runs the operator's /etc/learncoding/alert-hook,
+# whose runtime may need W+X memory.
 NoNewPrivileges=true
+PrivateDevices=true
 PrivateTmp=true
+ProtectClock=true
+ProtectControlGroups=true
 ProtectHome=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
 ProtectSystem=full
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
 UMask=0077
+# Limits cover this unit's own processes; containers started through docker
+# run in docker's cgroups. MemoryHigh throttles before MemoryMax kills.
+MemoryHigh=256M
+MemoryMax=512M
+CPUQuota=50%
 TimeoutStartSec=10min

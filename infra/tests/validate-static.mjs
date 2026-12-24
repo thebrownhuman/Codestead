@@ -2258,6 +2258,101 @@ expect(
   "deployment must atomically capture a secret-free identity-bound existing-container baseline before recovery checks",
 );
 
+// Root oneshot hardening (#173). Each unit gets the learncoding-offsite-sync
+// hardening block minus the options its script cannot run with, plus memory
+// and CPU limits. Containers started through docker are outside these cgroups.
+const offsiteHardening = {
+  NoNewPrivileges: "true",
+  PrivateDevices: "true",
+  PrivateTmp: "true",
+  ProtectClock: "true",
+  ProtectControlGroups: "true",
+  ProtectHome: "true",
+  ProtectHostname: "true",
+  ProtectKernelLogs: "true",
+  ProtectKernelModules: "true",
+  ProtectKernelTunables: "true",
+  ProtectSystem: "full",
+  RestrictAddressFamilies: "AF_UNIX AF_INET AF_INET6",
+  RestrictNamespaces: "true",
+  LockPersonality: "true",
+  MemoryDenyWriteExecute: "true",
+  SystemCallArchitectures: "native",
+  UMask: "0077",
+};
+function hardenedUnit(overrides, omitted, limits) {
+  const expected = { ...offsiteHardening, ...overrides, ...limits };
+  for (const key of omitted) delete expected[key];
+  return { expected, omitted };
+}
+const smallCheckLimits = { MemoryHigh: "256M", MemoryMax: "512M", CPUQuota: "50%" };
+const backupJobLimits = { MemoryHigh: "1G", MemoryMax: "4G", CPUQuota: "100%", CPUWeight: "20" };
+const hardenedOneshots = {
+  // start-production-stack.sh runs node (V8 JIT needs W+X memory).
+  "learncoding-ingress-recovery.service": hardenedUnit({}, ["MemoryDenyWriteExecute"], {
+    MemoryHigh: "512M",
+    MemoryMax: "1G",
+    CPUQuota: "200%",
+  }),
+  "learncoding-recovery-check.service": hardenedUnit({}, [], {
+    MemoryHigh: "256M",
+    MemoryMax: "512M",
+    CPUQuota: "100%",
+  }),
+  "learncoding-postgres-check.service": hardenedUnit({}, [], smallCheckLimits),
+  "learncoding-retention.service": hardenedUnit({}, [], {
+    MemoryHigh: "512M",
+    MemoryMax: "1G",
+    CPUQuota: "100%",
+  }),
+  // The restic and restore scripts call the operator's /etc/learncoding/alert-hook,
+  // whose runtime is unknown, so they keep W+X memory available.
+  "learncoding-restic-backup.service": hardenedUnit({}, ["MemoryDenyWriteExecute"], backupJobLimits),
+  "learncoding-restic-restore-test.service": hardenedUnit({}, ["MemoryDenyWriteExecute"], backupJobLimits),
+  "learncoding-restic-freshness.service": hardenedUnit({}, ["MemoryDenyWriteExecute"], smallCheckLimits),
+  "learncoding-restore-drill.service": hardenedUnit(
+    { ProtectHome: "read-only" },
+    ["MemoryDenyWriteExecute"],
+    backupJobLimits,
+  ),
+  "learncoding-restore-drill-reminder.service": hardenedUnit(
+    { RestrictAddressFamilies: "AF_UNIX" },
+    [],
+    smallCheckLimits,
+  ),
+  "learncoding-alert@.service": hardenedUnit({ ProtectSystem: "strict" }, ["MemoryDenyWriteExecute"], smallCheckLimits),
+};
+for (const [unitName, { expected, omitted }] of Object.entries(hardenedOneshots)) {
+  const unit = read(`infra/systemd/${unitName}`);
+  for (const [key, value] of Object.entries(expected)) {
+    expect(
+      hasSingleSystemdDirective(unit, "Service", key, value),
+      `${unitName} must set exactly one ${key}=${value} in [Service]`,
+    );
+  }
+  for (const key of omitted) {
+    expect(
+      !systemdDirectives(unit)?.some((directive) => directive.key === key),
+      `${unitName} must not set ${key}: its script cannot run with it`,
+    );
+  }
+}
+// Old backup system units wait for an owner decision: CPU limits only.
+for (const unitName of [
+  "learncoding-backup.service",
+  "learncoding-backup-check.service",
+  "learncoding-offsite-sync.service",
+  "learncoding-offsite-retention.service",
+]) {
+  const unit = read(`infra/systemd/${unitName}`);
+  expect(
+    hasSingleSystemdDirective(unit, "Service", "CPUQuota", "100%") &&
+      hasSingleSystemdDirective(unit, "Service", "CPUWeight", "20") &&
+      !systemdDirectives(unit)?.some((directive) => /^Memory(High|Max)$/u.test(directive.key)),
+    `${unitName} must set CPUQuota=100% and CPUWeight=20 and no memory limit`,
+  );
+}
+
 if (failures.length > 0) {
   console.error("Static deployment validation failed:");
   for (const failure of failures) console.error(`- ${failure}`);

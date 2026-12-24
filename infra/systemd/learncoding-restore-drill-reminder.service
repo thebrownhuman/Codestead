@@ -26,5 +26,10 @@ LockPersonality=true
 MemoryDenyWriteExecute=true
 SystemCallArchitectures=native
 UMask=0077
+# Limits cover this unit's own processes; containers started through docker
+# run in docker's cgroups. MemoryHigh throttles before MemoryMax kills.
+MemoryHigh=256M
+MemoryMax=512M
+CPUQuota=50%
 TimeoutStartSec=5m
 TimeoutStopSec=2m

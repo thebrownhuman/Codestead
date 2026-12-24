@@ -18,4 +18,7 @@ PrivateTmp=true
 ProtectHome=true
 ProtectSystem=full
 UMask=0077
+# CPU limits only, so this job cannot starve the site.
+CPUWeight=20
+CPUQuota=100%
 TimeoutStartSec=4h
