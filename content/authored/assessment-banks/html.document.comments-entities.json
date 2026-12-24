@@ -187,7 +187,7 @@
           "id": "html.document.comments-entities.browser.hidden",
           "visibility": "hidden",
           "category": "boundary",
-          "stdin": "{\n  \"viewport\": {\n    \"width\": 320,\n    \"height\": 568\n  },\n  \"assertions\": [\n    {\n      \"description\": \"comment is present and contains no secret-like token\",\n      \"expression\": \"Array.from(document.body.childNodes).some(n=>n.nodeType===8) || document.documentElement.innerHTML.includes('Maintainer note')\",\n      \"expected\": true\n    }\n  ]\n}\n",
+          "stdin": "{\n  \"viewport\": {\n    \"width\": 320,\n    \"height\": 568\n  },\n  \"assertions\": [\n    {\n      \"description\": \"comment is present and contains no secret-like token\",\n      \"expression\": \"(()=>{const walker=document.createTreeWalker(document,NodeFilter.SHOW_COMMENT);const comments=[];while(walker.nextNode())comments.push(walker.currentNode.data);return comments.some(text=>text.trim().length>0)&&!comments.some(text=>/(?:password|passwd|api[_-]?key|secret|token)\\\\s*[:=]\\\\s*\\\\S/i.test(text))})()\",\n      \"expected\": true\n    }\n  ]\n}\n",
           "expectedStdout": "pass\n",
           "comparison": "exact",
           "critical": true

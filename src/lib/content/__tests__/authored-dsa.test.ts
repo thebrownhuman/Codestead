@@ -70,6 +70,23 @@ describe("DSA authored tranche", () => {
     }
   });
 
+  it("states the input bounds the parity kernels rely on in every parity prompt", async () => {
+    const authored = await new ContentRepository({ contentRoot }).getAuthoredContentSet();
+    const parityItems = authored.assessmentBanks
+      .filter((bank) => bank.courseId === "dsa")
+      .flatMap((bank) => bank.items)
+      .filter((item) => item.kind === "code" && item.parity);
+    expect(parityItems).toHaveLength(240);
+    for (const item of parityItems) {
+      expect(item.prompt, item.id).toContain("Input bounds: at most 512 integers in total; every count or size (n, m, k, rows, columns, capacity) is from 0 to 128");
+    }
+    expect(parityItems.filter((item) => item.prompt.includes("-1 when the capacity is below 1 or there are more keys than slots"))).toHaveLength(4);
+    expect(parityItems.filter((item) => item.prompt.includes("print -1 when the capacity is below 1."))).toHaveLength(4);
+    expect(parityItems.filter((item) => item.prompt.includes("target from 0 to 10000"))).toHaveLength(8);
+    expect(parityItems.filter((item) => item.prompt.includes("n from 0 to 90"))).toHaveLength(8);
+    expect(parityItems.filter((item) => item.prompt.includes("including any minus sign"))).toHaveLength(4);
+  });
+
   it("fails closed when a language or hidden parity test is missing", async () => {
     const repository = new ContentRepository({ contentRoot });
     const course = (await repository.getCourse("dsa"))!;

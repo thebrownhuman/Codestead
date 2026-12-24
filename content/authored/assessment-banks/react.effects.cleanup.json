@@ -182,7 +182,7 @@
           "id": "react.effects.cleanup.browser.visible",
           "visibility": "visible",
           "category": "normal",
-          "stdin": "{\n  \"viewport\": {\n    \"width\": 1024,\n    \"height\": 768\n  },\n  \"assertions\": [\n    {\n      \"description\": \"mounted listener responds once\",\n      \"expression\": \"(window.dispatchEvent(new Event('course-refresh')),true)\",\n      \"expected\": true\n    }\n  ],\n  \"actions\": [\n    {\n      \"type\": \"waitFor\",\n      \"expression\": \"document.querySelector('output')!==null\",\n      \"milliseconds\": 5000\n    }\n  ]\n}\n",
+          "stdin": "{\n  \"viewport\": {\n    \"width\": 1024,\n    \"height\": 768\n  },\n  \"assertions\": [\n    {\n      \"description\": \"listener responds exactly once after its dependency changes\",\n      \"expression\": \"document.querySelector('output')?.textContent\",\n      \"expected\": \"Events 1\"\n    }\n  ],\n  \"actions\": [\n    {\n      \"type\": \"waitFor\",\n      \"expression\": \"document.querySelector('output')!==null\",\n      \"milliseconds\": 5000\n    },\n    {\n      \"type\": \"fill\",\n      \"selector\": \"input\",\n      \"value\": \"CSS\"\n    },\n    {\n      \"type\": \"waitFor\",\n      \"expression\": \"document.title==='Topic: CSS'\",\n      \"milliseconds\": 5000\n    },\n    {\n      \"type\": \"evaluate\",\n      \"expression\": \"window.dispatchEvent(new Event('course-refresh'))\"\n    },\n    {\n      \"type\": \"wait\",\n      \"milliseconds\": 50\n    }\n  ]\n}\n",
           "expectedStdout": "pass\n",
           "comparison": "exact",
           "critical": true

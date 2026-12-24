@@ -309,8 +309,8 @@ export const C_CPP_NEW_EXECUTABLE_SPECS: Readonly<Record<string, CCppExecutableS
     "private invariant protected by public operations",
     "Implement Account with a private nonnegative balance, deposit and withdraw operations that reject negative amounts and overdrafts, then print the resulting balance or rejected.",
     `#include <iostream>\n\nclass Account {\n    long long balance_;\npublic:\n    explicit Account(long long balance);\n    bool apply(long long amount);\n    long long balance() const;\n};\n\nint main() {\n    // read initial balance and signed transaction\n}\n`,
-    `#include <iostream>\n\nclass Account {\n    long long balance_;\npublic:\n    explicit Account(long long balance) : balance_(balance >= 0 ? balance : 0) {}\n    bool apply(long long amount) { if (amount < 0 && -amount > balance_) return false; balance_ += amount; return true; }\n    long long balance() const { return balance_; }\n};\n\nint main() {\n    long long initial{}, transaction{};\n    if (!(std::cin >> initial >> transaction) || initial < 0) return 1;\n    Account account(initial);\n    if (!account.apply(transaction)) std::cout << "rejected\\n";\n    else std::cout << account.balance() << '\\n';\n}\n`,
-    [["100 -30\n", "70\n", "normal"], ["0 0\n", "0\n", "boundary"], ["10 -11\n", "rejected\n", "boundary"]],
+    `#include <iostream>\n\nclass Account {\n    long long balance_;\npublic:\n    explicit Account(long long balance) : balance_(balance >= 0 ? balance : 0) {}\n    bool apply(long long amount) { if (amount < 0 && amount < -balance_) return false; balance_ += amount; return true; }\n    long long balance() const { return balance_; }\n};\n\nint main() {\n    long long initial{}, transaction{};\n    if (!(std::cin >> initial >> transaction) || initial < 0) return 1;\n    Account account(initial);\n    if (!account.apply(transaction)) std::cout << "rejected\\n";\n    else std::cout << account.balance() << '\\n';\n}\n`,
+    [["100 -30\n", "70\n", "normal"], ["0 0\n", "0\n", "boundary"], ["10 -11\n", "rejected\n", "boundary"], ["5 -9223372036854775808\n", "rejected\n", "boundary"]],
   ),
   "cpp.classes.construction": define(
     "cpp.classes.construction",
@@ -395,10 +395,10 @@ export const C_CPP_NEW_EXECUTABLE_SPECS: Readonly<Record<string, CCppExecutableS
   "cpp.polymorphism.slicing-casts": define(
     "cpp.polymorphism.slicing-casts",
     "reference-preserved dynamic type and checked downcast",
-    "Pass a Dog through an Animal reference without slicing, use dynamic_cast to check the derived type, and print dog plus its age when the cast succeeds.",
-    `#include <iostream>\n\nclass Animal { public: virtual ~Animal() = default; };\nclass Dog : public Animal { /* age */ };\n\nint main() {\n    // bind base reference and perform checked cast\n}\n`,
-    `#include <iostream>\n\nclass Animal { public: virtual ~Animal() = default; };\nclass Dog : public Animal { int age_; public: explicit Dog(int age) : age_(age) {} int age() const { return age_; } };\n\nint main() {\n    int age{};\n    if (!(std::cin >> age)) return 1;\n    Dog dog(age);\n    Animal& animal = dog;\n    if (const auto* derived = dynamic_cast<const Dog*>(&animal)) std::cout << "dog " << derived->age() << '\\n';\n    else std::cout << "not-dog\\n";\n}\n`,
-    [["5\n", "dog 5\n", "normal"], ["0\n", "dog 0\n", "boundary"], ["-1\n", "dog -1\n", "boundary"]],
+    "Read an animal kind (dog or cat) and an age, pass the object through an Animal reference without slicing, use dynamic_cast to check whether it is a Dog, and print dog plus its age when the cast succeeds or not-dog when it fails.",
+    `#include <iostream>\n#include <string>\n\nclass Animal { public: virtual ~Animal() = default; };\nclass Dog : public Animal { /* age */ };\nclass Cat : public Animal {};\n\nint main() {\n    // read kind and age, bind a base reference and perform the checked cast\n}\n`,
+    `#include <iostream>\n#include <string>\n\nclass Animal { public: virtual ~Animal() = default; };\nclass Dog : public Animal { int age_; public: explicit Dog(int age) : age_(age) {} int age() const { return age_; } };\nclass Cat : public Animal {};\n\nvoid describe(const Animal& animal) {\n    if (const auto* derived = dynamic_cast<const Dog*>(&animal)) std::cout << "dog " << derived->age() << '\\n';\n    else std::cout << "not-dog\\n";\n}\n\nint main() {\n    std::string kind;\n    int age{};\n    if (!(std::cin >> kind >> age)) return 1;\n    if (kind == "dog") { Dog dog(age); describe(dog); }\n    else if (kind == "cat") { Cat cat; describe(cat); }\n    else return 1;\n}\n`,
+    [["dog 5\n", "dog 5\n", "normal"], ["dog 0\n", "dog 0\n", "boundary"], ["cat 3\n", "not-dog\n", "boundary"]],
   ),
   "cpp.containers.associative": define(
     "cpp.containers.associative",
@@ -485,7 +485,7 @@ export const C_CPP_NEW_EXECUTABLE_SPECS: Readonly<Record<string, CCppExecutableS
     "embedded boundary assertions plus observable classification",
     "Implement is_even, keep the supplied embedded checks for zero, negative, odd, and even values, then classify one input as even or odd only after the checks pass.",
     `#include <array>\n#include <iostream>\n\nbool is_even(long long value) {\n    // implement\n}\n\nint main() {\n    // retain embedded boundary checks, then classify input\n}\n`,
-    `#include <array>\n#include <iostream>\n\nbool is_even(long long value) { return value % 2 == 0; }\n\nint main() {\n    const std::array<std::pair<long long, bool>, 4> checks{{{0, true}, {-2, true}, {1, false}, {7, false}}};\n    for (const auto& [input, expected] : checks) if (is_even(input) != expected) return 2;\n    long long value{};\n    if (!(std::cin >> value)) return 1;\n    std::cout << (is_even(value) ? "even" : "odd") << '\\n';\n}\n`,
+    `#include <array>\n#include <iostream>\n#include <utility>\n\nbool is_even(long long value) { return value % 2 == 0; }\n\nint main() {\n    const std::array<std::pair<long long, bool>, 4> checks{{{0, true}, {-2, true}, {1, false}, {7, false}}};\n    for (const auto& [input, expected] : checks) if (is_even(input) != expected) return 2;\n    long long value{};\n    if (!(std::cin >> value)) return 1;\n    std::cout << (is_even(value) ? "even" : "odd") << '\\n';\n}\n`,
     [["8\n", "even\n", "normal"], ["0\n", "even\n", "boundary"], ["-3\n", "odd\n", "boundary"]],
   ),
 };

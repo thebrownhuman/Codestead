@@ -1,3 +1,4 @@
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,7 +15,7 @@ static void print_values(const long long *a, int n) {
     for (int i = 0; i < n; ++i) printf("%s%lld", i ? " " : "", a[i]);
     putchar('\n');
 }
-static long long fib(int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
+static long long fib(int n) { long long a = 0, b = 1; for (int i = 0; i < n; ++i) { long long c = a + b; a = b; b = c; } return a; }
 static long long gcd_ll(long long a, long long b) {
     if (a < 0) a = -a; if (b < 0) b = -b;
     while (b) { long long t = a % b; a = b; b = t; }
@@ -81,8 +82,8 @@ int main(void) {
         else { int balance = 0, ok = 1; for (int i = 0; i < n; ++i) { balance += (int)t[1 + i]; if (balance < 0) ok = 0; } printf("%d\n", ok && balance == 0); }
     } else if (group == 4) {
         if (variant == 0) { int n = (int)t[0], ok = 1; for (int i = 0; i < n; ++i) for (int j = i + 1; j < n; ++j) if (t[1 + 2*i] == t[1 + 2*j] && t[2 + 2*i] != t[2 + 2*j]) ok = 0; printf("%d\n", ok); }
-        else if (variant == 1) { int cap = (int)t[0], n = (int)t[1], used[MAXN] = {0}, collisions = 0; for (int i = 0; i < n; ++i) { int p = (int)((t[2+i] % cap + cap) % cap); while (used[p]) { ++collisions; p = (p + 1) % cap; } used[p] = 1; } printf("%d\n", collisions); }
-        else if (variant == 2) { long long cap = t[0], n = t[1]; while (n * 4 > cap * 3) cap *= 2; printf("%lld\n", cap); }
+        else if (variant == 1) { long long cap = t[0], n = t[1]; if (cap < 1 || n > cap) { puts("-1"); return 0; } char *used = (char *)calloc((size_t)cap, 1); if (!used) return 1; int collisions = 0; for (long long i = 0; i < n; ++i) { long long p = (t[2+i] % cap + cap) % cap; while (used[p]) { ++collisions; p = (p + 1) % cap; } used[p] = 1; } free(used); printf("%d\n", collisions); }
+        else if (variant == 2) { long long cap = t[0], n = t[1]; if (cap < 1) { puts("-1"); return 0; } while (n * 4 > cap * 3) cap *= 2; printf("%lld\n", cap); }
         else { int n = (int)t[0], best = 0; long long bestv = 0; for (int i = 0; i < n; ++i) { int c = 0; for (int j = 0; j < n; ++j) if (t[1+i] == t[1+j]) ++c; if (c > best || (c == best && t[1+i] < bestv)) { best = c; bestv = t[1+i]; } } printf("%lld\n", bestv); }
     } else if (group == 5) {
         int n = (int)t[0];
@@ -94,7 +95,7 @@ int main(void) {
         else if (variant == 2) printf("%lld\n", fib((int)t[0]));
         else { int n = (int)t[0]; long long best = t[1]; for (int i = 1; i < n; ++i) if (t[1+i] > best) best = t[1+i]; printf("%lld\n", best); }
     } else if (group == 7) {
-        if (variant == 3) { int n = (int)t[0], digits = (int)t[1], c = 0; long long p10 = 1; while (digits >= p10) p10 *= 10; for (int i = 0; i < n; ++i) { long long x = t[2+i]; while (x >= p10) x /= 10; if (x == digits) ++c; } printf("%d\n", c); }
+        if (variant == 3) { int n = (int)t[0], c = 0; char prefix[32], key[32]; snprintf(prefix, sizeof prefix, "%lld", t[1]); size_t length = strlen(prefix); for (int i = 0; i < n; ++i) { snprintf(key, sizeof key, "%lld", t[2+i]); if (strncmp(key, prefix, length) == 0) ++c; } printf("%d\n", c); }
         else { int n = (int)t[0]; if (variant == 0) printf("%d\n", tree_height(t+1, n, 0)); else if (variant == 1) { preorder(t+1, n, 0, out, &outn); print_values(out, outn); } else printf("%d\n", bst_valid(t+1, n, 0, -INF, INF)); }
     } else if (group == 8) {
         int n = (int)t[0], offset = variant == 2 ? 2 : 1, k = variant == 2 ? (int)t[1] : 0; for (int i = 0; i < n; ++i) out[i] = t[offset+i];
@@ -116,9 +117,9 @@ int main(void) {
         int n=(int)t[0],m=(int)t[1],pos=2,cycles=0;for(int i=0;i<n;++i){parent[i]=i;size_set[i]=1;}for(int i=0;i<m;++i){int a=(int)t[pos++],b=(int)t[pos++];if(!unite(a,b))++cycles;}int comps=0,best=0;for(int i=0;i<n;++i)if(find_set(i)==i){++comps;if(size_set[i]>best)best=size_set[i];}if(variant==0)printf("%d\n",comps);else if(variant==1)printf("%d\n",best);else if(variant==2){int depth=0;for(int i=0;i<n;++i)if(parent[i]!=i)depth=1;printf("%d\n",depth);}else printf("%d\n",cycles);
     } else if (group == 12) {
         if(variant==0){int n=(int)t[0];long long pairs[MAXN][2];for(int i=0;i<n;++i){pairs[i][0]=t[1+2*i];pairs[i][1]=t[2+2*i];}for(int i=0;i<n;++i)for(int j=i+1;j<n;++j)if(pairs[j][1]<pairs[i][1]){long long a=pairs[i][0],b=pairs[i][1];pairs[i][0]=pairs[j][0];pairs[i][1]=pairs[j][1];pairs[j][0]=a;pairs[j][1]=b;}int c=0;long long end=-INF;for(int i=0;i<n;++i)if(pairs[i][0]>=end){++c;end=pairs[i][1];}printf("%d\n",c);}
-        else if(variant==1){int n=(int)t[0],target=(int)t[1],possible[2048]={0};possible[0]=1;for(int i=0;i<n;++i)for(int s=target;s>=t[2+i];--s)if(possible[s-t[2+i]])possible[s]=1;printf("%d\n",possible[target]);}
+        else if(variant==1){int n=(int)t[0],target=(int)t[1];if(target<0){puts("0");return 0;}char*possible=(char*)calloc((size_t)target+1,1);if(!possible)return 1;possible[0]=1;for(int i=0;i<n;++i)for(int s=target;s>=t[2+i];--s)if(possible[s-t[2+i]])possible[s]=1;printf("%d\n",possible[target]);free(possible);}
         else if(variant==2)printf("%lld\n",fib((int)t[0]));
-        else{int n=(int)t[0],target=(int)t[1],dp[2048];for(int s=0;s<=target;++s)dp[s]=s?9999:0;for(int s=1;s<=target;++s)for(int i=0;i<n;++i)if(t[2+i]<=s&&dp[s-(int)t[2+i]]+1<dp[s])dp[s]=dp[s-(int)t[2+i]]+1;printf("%d\n",dp[target]>=9999?-1:dp[target]);}
+        else{int n=(int)t[0],target=(int)t[1];if(target<0){puts("-1");return 0;}int*dp=(int*)malloc(((size_t)target+1)*sizeof*dp);if(!dp)return 1;for(int s=0;s<=target;++s)dp[s]=s?INT_MAX:0;for(int s=1;s<=target;++s)for(int i=0;i<n;++i)if(t[2+i]<=s&&dp[s-(int)t[2+i]]!=INT_MAX&&dp[s-(int)t[2+i]]+1<dp[s])dp[s]=dp[s-(int)t[2+i]]+1;printf("%d\n",dp[target]==INT_MAX?-1:dp[target]);free(dp);}
     } else if (group == 13) {
         int n=(int)t[0];
         if(variant==0){long long target=t[1];int ok=0;for(int i=0;i<n;++i)for(int j=i+1;j<n;++j)if(t[2+i]+t[2+j]==target)ok=1;printf("%d\n",ok);}

@@ -8,13 +8,13 @@
     "justifiedNonCodeSkills": 10,
     "newExecutableSpecs": 54,
     "retainedExecutableSpecs": 12,
-    "totalCases": 199,
+    "totalCases": 200,
     "visibleCases": 66,
-    "hiddenCases": 133,
-    "hiddenBoundaryCases": 120,
+    "hiddenCases": 134,
+    "hiddenBoundaryCases": 121,
     "selectedItems": 66,
-    "executedCases": 199,
-    "passedCases": 199,
+    "executedCases": 200,
+    "passedCases": 200,
     "failedCases": 0
   },
   "executionPolicy": {
@@ -81,7 +81,7 @@
     "cpp": {
       "skills": 40,
       "executable": 35,
-      "cases": 106
+      "cases": 107
     }
   },
   "skillCoverage": [
@@ -627,11 +627,11 @@
       "classification": "executable",
       "codeItemId": "cpp.classes.encapsulation.code.apply",
       "facet": "private invariant protected by public operations",
-      "caseCount": 3,
+      "caseCount": 4,
       "visibleCases": 1,
-      "hiddenCases": 2,
-      "hiddenBoundaryCases": 2,
-      "sourceHash": "sha256:01f4142aca41ace4fe9f888675d360b5f6197d4b834c2e0c0bfb0f56e1bfa6a9"
+      "hiddenCases": 3,
+      "hiddenBoundaryCases": 3,
+      "sourceHash": "sha256:cd4d57919a67e5417957b39a9669b81c02485b1abf01e8fbcdbff5f669228e54"
     },
     {
       "skillId": "cpp.classes.construction",
@@ -763,7 +763,7 @@
       "visibleCases": 1,
       "hiddenCases": 2,
       "hiddenBoundaryCases": 2,
-      "sourceHash": "sha256:f691f3b0ef14550994087eea4ff43a16d3806acacfec3017b7e93eb0ccd643dd"
+      "sourceHash": "sha256:10f0a199f6e0ab2864b60f721ffb00746a540fcc27a9aab5e30cd4e9b7d64495"
     },
     {
       "skillId": "cpp.containers.sequence",
@@ -931,7 +931,7 @@
       "visibleCases": 1,
       "hiddenCases": 2,
       "hiddenBoundaryCases": 2,
-      "sourceHash": "sha256:0d82462582bc12d178617efc71d661497336b7ab783feec9fc126d2381d75abc"
+      "sourceHash": "sha256:144d75cac1a251901c70cac4e9b5841f11c08f360186191a29f5ad80fd23c015"
     },
     {
       "skillId": "cpp.quality.build",
@@ -2067,7 +2067,7 @@
       "visibility": "visible",
       "category": "normal",
       "status": "passed",
-      "sourceHash": "sha256:01f4142aca41ace4fe9f888675d360b5f6197d4b834c2e0c0bfb0f56e1bfa6a9"
+      "sourceHash": "sha256:cd4d57919a67e5417957b39a9669b81c02485b1abf01e8fbcdbff5f669228e54"
     },
     {
       "itemId": "cpp.classes.encapsulation.code.apply",
@@ -2077,7 +2077,7 @@
       "visibility": "hidden",
       "category": "boundary",
       "status": "passed",
-      "sourceHash": "sha256:01f4142aca41ace4fe9f888675d360b5f6197d4b834c2e0c0bfb0f56e1bfa6a9"
+      "sourceHash": "sha256:cd4d57919a67e5417957b39a9669b81c02485b1abf01e8fbcdbff5f669228e54"
     },
     {
       "itemId": "cpp.classes.encapsulation.code.apply",
@@ -2087,7 +2087,17 @@
       "visibility": "hidden",
       "category": "boundary",
       "status": "passed",
-      "sourceHash": "sha256:01f4142aca41ace4fe9f888675d360b5f6197d4b834c2e0c0bfb0f56e1bfa6a9"
+      "sourceHash": "sha256:cd4d57919a67e5417957b39a9669b81c02485b1abf01e8fbcdbff5f669228e54"
+    },
+    {
+      "itemId": "cpp.classes.encapsulation.code.apply",
+      "skillId": "cpp.classes.encapsulation",
+      "language": "cpp",
+      "testId": "cpp-classes-encapsulation-case-4",
+      "visibility": "hidden",
+      "category": "boundary",
+      "status": "passed",
+      "sourceHash": "sha256:cd4d57919a67e5417957b39a9669b81c02485b1abf01e8fbcdbff5f669228e54"
     },
     {
       "itemId": "cpp.classes.operators.code.apply",
@@ -2647,7 +2657,7 @@
       "visibility": "visible",
       "category": "normal",
       "status": "passed",
-      "sourceHash": "sha256:f691f3b0ef14550994087eea4ff43a16d3806acacfec3017b7e93eb0ccd643dd"
+      "sourceHash": "sha256:10f0a199f6e0ab2864b60f721ffb00746a540fcc27a9aab5e30cd4e9b7d64495"
     },
     {
       "itemId": "cpp.polymorphism.slicing-casts.code.apply",
@@ -2657,7 +2667,7 @@
       "visibility": "hidden",
       "category": "boundary",
       "status": "passed",
-      "sourceHash": "sha256:f691f3b0ef14550994087eea4ff43a16d3806acacfec3017b7e93eb0ccd643dd"
+      "sourceHash": "sha256:10f0a199f6e0ab2864b60f721ffb00746a540fcc27a9aab5e30cd4e9b7d64495"
     },
     {
       "itemId": "cpp.polymorphism.slicing-casts.code.apply",
@@ -2667,7 +2677,7 @@
       "visibility": "hidden",
       "category": "boundary",
       "status": "passed",
-      "sourceHash": "sha256:f691f3b0ef14550994087eea4ff43a16d3806acacfec3017b7e93eb0ccd643dd"
+      "sourceHash": "sha256:10f0a199f6e0ab2864b60f721ffb00746a540fcc27a9aab5e30cd4e9b7d64495"
     },
     {
       "itemId": "cpp.polymorphism.virtual.code.apply",
@@ -2737,7 +2747,7 @@
       "visibility": "visible",
       "category": "normal",
       "status": "passed",
-      "sourceHash": "sha256:0d82462582bc12d178617efc71d661497336b7ab783feec9fc126d2381d75abc"
+      "sourceHash": "sha256:144d75cac1a251901c70cac4e9b5841f11c08f360186191a29f5ad80fd23c015"
     },
     {
       "itemId": "cpp.quality.tests.code.apply",
@@ -2747,7 +2757,7 @@
       "visibility": "hidden",
       "category": "boundary",
       "status": "passed",
-      "sourceHash": "sha256:0d82462582bc12d178617efc71d661497336b7ab783feec9fc126d2381d75abc"
+      "sourceHash": "sha256:144d75cac1a251901c70cac4e9b5841f11c08f360186191a29f5ad80fd23c015"
     },
     {
       "itemId": "cpp.quality.tests.code.apply",
@@ -2757,7 +2767,7 @@
       "visibility": "hidden",
       "category": "boundary",
       "status": "passed",
-      "sourceHash": "sha256:0d82462582bc12d178617efc71d661497336b7ab783feec9fc126d2381d75abc"
+      "sourceHash": "sha256:144d75cac1a251901c70cac4e9b5841f11c08f360186191a29f5ad80fd23c015"
     },
     {
       "itemId": "cpp.resources.exceptions.code.apply",
