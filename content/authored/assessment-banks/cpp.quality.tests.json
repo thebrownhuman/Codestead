@@ -206,7 +206,7 @@
         }
       ],
       "answer": {
-        "referenceSolution": "#include <array>\n#include <iostream>\n\nbool is_even(long long value) { return value % 2 == 0; }\n\nint main() {\n    const std::array<std::pair<long long, bool>, 4> checks{{{0, true}, {-2, true}, {1, false}, {7, false}}};\n    for (const auto& [input, expected] : checks) if (is_even(input) != expected) return 2;\n    long long value{};\n    if (!(std::cin >> value)) return 1;\n    std::cout << (is_even(value) ? \"even\" : \"odd\") << '\\n';\n}\n",
+        "referenceSolution": "#include <array>\n#include <iostream>\n#include <utility>\n\nbool is_even(long long value) { return value % 2 == 0; }\n\nint main() {\n    const std::array<std::pair<long long, bool>, 4> checks{{{0, true}, {-2, true}, {1, false}, {7, false}}};\n    for (const auto& [input, expected] : checks) if (is_even(input) != expected) return 2;\n    long long value{};\n    if (!(std::cin >> value)) return 1;\n    std::cout << (is_even(value) ? \"even\" : \"odd\") << '\\n';\n}\n",
         "explanation": "The reference solution exercises embedded boundary assertions plus observable classification under the bounded deterministic contract; it remains an AI-assisted draft pending human review."
       }
     }

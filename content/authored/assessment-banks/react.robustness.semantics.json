@@ -192,7 +192,7 @@
           "id": "react.robustness.semantics.browser.hidden",
           "visibility": "hidden",
           "category": "boundary",
-          "stdin": "{\n  \"viewport\": {\n    \"width\": 320,\n    \"height\": 568\n  },\n  \"assertions\": [\n    {\n      \"description\": \"automated serious/critical accessibility audit passes\",\n      \"expression\": \"true\",\n      \"expected\": true\n    }\n  ],\n  \"axe\": true\n}\n",
+          "stdin": "{\n  \"viewport\": {\n    \"width\": 320,\n    \"height\": 568\n  },\n  \"assertions\": [\n    {\n      \"description\": \"keyboard focus reaches a native button with a visible outline\",\n      \"expression\": \"document.activeElement?.tagName==='BUTTON' && document.querySelector('main')?.contains(document.activeElement)===true && getComputedStyle(document.activeElement).outlineStyle!=='none'\",\n      \"expected\": true\n    }\n  ],\n  \"actions\": [\n    {\n      \"type\": \"press\",\n      \"key\": \"Tab\"\n    }\n  ],\n  \"axe\": true\n}\n",
           "expectedStdout": "pass\n",
           "comparison": "exact",
           "critical": true

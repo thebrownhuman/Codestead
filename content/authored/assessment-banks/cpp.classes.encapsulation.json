@@ -203,10 +203,19 @@
           "expectedStdout": "rejected\n",
           "comparison": "exact",
           "critical": true
+        },
+        {
+          "id": "cpp-classes-encapsulation-case-4",
+          "visibility": "hidden",
+          "category": "boundary",
+          "stdin": "5 -9223372036854775808\n",
+          "expectedStdout": "rejected\n",
+          "comparison": "exact",
+          "critical": true
         }
       ],
       "answer": {
-        "referenceSolution": "#include <iostream>\n\nclass Account {\n    long long balance_;\npublic:\n    explicit Account(long long balance) : balance_(balance >= 0 ? balance : 0) {}\n    bool apply(long long amount) { if (amount < 0 && -amount > balance_) return false; balance_ += amount; return true; }\n    long long balance() const { return balance_; }\n};\n\nint main() {\n    long long initial{}, transaction{};\n    if (!(std::cin >> initial >> transaction) || initial < 0) return 1;\n    Account account(initial);\n    if (!account.apply(transaction)) std::cout << \"rejected\\n\";\n    else std::cout << account.balance() << '\\n';\n}\n",
+        "referenceSolution": "#include <iostream>\n\nclass Account {\n    long long balance_;\npublic:\n    explicit Account(long long balance) : balance_(balance >= 0 ? balance : 0) {}\n    bool apply(long long amount) { if (amount < 0 && amount < -balance_) return false; balance_ += amount; return true; }\n    long long balance() const { return balance_; }\n};\n\nint main() {\n    long long initial{}, transaction{};\n    if (!(std::cin >> initial >> transaction) || initial < 0) return 1;\n    Account account(initial);\n    if (!account.apply(transaction)) std::cout << \"rejected\\n\";\n    else std::cout << account.balance() << '\\n';\n}\n",
         "explanation": "The reference solution exercises private invariant protected by public operations under the bounded deterministic contract; it remains an AI-assisted draft pending human review."
       }
     }
