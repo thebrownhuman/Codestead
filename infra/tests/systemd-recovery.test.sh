@@ -663,7 +663,7 @@ expect_directive \
   "$retention_unit" \
   Service \
   ExecStart \
-  '/usr/bin/docker compose --env-file /etc/learncoding/compose.env -f /opt/learncoding/compose.yaml --profile operations run --rm --no-deps lifecycle' \
+  '/usr/bin/env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin DOCKER_CONFIG=/nonexistent DOCKER_HOST=unix:///var/run/docker.sock COMPOSE_PROJECT_NAME=learncoding COMPOSE_PROFILES= /usr/bin/docker compose --project-name learncoding --env-file /etc/learncoding/compose.env -f /opt/learncoding/compose.yaml --profile operations run --rm --no-deps lifecycle' \
   'Retention must use explicit Compose inputs and the isolated lifecycle invocation'
 if grep -Eq -- '20[0-9]{2}-[0-9]{2}-[0-9]{2}[.]v[0-9]+' "$retention_unit"; then
   fail 'Retention systemd unit must consume the versioned Compose lifecycle command instead of duplicating its token'
@@ -794,8 +794,8 @@ if expect_required_file "$ingress_recovery_service"; then
     '/usr/bin/env PATH=/usr/sbin:/usr/bin:/sbin:/bin /usr/bin/bash /opt/learncoding/infra/ops/recover-production-ingress.sh' \
     'Ingress recovery must invoke the fixed-PATH reviewed recovery authority'
   expect_directive \
-    "$ingress_recovery_service" Service TimeoutStartSec 90s \
-    'Ingress recovery must remain bounded to ninety seconds'
+    "$ingress_recovery_service" Service TimeoutStartSec 180s \
+    'Ingress recovery must remain bounded to 180 seconds'
 fi
 if expect_required_file "$ingress_recovery_timer"; then
   expect_canonical_systemd_file "$ingress_recovery_timer"

@@ -55,6 +55,22 @@ class IngressControlCliTests(unittest.TestCase):
         self.assertEqual(self.run_cli("status", "--now", "101").stdout, "recovery-wait:29\n")
         self.assertEqual(self.run_cli("status", "--now", "130").stdout, "recovery-ready:1\n")
 
+    def test_cli_probe_streak_and_slow_exhausted_retry_tokens(self) -> None:
+        for now, expected in ((100, "probe-failure:1\n"), (160, "probe-failure:2\n"), (220, "probe-failure:3\n")):
+            result = self.run_cli("record-probe-failure", "--now", str(now))
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected, ""))
+        self.assertEqual(self.run_cli("status", "--now", "220").stdout, "clear\n")
+        reset = self.run_cli("reset-probe-failures")
+        self.assertEqual((reset.returncode, reset.stdout, reset.stderr), (0, "", ""))
+        for now in ("0", "30", "90", "210"):
+            self.assertEqual(self.run_cli("record-failure", "--now", now).returncode, 0)
+        self.assertEqual(self.run_cli("record-failure", "--now", "450").stdout, "recovery-exhausted\n")
+        self.assertEqual(self.run_cli("status", "--now", "4049").stdout, "recovery-exhausted\n")
+        self.assertEqual(self.run_cli("status", "--now", "4050").stdout, "recovery-exhausted-ready\n")
+        self.assertEqual(self.run_cli("record-failure", "--now", "4050").stdout, "recovery-exhausted-wait:3600\n")
+        self.assertEqual(self.run_cli("record-success").returncode, 0)
+        self.assertEqual(self.run_cli("status", "--now", "4050").stdout, "clear\n")
+
     def test_cli_quarantine_blocks_recovery_mutation(self) -> None:
         self.assertEqual(self.run_cli("quarantine-create").returncode, 0)
         blocked = self.run_cli("record-failure", "--now", "100")

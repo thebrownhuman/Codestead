@@ -13,7 +13,29 @@ Group=root
 WorkingDirectory=/opt/learncoding
 EnvironmentFile=/etc/learncoding/compose.env
 ExecStart=/usr/bin/env PATH=/usr/sbin:/usr/bin:/sbin:/bin /usr/bin/bash /opt/learncoding/infra/ops/recover-production-ingress.sh
-TimeoutStartSec=90s
+# No MemoryDenyWriteExecute: start-production-stack.sh runs node, whose JIT needs W+X memory.
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHome=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectSystem=full
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+UMask=0077
+# Limits cover this unit's own processes; containers started through docker
+# run in docker's cgroups. MemoryHigh throttles before MemoryMax kills.
+MemoryHigh=512M
+MemoryMax=1G
+CPUQuota=200%
+TimeoutStartSec=180s
 Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=6

@@ -131,8 +131,11 @@ shift 7
 if [[ "$*" == 'ps --services --status running cloudflared' ]]; then
   printf '%s\n' docker:probe:tunnel >>"$FAKE_TRACE"
   [[ "${FAKE_PROBE_SUCCEEDS:-true}" == true ]] || exit 70
-  [[ "${FAKE_TUNNEL_RUNNING:-false}" == true ]] && printf '%s\n' cloudflared
-  exit
+  # Like real Compose: a stopped service is an empty list with exit status 0.
+  if [[ "${FAKE_TUNNEL_RUNNING:-false}" == true ]]; then
+    printf '%s\n' cloudflared
+  fi
+  exit 0
 fi
 exit 64
 EOF
@@ -221,10 +224,36 @@ run_recovery() {
 }
 trace_count() { grep -Fxc -- "$1" "$work/trace" 2>/dev/null || true; }
 assert_stopped() { grep -Fq 'docker:stop:' "$work/trace" || fail "$1 did not quarantine the tunnel"; }
+assert_not_stopped() {
+  ! grep -Fq 'docker:stop:' "$work/trace" || fail "$1 stopped the tunnel"
+  [[ "$(trace_count guarded:start)" == 0 && "$(trace_count control:record-failure)" == 0 ]] || fail "$1 started recovery"
+}
+# Two earlier failed probes in a row, so the next failed probe is the third.
+seed_probe_streak() {
+  control record-probe-failure --now "$(($1 - 120))" >/dev/null
+  control record-probe-failure --now "$(($1 - 60))" >/dev/null
+}
+probe_streak() {
+  if [[ -e "$work/control/probe-failures.env" ]]; then
+    sed -n 's/^consecutive_failures=//p' "$work/control/probe-failures.env"
+  else
+    printf '0\n'
+  fi
+}
 
+# A slow Docker daemon is a failed probe, not proof that the site is down: the
+# first two in a row leave the tunnel alone; the third fails closed as before.
 reset_control
 run_recovery 50 false one
-(( result != 0 )) || fail 'Docker unavailability must fail closed when a tunnel cannot be proven down'
+(( result == 0 )) || fail 'one Docker probe timeout was not timer-safe'
+assert_not_stopped 'first Docker probe timeout'
+[[ "$(probe_streak)" == 1 ]] || fail 'first Docker probe timeout was not counted'
+run_recovery 110 false one
+(( result == 0 )) || fail 'second Docker probe timeout was not timer-safe'
+assert_not_stopped 'second Docker probe timeout'
+[[ "$(probe_streak)" == 2 ]] || fail 'second Docker probe timeout was not counted'
+run_recovery 170 false one
+(( result != 0 )) || fail 'third Docker probe timeout in a row must fail closed'
 [[ "$(trace_count control:record-failure)" == 0 ]] || fail 'Docker deferral mutated recovery state'
 assert_stopped 'Docker unavailability cleanup'
 
@@ -265,6 +294,28 @@ run_recovery 800 true one false false true
 [[ "$(trace_count guarded:start)" == 0 && "$(trace_count control:record-failure)" == 0 ]] || fail 'post-exhaustion invocation attempted recovery'
 assert_stopped post-exhaustion
 
+# Exhaustion alerts once (the failing fifth run above); later slow retries are
+# quiet: a failed hourly retry exits 0 and waits another hour.
+run_recovery 4150 true one false false false
+(( result == 0 )) || fail 'failed slow retry after exhaustion alerted again'
+[[ "$(trace_count guarded:start)" == 1 && "$(trace_count control:record-failure)" == 1 ]] || fail 'slow retry after exhaustion did not run exactly one guarded attempt'
+assert_stopped 'failed slow retry'
+[[ "$(control status --now 7749)" == recovery-exhausted ]] || fail 'failed slow retry did not wait another hour'
+[[ "$(control status --now 7750)" == recovery-exhausted-ready ]] || fail 'failed slow retry was not rescheduled an hour later'
+run_recovery 7750 true zero false false true
+(( result == 0 )) || fail 'successful slow retry failed'
+[[ "$(trace_count guarded:start)" == 1 && "$(trace_count control:record-success)" == 1 ]] || fail 'successful slow retry evidence drifted'
+[[ "$(control status --now 7750)" == clear ]] || fail 'successful slow retry did not clear exhaustion'
+
+# An exhausted marker written before the upgrade (no time in it) is retried, not rejected.
+reset_control
+printf '%s\n' codestead-ingress-recovery-exhausted-v1 >"$work/control/recovery-exhausted"
+chmod 0600 "$work/control/recovery-exhausted"
+run_recovery 600 true zero false false false
+(( result == 0 )) || fail 'legacy exhausted marker retry was not quiet'
+[[ "$(trace_count guarded:start)" == 1 && "$(trace_count control:record-failure)" == 1 ]] || fail 'legacy exhausted marker was not retried'
+[[ "$(control status --now 600)" == recovery-exhausted ]] || fail 'legacy exhausted marker retry was not rescheduled'
+
 reset_control
 [[ "$(control status --now 900)" == clear ]] || fail 'explicit reset did not clear exhaustion'
 run_recovery 900 true zero false false true
@@ -303,8 +354,10 @@ grep -Fq 'recovery clock regressed under the release lock' "$work/stderr" \
 assert_stopped 'regressing recovery clock cleanup'
 
 reset_control
+control record-probe-failure --now 990 >/dev/null
 run_recovery 1000 true one true true false
 (( result == 0 )) || fail 'healthy fast path failed'
+[[ "$(probe_streak)" == 0 ]] || fail 'healthy probe did not reset the failed-probe count'
 [[ "$(trace_count smoke:internal)" == 1 && "$(trace_count smoke:public)" == 1 ]] || fail 'healthy path did not prove both phases'
 [[ "$(trace_count guarded:start)" == 0 && "$(trace_count control:record-success)" == 0 && "$(trace_count docker:stop:aaaaaaaaaaaa)" == 0 ]] || fail 'healthy path was not a true no-op'
 run_recovery 1001 true one true true false
@@ -364,11 +417,71 @@ lock_holder_pid=
 [[ "$(trace_count guarded:start)" == 0 && "$(trace_count control:record-failure)" == 0 && "$(trace_count docker:stop:aaaaaaaaaaaa)" == 0 ]] || fail 'concurrent timer ticks interfered with the normal start transaction'
 [[ "$(control status --now 1050)" == clear ]] || fail 'concurrent timer ticks mutated recovery state'
 
+# A failed probe while a release owns the lock is neither counted nor acted on.
+reset_control
+seed_probe_streak 1060
+rm -f "$lock_ready"
+(
+  trap - EXIT HUP INT TERM
+  exec 9<>"$work/run/codestead-release.lock"
+  /usr/bin/flock --exclusive 9
+  : >"$lock_ready"
+  IFS= read -r _ <"$lock_release" || true
+) &
+lock_holder_pid=$!
+for _ in {1..100}; do
+  [[ -e "$lock_ready" ]] && break
+  /usr/bin/sleep 0.01
+done
+[[ -e "$lock_ready" ]] || fail 'release lock holder did not become ready'
+run_recovery 1060 true one true false false
+printf '%s\n' release >"$lock_release"
+wait "$lock_holder_pid" || fail 'release lock holder failed'
+lock_holder_pid=
+(( result == 0 )) || fail 'failed probe during a release was not timer-neutral'
+assert_not_stopped 'failed probe during a release'
+[[ "$(probe_streak)" == 2 && "$(trace_count control:record-probe-failure)" == 0 ]] || fail 'failed probe during a release changed the failed-probe count'
+
+# A running tunnel whose health probe fails is only cut on the third failure in a row.
 reset_control
 run_recovery 1100 true one true false false
-(( result == 0 )) || fail 'first failed fast-path proof must be timer-safe'
+(( result == 0 )) || fail 'first failed probe of a running tunnel must be timer-safe'
+assert_not_stopped 'first failed probe of a running tunnel'
+grep -Fq 'health probe failed (1 of 3 in a row)' "$work/stderr" || fail 'first failed probe was not reported'
+run_recovery 1160 true one true false false
+(( result == 0 )) || fail 'second failed probe of a running tunnel must be timer-safe'
+assert_not_stopped 'second failed probe of a running tunnel'
+run_recovery 1220 true one true false false
+(( result == 0 )) || fail 'third failed probe must enter timer-safe backoff'
 [[ "$(trace_count control:record-failure)" == 1 && "$(trace_count guarded:start)" == 1 ]] || fail 'failed readiness proof was not recorded exactly once'
-assert_stopped 'failed readiness proof'
+assert_stopped 'third failed probe of a running tunnel'
+[[ "$(probe_streak)" == 0 ]] || fail 'recorded recovery failure did not clear the failed-probe count'
+
+# A healthy probe in between restarts the count.
+reset_control
+run_recovery 1300 true one true false false
+run_recovery 1360 true one true false false
+run_recovery 1420 true one true true false
+(( result == 0 )) || fail 'healthy probe after two failures failed'
+run_recovery 1480 true one true false false
+(( result == 0 )) || fail 'failed probe after a healthy one must be timer-safe'
+assert_not_stopped 'failed probe after a healthy one'
+[[ "$(probe_streak)" == 1 ]] || fail 'healthy probe did not restart the failed-probe count'
+
+# A tunnel that is not running at all is recovered straight away, uncounted.
+reset_control
+run_recovery 1500 true one false false false
+(( result == 0 )) || fail 'stopped tunnel recovery was not timer-safe'
+[[ "$(trace_count guarded:start)" == 1 && "$(trace_count control:record-probe-failure)" == 0 ]] || fail 'stopped tunnel waited for a probe streak'
+
+# A malformed failed-probe count is a script error and keeps failing closed.
+reset_control
+printf '%s\n' schema=1 consecutive_failures=9 last_failure_epoch=0 >"$work/control/probe-failures.env"
+chmod 0600 "$work/control/probe-failures.env"
+run_recovery 1550 true one true false false
+(( result != 0 )) || fail 'malformed failed-probe count was accepted'
+assert_stopped 'malformed failed-probe count'
+rm -f -- "$work/control/probe-failures.env"
 
 reset_control
 run_recovery 1200 true zero false false false
@@ -389,6 +502,7 @@ run_recovery 1350 true invalid false false false
 [[ "$(trace_count docker:stop:not-a-container)" == 0 ]] || fail 'invalid tunnel identity reached docker stop'
 
 reset_control
+seed_probe_streak 1400
 run_recovery 1400 true one false false false true 1 0
 (( result == 0 )) || fail 'one transient discovery failure was not recovered'
 (( $(<"$work/discovery-count") >= 2 )) || fail 'discovery cleanup did not retry'
@@ -396,6 +510,7 @@ run_recovery 1400 true one false false false true 1 0
 assert_stopped 'transient discovery failure'
 
 reset_control
+seed_probe_streak 1450
 run_recovery 1450 true one false false false true 10 0
 (( result != 0 )) || fail 'persistent discovery uncertainty was silently accepted'
 [[ "$(trace_count control:record-failure)" == 0 && "$(control status --now 1450)" == clear ]] || fail 'persistent discovery uncertainty consumed a recovery attempt'
@@ -414,6 +529,7 @@ run_recovery 1500 true one false false false true 0 1
 assert_stopped 'transient stop failure'
 
 reset_control
+seed_probe_streak 1600
 run_recovery 1600 true one false false false false
 (( result == 0 )) || fail 'probe failure should enter timer-safe backoff'
 [[ "$(trace_count control:record-failure)" == 1 && "$(trace_count guarded:start)" == 1 ]] || fail 'probe failure state mutation drifted'
@@ -553,26 +669,29 @@ chmod 0700 "$work/run"
 [[ "$(trace_count control:record-failure)" == 0 && "$(trace_count docker:stop:aaaaaaaaaaaa)" == 0 ]] || fail 'untrusted release-lock ancestry triggered unsafe mutation'
 
 reset_control
+seed_probe_streak 1970
 run_recovery 1970 true one true false false true 0 1 1 false clean true
 (( result == 0 )) || fail 'forced worst-case eligible failure was not timer-safe'
 [[ "$(trace_count control:record-failure)" == 1 ]] || fail 'forced worst-case path did not persist exactly one failure'
 mapfile -t actual_deadline_trace < <(grep '^timeout:' "$work/trace")
 expected_deadline_trace=(
-  timeout:2:kill-after:0
-  timeout:2:kill-after:0
-  timeout:2:kill-after:0
-  timeout:2:kill-after:0
-  timeout:3:kill-after:0
+  timeout:5:kill-after:0
+  timeout:5:kill-after:0
+  timeout:5:kill-after:0
+  timeout:5:kill-after:0
+  timeout:10:kill-after:0
+  timeout:5:kill-after:0
+  timeout:5:kill-after:0
   timeout:25:kill-after:5
-  timeout:2:kill-after:0
-  timeout:2:kill-after:0
-  timeout:1:kill-after:0
-  timeout:2:kill-after:0
-  timeout:2:kill-after:0
-  timeout:3:kill-after:0
-  timeout:2:kill-after:0
-  timeout:3:kill-after:0
-  timeout:2:kill-after:0
+  timeout:5:kill-after:0
+  timeout:5:kill-after:0
+  timeout:5:kill-after:0
+  timeout:10:kill-after:0
+  timeout:5:kill-after:0
+  timeout:5:kill-after:0
+  timeout:5:kill-after:0
+  timeout:5:kill-after:0
+  timeout:5:kill-after:0
 )
 [[ "${actual_deadline_trace[*]}" == "${expected_deadline_trace[*]}" ]] || fail 'forced worst-case deadline trace drifted'
 traced_seconds=0
@@ -580,17 +699,19 @@ for deadline_entry in "${actual_deadline_trace[@]}"; do
   IFS=: read -r _ deadline _ kill_after <<<"$deadline_entry"
   traced_seconds=$((traced_seconds + deadline + kill_after))
 done
-(( traced_seconds == 60 )) || fail "forced worst-case trace was ${traced_seconds}s instead of 60s"
+(( traced_seconds == 120 )) || fail "forced worst-case trace was ${traced_seconds}s instead of 120s"
 
-grep -Fqx 'TimeoutStartSec=90s' "$service" || fail 'systemd recovery timeout drifted'
-grep -Fqx 'readonly recovery_attempt_budget_seconds=60' "$subject" || fail 'recovery attempt budget drifted'
-grep -Fqx 'readonly recovery_cleanup_budget_seconds=10' "$subject" || fail 'recovery cleanup budget drifted'
-grep -Fqx 'readonly systemd_deadline_seconds=90' "$subject" || fail 'recovery systemd budget drifted'
+grep -Fqx 'TimeoutStartSec=180s' "$service" || fail 'systemd recovery timeout drifted'
+grep -Fqx 'readonly recovery_attempt_budget_seconds=120' "$subject" || fail 'recovery attempt budget drifted'
+grep -Fqx 'readonly recovery_cleanup_budget_seconds=20' "$subject" || fail 'recovery cleanup budget drifted'
+grep -Fqx 'readonly systemd_deadline_seconds=180' "$subject" || fail 'recovery systemd budget drifted'
+grep -Fqx 'readonly health_smoke_deadline_seconds=10' "$subject" || fail 'health smoke probe timeout drifted'
+grep -Fqx 'readonly docker_deadline_seconds=5' "$subject" || fail 'Docker probe timeout drifted'
 grep -Fq 'exec 8<"$release_lock_file"' "$subject" || fail 'recovery does not open the release lock without creation'
 ! grep -Fq 'exec 8<>"$release_lock_file"' "$subject" || fail 'recovery can still create the release lock while opening it'
 
-max_attempt_seconds=$((2 + 2 + (2 + 2 + 3) + (25 + 5) + (2 + 2 + 1 + 2 + (2 * (2 + 3)) + 2)))
-cleanup_seconds=$((2 * (2 + 3)))
-(( max_attempt_seconds == 60 && max_attempt_seconds + cleanup_seconds < 90 )) || fail 'recovery deadline can preempt quarantine or failure persistence'
+max_attempt_seconds=$((5 + 5 + (5 + 5 + 10) + (5 + 5) + (25 + 5) + (5 + 5 + 5 + 10 + (2 * (5 + 5)) + 5)))
+cleanup_seconds=$((2 * (5 + 5)))
+(( max_attempt_seconds == 120 && max_attempt_seconds + cleanup_seconds < 180 )) || fail 'recovery deadline can preempt quarantine or failure persistence'
 
 printf '%s\n' 'ingress-recovery-tests-ok'

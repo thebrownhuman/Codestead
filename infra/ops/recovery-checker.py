@@ -83,6 +83,15 @@ EXPECTED_COMPOSE_SERVICES: Final[dict[str, str]] = {
     "file-erasure-worker": "healthy",
     "cloudflared": "healthy",
 }
+WORKER_COMPOSE_SERVICES: Final[tuple[str, ...]] = tuple(
+    service for service in EXPECTED_COMPOSE_SERVICES if service.endswith("-worker")
+)
+# Docker Compose reports these exact values. Any other value is a malformed
+# inventory and fails the whole Compose check rather than one service.
+COMPOSE_CONTAINER_STATES: Final = frozenset(
+    ("created", "running", "paused", "restarting", "removing", "exited", "dead")
+)
+COMPOSE_HEALTH_VALUES: Final = frozenset(("", "starting", "healthy", "unhealthy"))
 
 EXPECTED_CONTENT_SECURITY_POLICY: Final = "; ".join(
     (
@@ -139,14 +148,18 @@ class ContractError(RuntimeError):
     """A response or protected input violated the recovery contract."""
 
 
-def _runner_secret_expected_gid(test_mode: bool) -> int:
-    """Return the production GID or its one-ID-userns overflow representation."""
+def _runner_secret_expected_gid(test_mode: bool, configured_gid: int) -> int:
+    """Return the host's SECRETS_GID or its one-ID-userns overflow representation.
+
+    ``configured_gid`` comes from the host's compose.env, the same value
+    Compose passes to ``group_add`` for the containers that read the secret.
+    """
 
     if not test_mode:
-        return 2000
+        return configured_gid
     override = os.environ.get("RECOVERY_CHECK_TEST_RUNNER_SECRET_GID", "")
     if not override:
-        return 2000
+        return configured_gid
     if override != "65534":
         raise ContractError("test runner-secret GID is invalid")
     return 65534
@@ -169,6 +182,24 @@ class RuntimeConfiguration:
     public_url: str
     runner_base: str
     postgres_data: str
+    secrets_gid: int
+
+
+class _RunnerSecret:
+    """Holds the validated runner secret without exposing it in repr or str."""
+
+    __slots__ = ("_value",)
+
+    def __init__(self, value: bytes) -> None:
+        self._value = value
+
+    def reveal(self) -> bytes:
+        return self._value
+
+    def __repr__(self) -> str:
+        return "<runner secret redacted>"
+
+    __str__ = __repr__
 
 
 @dataclasses.dataclass(frozen=True)
@@ -405,7 +436,14 @@ def validate_compose_services(raw: bytes) -> None:
         raise ContractError("Compose rendered service model is not the pilot model")
 
 
-def validate_compose_json_lines(raw: bytes) -> None:
+def compose_service_health(raw: bytes) -> dict[str, bool]:
+    """Validate the exact Compose inventory and report health per service.
+
+    Wrong identity, a missing, extra or duplicate service, or malformed JSON
+    raises ContractError. A known but not-ready state or health value only
+    marks that service unhealthy.
+    """
+
     if not raw or len(raw) > MAXIMUM_COMMAND_BYTES or b"\x00" in raw:
         raise ContractError("invalid Compose response size")
     lines = raw.split(b"\n")
@@ -414,7 +452,7 @@ def validate_compose_json_lines(raw: bytes) -> None:
     if len(lines) != len(EXPECTED_COMPOSE_SERVICES) or any(not line for line in lines):
         raise ContractError("Compose inventory is not exact")
 
-    observed: dict[str, Mapping[str, object]] = {}
+    observed: dict[str, bool] = {}
     for encoded_line in lines:
         if encoded_line.endswith(b"\r"):
             encoded_line = encoded_line[:-1]
@@ -427,16 +465,26 @@ def validate_compose_json_lines(raw: bytes) -> None:
         if service in observed:
             raise ContractError("duplicate Compose service")
         expected_name = f"{EXPECTED_PROJECT}-{service}-1"
+        state = value.get("State")
+        health = value.get("Health")
         if (
             value.get("Project") != EXPECTED_PROJECT
             or value.get("Name") != expected_name
-            or value.get("State") != "running"
-            or value.get("Health") != EXPECTED_COMPOSE_SERVICES[service]
+            or state not in COMPOSE_CONTAINER_STATES
+            or health not in COMPOSE_HEALTH_VALUES
         ):
-            raise ContractError("Compose service identity or health mismatch")
-        observed[service] = value
+            raise ContractError("Compose service identity mismatch")
+        observed[service] = (
+            state == "running" and health == EXPECTED_COMPOSE_SERVICES[service]
+        )
     if set(observed) != set(EXPECTED_COMPOSE_SERVICES):
         raise ContractError("Compose inventory is incomplete")
+    return {service: observed[service] for service in EXPECTED_COMPOSE_SERVICES}
+
+
+def validate_compose_json_lines(raw: bytes) -> None:
+    if not all(compose_service_health(raw).values()):
+        raise ContractError("Compose service health mismatch")
 
 
 def _strict_required_environment(raw: bytes) -> dict[str, str]:
@@ -452,6 +500,7 @@ def _strict_required_environment(raw: bytes) -> dict[str, str]:
         "LEARN_DATA_ROOT",
         "UPLOADS_ENABLED",
         "COMPOSE_PROFILES",
+        "SECRETS_GID",
     }
     values: dict[str, str] = {}
     for raw_line in text.splitlines():
@@ -497,10 +546,15 @@ def parse_runtime_environment(raw: bytes) -> RuntimeConfiguration:
     if runner_base != EXPECTED_RUNNER_BASE:
         raise ContractError("runner endpoint does not match approved topology")
     data_root = _safe_absolute_data_root(values.get("LEARN_DATA_ROOT", "/srv/learncoding"))
+    secrets_gid = values.get("SECRETS_GID", "")
+    # 0 would let the root group read the secret; 65534/65535 are nogroup/invalid.
+    if re.fullmatch(r"[1-9][0-9]{0,4}", secrets_gid) is None or int(secrets_gid) > 65533:
+        raise ContractError("SECRETS_GID must be the host secrets group id")
     return RuntimeConfiguration(
         public_url=f"{app_url}/health/ready",
         runner_base=runner_base,
         postgres_data=f"{data_root}/postgres",
+        secrets_gid=int(secrets_gid),
     )
 
 
@@ -1591,7 +1645,7 @@ class RecoveryChecker:
         self.expected_containers: dict[str, ContainerIdentity] = {}
         self._compose_environment: ProtectedFile | None = None
         self._compose_definition: ProtectedFile | None = None
-        self._runner_secret_gid = _runner_secret_expected_gid(test_mode)
+        self._runner_secret: _RunnerSecret | None = None
         self._last_challenge = ""
 
     def _command_environment(self) -> dict[str, str]:
@@ -1701,22 +1755,28 @@ class RecoveryChecker:
                 0o644,
                 2_097_152,
             )
-            normalize_runner_secret(
-                read_protected_file(
-                    self.trusted_root,
-                    RUNNER_SECRET_RELATIVE,
-                    0,
-                    self._runner_secret_gid,
-                    0o440,
-                    256,
+            configuration = parse_runtime_environment(environment_file.data)
+            # Read and validate the runner secret once per run; polls reuse it.
+            runner_secret = _RunnerSecret(
+                normalize_runner_secret(
+                    read_protected_file(
+                        self.trusted_root,
+                        RUNNER_SECRET_RELATIVE,
+                        0,
+                        _runner_secret_expected_gid(
+                            self.test_mode, configuration.secrets_gid
+                        ),
+                        0o440,
+                        256,
+                    )
                 )
             )
-            configuration = parse_runtime_environment(environment_file.data)
             try:
                 identities = parse_baseline(baseline)
             except BaselineContractError as error:
                 raise ContractError("protected container baseline is invalid") from error
             self.configuration = configuration
+            self._runner_secret = runner_secret
             self.expected_containers = identities
             self._compose_environment = environment_file
             self._compose_definition = compose_file
@@ -1770,7 +1830,9 @@ class RecoveryChecker:
         except (ContractError, ProbeError):
             return False
 
-    def _compose_inventory(self) -> bool:
+    def _compose_inventory(self) -> Mapping[str, bool] | None:
+        """Return per-service health, or None when the inventory is untrusted."""
+
         try:
             rendered = self._run(
                 "docker",
@@ -1783,10 +1845,9 @@ class RecoveryChecker:
                 (*self._compose_arguments(), "ps", "--all", "--format", "json"),
                 cap=MAXIMUM_COMMAND_BYTES,
             )
-            validate_compose_json_lines(raw)
-            return True
+            return compose_service_health(raw)
         except (ContractError, ProbeError):
-            return False
+            return None
 
     def _postgres_ready(self) -> bool:
         try:
@@ -2243,16 +2304,9 @@ class RecoveryChecker:
     def _runner_http(self) -> bool:
         assert self.configuration is not None
         try:
-            secret = normalize_runner_secret(
-                read_protected_file(
-                    self.trusted_root,
-                    RUNNER_SECRET_RELATIVE,
-                    0,
-                    self._runner_secret_gid,
-                    0o440,
-                    256,
-                )
-            )
+            if self._runner_secret is None:
+                raise ContractError("runner secret was not loaded")
+            secret = self._runner_secret.reveal()
             challenge = "recovery-" + secrets.token_hex(16)
             if challenge == self._last_challenge:
                 raise ContractError("runner challenge was reused")
@@ -2309,14 +2363,20 @@ class RecoveryChecker:
                 state.dockerHealthy = False
         state.libvirtHealthy = self._unit_active("libvirtd.service")
         state.firewallHealthy = self._unit_active("learncoding-runner-firewall.service")
-        compose_ok = self._compose_inventory()
-        state.postgresHealthy = compose_ok and self._postgres_ready()
-        state.postgresDurable = compose_ok and self._postgres_durable()
-        state.appHealthy = (
-            compose_ok and self._unit_active("learncoding-compose.service")
+        compose_health = self._compose_inventory()
+
+        def services_healthy(*services: str) -> bool:
+            return compose_health is not None and all(
+                compose_health[service] for service in services
+            )
+
+        state.postgresHealthy = services_healthy("postgres") and self._postgres_ready()
+        state.postgresDurable = services_healthy("postgres") and self._postgres_durable()
+        state.appHealthy = services_healthy("app") and self._unit_active(
+            "learncoding-compose.service"
         )
-        state.workersHealthy = compose_ok
-        state.cloudflaredHealthy = compose_ok
+        state.workersHealthy = services_healthy(*WORKER_COMPOSE_SERVICES)
+        state.cloudflaredHealthy = services_healthy("cloudflared")
         state.publicHttpsHealthy = self._public_https()
         state.runnerHealthy = (
             state.libvirtHealthy

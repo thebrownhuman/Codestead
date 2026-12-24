@@ -79,10 +79,156 @@ class IngressControlTests(unittest.TestCase):
 
         self.assertEqual(self.helper.record_failure(self.control, 550), "recovery-exhausted")
         self.assertEqual(self.helper.status(self.control, 1000), "recovery-exhausted")
-        with self.assertRaises(self.helper.ControlError):
-            self.helper.record_success(self.control)
         self.helper.reset_recovery(self.control)
         self.assertEqual(self.helper.status(self.control, 1000), "clear")
+
+    def exhaust(self) -> None:
+        for now in (100, 130, 190, 310):
+            self.helper.record_failure(self.control, now)
+        self.assertEqual(self.helper.record_failure(self.control, 550), "recovery-exhausted")
+
+    def write_state(self, name: str, payload: bytes) -> Path:
+        path = self.control / name
+        path.write_bytes(payload)
+        os.chown(path, 0, 0)
+        os.chmod(path, 0o600)
+        return path
+
+    def test_exhaustion_alerts_once_then_retries_slowly_until_success(self) -> None:
+        self.exhaust()
+        marker = self.control / "recovery-exhausted"
+        self.assertEqual(
+            marker.read_bytes(),
+            b"codestead-ingress-recovery-exhausted-v2\nexhausted_epoch=550\nnext_attempt_epoch=4150\n",
+        )
+        self.assertEqual(self.helper.status(self.control, 4149), "recovery-exhausted")
+        self.assertEqual(self.helper.status(self.control, 4150), "recovery-exhausted-ready")
+        with self.assertRaises(self.helper.ControlError):
+            self.helper.record_failure(self.control, 4149)
+        # A failed slow retry is quiet (no second "recovery-exhausted") and waits another hour.
+        self.assertEqual(self.helper.record_failure(self.control, 4200), "recovery-exhausted-wait:3600")
+        self.assertEqual(
+            marker.read_bytes(),
+            b"codestead-ingress-recovery-exhausted-v2\nexhausted_epoch=550\nnext_attempt_epoch=7800\n",
+        )
+        self.assertEqual(self.helper.status(self.control, 7799), "recovery-exhausted")
+        self.assertEqual(self.helper.status(self.control, 7800), "recovery-exhausted-ready")
+        self.helper.record_success(self.control)
+        self.assertFalse(marker.exists())
+        self.assertFalse((self.control / "recovery-state.env").exists())
+        self.assertEqual(self.helper.status(self.control, 7800), "clear")
+
+    def test_success_never_clears_release_quarantine_during_exhaustion(self) -> None:
+        self.exhaust()
+        self.helper.create_release_quarantine(self.control)
+        with self.assertRaises(self.helper.ControlError):
+            self.helper.record_success(self.control)
+        with self.assertRaises(self.helper.ControlError):
+            self.helper.record_failure(self.control, 9000)
+        self.assertEqual(self.helper.status(self.control, 9000), "release-quarantined")
+        self.assertTrue((self.control / "recovery-exhausted").exists())
+
+    def test_legacy_exhausted_marker_is_retried_after_upgrade(self) -> None:
+        legacy = b"codestead-ingress-recovery-exhausted-v1\n"
+        self.write_state("recovery-exhausted", legacy)
+        self.assertEqual(self.helper.status(self.control, 100), "recovery-exhausted-ready")
+        self.assertEqual(self.helper.record_failure(self.control, 100), "recovery-exhausted-wait:3600")
+        self.assertEqual(
+            (self.control / "recovery-exhausted").read_bytes(),
+            b"codestead-ingress-recovery-exhausted-v2\nexhausted_epoch=100\nnext_attempt_epoch=3700\n",
+        )
+        self.write_state("recovery-exhausted", legacy)
+        self.helper.record_success(self.control)
+        self.assertEqual(self.helper.status(self.control, 100), "clear")
+        self.write_state("recovery-exhausted", legacy)
+        self.helper.reset_recovery(self.control)
+        self.assertEqual(self.helper.status(self.control, 100), "clear")
+
+    def test_malformed_exhausted_marker_fails_closed(self) -> None:
+        bad_payloads = (
+            b"codestead-ingress-recovery-exhausted-v2\nexhausted_epoch=550\nnext_attempt_epoch=551\n",
+            b"codestead-ingress-recovery-exhausted-v2\nexhausted_epoch=550\n",
+            b"codestead-ingress-recovery-exhausted-v2\nexhausted_epoch=0550\nnext_attempt_epoch=4150\n",
+            b"codestead-ingress-recovery-exhausted-v2\nexhausted_epoch=550\nnext_attempt_epoch=4150\nextra=1\n",
+            b"codestead-ingress-recovery-exhausted-v3\nexhausted_epoch=550\nnext_attempt_epoch=4150\n",
+            b"codestead-ingress-recovery-exhausted-v1",
+        )
+        for payload in bad_payloads:
+            with self.subTest(payload=payload):
+                self.write_state("recovery-exhausted", payload)
+                for operation in (
+                    lambda: self.helper.status(self.control, 9000),
+                    lambda: self.helper.record_failure(self.control, 9000),
+                    lambda: self.helper.record_success(self.control),
+                    lambda: self.helper.reset_recovery(self.control),
+                ):
+                    with self.assertRaises(self.helper.ControlError):
+                        operation()
+
+    def test_probe_failure_streak_counts_consecutive_failures_only(self) -> None:
+        self.assertEqual(self.helper.record_probe_failure(self.control, 100), "probe-failure:1")
+        self.assertEqual(self.helper.record_probe_failure(self.control, 160), "probe-failure:2")
+        self.assertEqual(self.helper.status(self.control, 160), "clear")
+        self.assertEqual(self.helper.record_probe_failure(self.control, 220), "probe-failure:3")
+        self.assertEqual(self.helper.record_probe_failure(self.control, 280), "probe-failure:3")
+        self.assertEqual(
+            (self.control / "probe-failures.env").read_bytes(),
+            b"schema=1\nconsecutive_failures=3\nlast_failure_epoch=280\n",
+        )
+        self.helper.reset_probe_failures(self.control)
+        self.assertFalse((self.control / "probe-failures.env").exists())
+        self.helper.reset_probe_failures(self.control)
+        self.assertEqual(self.helper.record_probe_failure(self.control, 300), "probe-failure:1")
+        # A failure long after the previous one starts a new streak, and so does a clock step back.
+        stale = 300 + self.helper.PROBE_STREAK_WINDOW_SECONDS + 1
+        self.assertEqual(self.helper.record_probe_failure(self.control, stale), "probe-failure:1")
+        self.assertEqual(self.helper.record_probe_failure(self.control, stale - 10), "probe-failure:1")
+
+    def test_probe_failure_streak_only_counts_while_recovery_is_clear(self) -> None:
+        self.helper.create_release_quarantine(self.control)
+        with self.assertRaises(self.helper.ControlError):
+            self.helper.record_probe_failure(self.control, 100)
+        self.helper.clear_release_quarantine(self.control)
+        self.helper.record_failure(self.control, 100)
+        with self.assertRaises(self.helper.ControlError):
+            self.helper.record_probe_failure(self.control, 200)
+        self.helper.reset_recovery(self.control)
+        self.exhaust()
+        with self.assertRaises(self.helper.ControlError):
+            self.helper.record_probe_failure(self.control, 9000)
+        self.assertFalse((self.control / "probe-failures.env").exists())
+
+    def test_recovery_outcomes_and_reset_clear_the_probe_streak(self) -> None:
+        streak = self.control / "probe-failures.env"
+        for clear in (
+            lambda: self.helper.record_failure(self.control, 1000),
+            lambda: self.helper.record_success(self.control),
+            lambda: self.helper.reset_recovery(self.control),
+        ):
+            with self.subTest(clear=clear):
+                self.helper.reset_recovery(self.control)
+                self.helper.record_probe_failure(self.control, 900)
+                self.assertTrue(streak.exists())
+                clear()
+                self.assertFalse(streak.exists())
+
+    def test_malformed_probe_streak_fails_closed(self) -> None:
+        bad_payloads = (
+            b"schema=1\nconsecutive_failures=0\nlast_failure_epoch=100\n",
+            b"schema=1\nconsecutive_failures=4\nlast_failure_epoch=100\n",
+            b"schema=1\nconsecutive_failures=1\nlast_failure_epoch=-1\n",
+            b"schema=2\nconsecutive_failures=1\nlast_failure_epoch=100\n",
+            b"schema=1\nconsecutive_failures=1\nlast_failure_epoch=100\nextra=1\n",
+        )
+        for payload in bad_payloads:
+            with self.subTest(payload=payload):
+                self.write_state("probe-failures.env", payload)
+                with self.assertRaises(self.helper.ControlError):
+                    self.helper.status(self.control, 200)
+                with self.assertRaises(self.helper.ControlError):
+                    self.helper.record_probe_failure(self.control, 200)
+                with self.assertRaises(self.helper.ControlError):
+                    self.helper.reset_probe_failures(self.control)
 
     def test_status_reports_wait_and_ready(self) -> None:
         self.helper.record_failure(self.control, 100)

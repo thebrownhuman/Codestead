@@ -1084,19 +1084,22 @@ expect(
       "ExecStart",
       "/usr/bin/env PATH=/usr/sbin:/usr/bin:/sbin:/bin /usr/bin/bash /opt/learncoding/infra/ops/recover-production-ingress.sh",
     ) &&
-    hasSingleSystemdDirective(ingressRecoveryService, "Service", "TimeoutStartSec", "90s"),
+    hasSingleSystemdDirective(ingressRecoveryService, "Service", "TimeoutStartSec", "180s"),
   "ingress recovery must be a bounded root oneshot with an alerting Docker-unavailable path",
 );
 expect(
   /DOCKER_HOST=unix:\/\/\/var\/run\/docker\.sock/u.test(ingressRecoveryScript) &&
     /unset DOCKER_CONTEXT[\s\S]*?COMPOSE_PROJECT_NAME/u.test(ingressRecoveryScript) &&
     /compose=\("\$docker_bin" compose --project-name learncoding/u.test(ingressRecoveryScript) &&
-    /readonly recovery_attempt_budget_seconds=60/u.test(ingressRecoveryScript) &&
-    /readonly recovery_cleanup_budget_seconds=10/u.test(ingressRecoveryScript) &&
+    /readonly recovery_attempt_budget_seconds=120/u.test(ingressRecoveryScript) &&
+    /readonly recovery_cleanup_budget_seconds=20/u.test(ingressRecoveryScript) &&
+    /readonly systemd_deadline_seconds=180/u.test(ingressRecoveryScript) &&
     /recovery_attempt_budget_seconds \+ recovery_cleanup_budget_seconds < systemd_deadline_seconds/u.test(
       ingressRecoveryScript,
     ) &&
-    /forced worst-case trace was \$\{traced_seconds\}s instead of 60s/u.test(ingressRecoveryHarness) &&
+    /forced worst-case trace was \$\{traced_seconds\}s instead of 120s/u.test(ingressRecoveryHarness) &&
+    /third failed probe must enter timer-safe backoff/u.test(ingressRecoveryHarness) &&
+    /failed slow retry after exhaustion alerted again/u.test(ingressRecoveryHarness) &&
     /five concurrent timer ticks did not reach the serialized decision point/u.test(ingressRecoveryHarness) &&
     /persistent discovery uncertainty was silently accepted/u.test(ingressRecoveryHarness) &&
     /Internal containers retain `unless-stopped`; the tunnel alone uses `on-failure:5`/u.test(
@@ -1105,7 +1108,7 @@ expect(
     /Docker authority to `unix:\/\/\/var\/run\/docker\.sock` and Compose project `learncoding`/u.test(
       ingressRecoveryPlan,
     ),
-  "ingress recovery must bind local authority, prove concurrency and persistent uncertainty, and fit 60+10 inside 90 seconds",
+  "ingress recovery must bind local authority, prove concurrency and persistent uncertainty, and fit 120+20 inside 180 seconds",
 );
 expect(
   hasSingleSystemdDirective(ingressRecoveryTimer, "Timer", "OnBootSec", "1min") &&
@@ -1345,7 +1348,7 @@ expect(
     retentionUnit,
     "Service",
     "ExecStart",
-    "/usr/bin/docker compose --env-file /etc/learncoding/compose.env -f /opt/learncoding/compose.yaml --profile operations run --rm --no-deps lifecycle",
+    "/usr/bin/env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin DOCKER_CONFIG=/nonexistent DOCKER_HOST=unix:///var/run/docker.sock COMPOSE_PROJECT_NAME=learncoding COMPOSE_PROFILES= /usr/bin/docker compose --project-name learncoding --env-file /etc/learncoding/compose.env -f /opt/learncoding/compose.yaml --profile operations run --rm --no-deps lifecycle",
   ) && !/20\d{2}-\d{2}-\d{2}\.v\d+/u.test(retentionUnit),
   "retention systemd unit must consume the versioned Compose lifecycle command through explicit inputs",
 );
@@ -2254,6 +2257,101 @@ expect(
     /sudo test -s \/etc\/learncoding\/existing-containers\.txt/.test(deploymentGuide),
   "deployment must atomically capture a secret-free identity-bound existing-container baseline before recovery checks",
 );
+
+// Root oneshot hardening (#173). Each unit gets the learncoding-offsite-sync
+// hardening block minus the options its script cannot run with, plus memory
+// and CPU limits. Containers started through docker are outside these cgroups.
+const offsiteHardening = {
+  NoNewPrivileges: "true",
+  PrivateDevices: "true",
+  PrivateTmp: "true",
+  ProtectClock: "true",
+  ProtectControlGroups: "true",
+  ProtectHome: "true",
+  ProtectHostname: "true",
+  ProtectKernelLogs: "true",
+  ProtectKernelModules: "true",
+  ProtectKernelTunables: "true",
+  ProtectSystem: "full",
+  RestrictAddressFamilies: "AF_UNIX AF_INET AF_INET6",
+  RestrictNamespaces: "true",
+  LockPersonality: "true",
+  MemoryDenyWriteExecute: "true",
+  SystemCallArchitectures: "native",
+  UMask: "0077",
+};
+function hardenedUnit(overrides, omitted, limits) {
+  const expected = { ...offsiteHardening, ...overrides, ...limits };
+  for (const key of omitted) delete expected[key];
+  return { expected, omitted };
+}
+const smallCheckLimits = { MemoryHigh: "256M", MemoryMax: "512M", CPUQuota: "50%" };
+const backupJobLimits = { MemoryHigh: "1G", MemoryMax: "4G", CPUQuota: "100%", CPUWeight: "20" };
+const hardenedOneshots = {
+  // start-production-stack.sh runs node (V8 JIT needs W+X memory).
+  "learncoding-ingress-recovery.service": hardenedUnit({}, ["MemoryDenyWriteExecute"], {
+    MemoryHigh: "512M",
+    MemoryMax: "1G",
+    CPUQuota: "200%",
+  }),
+  "learncoding-recovery-check.service": hardenedUnit({}, [], {
+    MemoryHigh: "256M",
+    MemoryMax: "512M",
+    CPUQuota: "100%",
+  }),
+  "learncoding-postgres-check.service": hardenedUnit({}, [], smallCheckLimits),
+  "learncoding-retention.service": hardenedUnit({}, [], {
+    MemoryHigh: "512M",
+    MemoryMax: "1G",
+    CPUQuota: "100%",
+  }),
+  // The restic and restore scripts call the operator's /etc/learncoding/alert-hook,
+  // whose runtime is unknown, so they keep W+X memory available.
+  "learncoding-restic-backup.service": hardenedUnit({}, ["MemoryDenyWriteExecute"], backupJobLimits),
+  "learncoding-restic-restore-test.service": hardenedUnit({}, ["MemoryDenyWriteExecute"], backupJobLimits),
+  "learncoding-restic-freshness.service": hardenedUnit({}, ["MemoryDenyWriteExecute"], smallCheckLimits),
+  "learncoding-restore-drill.service": hardenedUnit(
+    { ProtectHome: "read-only" },
+    ["MemoryDenyWriteExecute"],
+    backupJobLimits,
+  ),
+  "learncoding-restore-drill-reminder.service": hardenedUnit(
+    { RestrictAddressFamilies: "AF_UNIX" },
+    [],
+    smallCheckLimits,
+  ),
+  "learncoding-alert@.service": hardenedUnit({ ProtectSystem: "strict" }, ["MemoryDenyWriteExecute"], smallCheckLimits),
+};
+for (const [unitName, { expected, omitted }] of Object.entries(hardenedOneshots)) {
+  const unit = read(`infra/systemd/${unitName}`);
+  for (const [key, value] of Object.entries(expected)) {
+    expect(
+      hasSingleSystemdDirective(unit, "Service", key, value),
+      `${unitName} must set exactly one ${key}=${value} in [Service]`,
+    );
+  }
+  for (const key of omitted) {
+    expect(
+      !systemdDirectives(unit)?.some((directive) => directive.key === key),
+      `${unitName} must not set ${key}: its script cannot run with it`,
+    );
+  }
+}
+// Old backup system units wait for an owner decision: CPU limits only.
+for (const unitName of [
+  "learncoding-backup.service",
+  "learncoding-backup-check.service",
+  "learncoding-offsite-sync.service",
+  "learncoding-offsite-retention.service",
+]) {
+  const unit = read(`infra/systemd/${unitName}`);
+  expect(
+    hasSingleSystemdDirective(unit, "Service", "CPUQuota", "100%") &&
+      hasSingleSystemdDirective(unit, "Service", "CPUWeight", "20") &&
+      !systemdDirectives(unit)?.some((directive) => /^Memory(High|Max)$/u.test(directive.key)),
+    `${unitName} must set CPUQuota=100% and CPUWeight=20 and no memory limit`,
+  );
+}
 
 if (failures.length > 0) {
   console.error("Static deployment validation failed:");
