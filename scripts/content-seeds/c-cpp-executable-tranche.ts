@@ -395,10 +395,10 @@ export const C_CPP_NEW_EXECUTABLE_SPECS: Readonly<Record<string, CCppExecutableS
   "cpp.polymorphism.slicing-casts": define(
     "cpp.polymorphism.slicing-casts",
     "reference-preserved dynamic type and checked downcast",
-    "Pass a Dog through an Animal reference without slicing, use dynamic_cast to check the derived type, and print dog plus its age when the cast succeeds.",
-    `#include <iostream>\n\nclass Animal { public: virtual ~Animal() = default; };\nclass Dog : public Animal { /* age */ };\n\nint main() {\n    // bind base reference and perform checked cast\n}\n`,
-    `#include <iostream>\n\nclass Animal { public: virtual ~Animal() = default; };\nclass Dog : public Animal { int age_; public: explicit Dog(int age) : age_(age) {} int age() const { return age_; } };\n\nint main() {\n    int age{};\n    if (!(std::cin >> age)) return 1;\n    Dog dog(age);\n    Animal& animal = dog;\n    if (const auto* derived = dynamic_cast<const Dog*>(&animal)) std::cout << "dog " << derived->age() << '\\n';\n    else std::cout << "not-dog\\n";\n}\n`,
-    [["5\n", "dog 5\n", "normal"], ["0\n", "dog 0\n", "boundary"], ["-1\n", "dog -1\n", "boundary"]],
+    "Read an animal kind (dog or cat) and an age, pass the object through an Animal reference without slicing, use dynamic_cast to check whether it is a Dog, and print dog plus its age when the cast succeeds or not-dog when it fails.",
+    `#include <iostream>\n#include <string>\n\nclass Animal { public: virtual ~Animal() = default; };\nclass Dog : public Animal { /* age */ };\nclass Cat : public Animal {};\n\nint main() {\n    // read kind and age, bind a base reference and perform the checked cast\n}\n`,
+    `#include <iostream>\n#include <string>\n\nclass Animal { public: virtual ~Animal() = default; };\nclass Dog : public Animal { int age_; public: explicit Dog(int age) : age_(age) {} int age() const { return age_; } };\nclass Cat : public Animal {};\n\nvoid describe(const Animal& animal) {\n    if (const auto* derived = dynamic_cast<const Dog*>(&animal)) std::cout << "dog " << derived->age() << '\\n';\n    else std::cout << "not-dog\\n";\n}\n\nint main() {\n    std::string kind;\n    int age{};\n    if (!(std::cin >> kind >> age)) return 1;\n    if (kind == "dog") { Dog dog(age); describe(dog); }\n    else if (kind == "cat") { Cat cat; describe(cat); }\n    else return 1;\n}\n`,
+    [["dog 5\n", "dog 5\n", "normal"], ["dog 0\n", "dog 0\n", "boundary"], ["cat 3\n", "not-dog\n", "boundary"]],
   ),
   "cpp.containers.associative": define(
     "cpp.containers.associative",

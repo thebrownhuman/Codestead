@@ -162,3 +162,16 @@ describe("C and C++ reference program seeds", () => {
     );
   });
 });
+
+describe("C++ checked downcast task", () => {
+  it("can reach the failed-cast path through a second subclass", () => {
+    const spec = C_CPP_NEW_EXECUTABLE_SPECS["cpp.polymorphism.slicing-casts"]!;
+    expect(spec.referenceSolution).toMatch(/class Cat : public Animal/);
+    expect(spec.starterCode).toMatch(/class Cat : public Animal/);
+    expect(spec.prompt).toMatch(/cat/);
+    expect(spec.prompt).toMatch(/not-dog/);
+    const cases = spec.tests.map((test) => [test.stdin, test.expectedStdout, test.visibility, test.category]);
+    expect(cases).toContainEqual(["dog 5\n", "dog 5\n", "visible", "normal"]);
+    expect(cases).toContainEqual(["cat 3\n", "not-dog\n", "hidden", "boundary"]);
+  });
+});
