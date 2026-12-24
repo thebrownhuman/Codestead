@@ -19,7 +19,7 @@ test("0068 wrapper exposes only a fixed failure diagnostic", () => {
     wrapper,
     /"mail_quarantine_redaction_0068_error=HARNESS_FAILED\\n"/u,
   );
-  assert.match(wrapper, /process[.]stderr[.]write[(]HARNESS_FAILURE[)]/u);
+  assert.match(wrapper, /process[.]stderr[.]write[(]`\$\{HARNESS_FAILURE\}/u);
   assert.doesNotMatch(
     wrapper,
     /[.]stack|[.]message|[.]cause|String[(]|console[.]/u,
@@ -236,7 +236,7 @@ test("0068 cleanup verifies the exact cluster before deleting its root", () => {
   assert.ok(pass > preservedFailure);
 });
 
-test("0068 wrapper fails closed with exactly one fixed diagnostic", () => {
+test("0068 wrapper fails closed with one fixed diagnostic and stage", () => {
   const environment = { ...process.env };
   delete environment.POSTGRES_17_BIN;
   delete environment.POSTGRES_18_BIN;
@@ -254,7 +254,8 @@ test("0068 wrapper fails closed with exactly one fixed diagnostic", () => {
   assert.equal(result.stdout, "");
   assert.equal(
     result.stderr,
-    "mail_quarantine_redaction_0068_error=HARNESS_FAILED\n",
+    "mail_quarantine_redaction_0068_error=HARNESS_FAILED\n"
+      + "mail_quarantine_redaction_0068_stage=import\n",
   );
 });
 
@@ -513,4 +514,141 @@ test("0068 cleanup awaits postmaster exit before the stopped-state checks", () =
   assert.ok(wait > stop);
   assert.ok(listener > wait);
   assert.ok(postmaster > listener);
+});
+
+const OPERATION_STAGES = Object.freeze([
+  "preflight",
+  "allocate_port",
+  "initdb",
+  "start_cluster",
+  "bootstrap_roles",
+  "apply_0000_0066",
+  "seed_fixtures",
+  "apply_0067",
+  "claim_fixtures",
+  "apply_0068",
+  "catalog_acl",
+  "tamper_rollback_retry",
+  "report_apply_replay",
+]);
+const CLEANUP_STAGES = Object.freeze([
+  "cleanup_stop",
+  "cleanup_process_exit",
+  "cleanup_listener",
+  "cleanup_postmaster",
+  "cleanup_remove",
+]);
+
+function wrapperStages() {
+  const list = wrapper.match(
+    /const HARNESS_STAGES = Object[.]freeze[(]\[([^\]]*)\][)];/u,
+  )?.[1];
+  assert.ok(list, "the wrapper must declare one fixed stage list");
+  const entries = list.split(",").map((entry) => entry.trim()).filter(Boolean);
+  for (const entry of entries) {
+    assert.match(entry, /^"[a-z0-9_]+"$/u, "stage names are fixed literals");
+  }
+  return entries.map((entry) => entry.slice(1, -1));
+}
+
+test("0068 wrapper reports only stage names from its fixed list", () => {
+  assert.deepEqual(wrapperStages(), [
+    "import",
+    ...OPERATION_STAGES,
+    ...CLEANUP_STAGES,
+    "unknown",
+  ]);
+  assert.match(
+    wrapper,
+    /"mail_quarantine_redaction_0068_stage="/u,
+  );
+  assert.match(
+    wrapper,
+    /process[.]stderr[.]write[(]`\$\{HARNESS_FAILURE\}\$\{STAGE_PREFIX\}\$\{stage\}\\n`[)]/u,
+  );
+  assert.equal(wrapper.match(/process[.]stderr[.]write[(]/gu)?.length, 1);
+  assert.doesNotMatch(
+    wrapper,
+    /JSON|inspect|process[.]stdout|[$][{](?!HARNESS_FAILURE[}]|STAGE_PREFIX[}]|stage[}])/u,
+  );
+});
+
+test("0068 implementation names every stage it can report", () => {
+  const entered = [...implementation.matchAll(/enterStage[(]"([a-z0-9_]+)"[)]/gu)]
+    .map((match) => match[1]);
+  const cleanup = [
+    ...implementation.matchAll(/failedStage [?][?]= "([a-z0-9_]+)";/gu),
+  ].map((match) => match[1]);
+  assert.deepEqual(entered, OPERATION_STAGES.slice(1));
+  assert.deepEqual([...new Set(cleanup)], CLEANUP_STAGES);
+  assert.match(implementation, /let currentStage = "preflight";/u);
+  assert.match(implementation, /failedStage [?][?]= currentStage;/u);
+  assert.match(
+    implementation,
+    /export function harnessFailureStage[(][)] \{\n  return failedStage [?][?] currentStage;\n\}/u,
+  );
+  assert.match(
+    implementation,
+    /function enterStage[(]stage[)] \{\n  currentStage = stage;\n\}/u,
+  );
+  assert.equal(
+    implementation.match(/enterStage[(]/gu)?.length,
+    entered.length + 1,
+    "every enterStage call passes a fixed stage literal",
+  );
+  assert.equal(
+    implementation.match(/(?:currentStage|failedStage) [?]?[?]?= /gu)?.length,
+    cleanup.length + 3,
+    "stages are assigned only from fixed literals or currentStage",
+  );
+});
+
+test("0068 wrapper maps any unlisted or failing stage report to unknown", () => {
+  const start = wrapper.indexOf("function failedStage(");
+  assert.ok(start >= 0);
+  const stages = wrapperStages();
+  const failedStage = Function(
+    "HARNESS_STAGES",
+    `"use strict";
+     ${wrapper.slice(start)}
+     return failedStage;`,
+  )(Object.freeze(stages));
+  assert.equal(failedStage(undefined), "import");
+  assert.equal(
+    failedStage({ harnessFailureStage: () => "cleanup_postmaster" }),
+    "cleanup_postmaster",
+  );
+  for (const reported of ["SELECT 1", "/tmp/x", 5, undefined, "import "]) {
+    assert.equal(
+      failedStage({ harnessFailureStage: () => reported }),
+      "unknown",
+    );
+  }
+  assert.equal(failedStage({}), "unknown");
+  assert.equal(
+    failedStage({ harnessFailureStage: () => { throw new Error("x"); } }),
+    "unknown",
+  );
+});
+
+test("0068 wrapper names the preflight stage without printing the path", () => {
+  const environment = { ...process.env };
+  delete environment.POSTGRES_17_BIN;
+  environment.POSTGRES_18_BIN = path.join(testDirectory, "missing-pg-bin");
+  const result = spawnSync(process.execPath, [wrapperPath], {
+    cwd: testDirectory,
+    encoding: "utf8",
+    env: environment,
+    maxBuffer: 1024 * 1024,
+    timeout: 10_000,
+    windowsHide: true,
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.equal(
+    result.stderr,
+    "mail_quarantine_redaction_0068_error=HARNESS_FAILED\n"
+      + "mail_quarantine_redaction_0068_stage=preflight\n",
+  );
 });

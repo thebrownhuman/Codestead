@@ -1371,6 +1371,19 @@ function assertPostmasterStopped(dataDirectory, postmasterPid) {
   }
 }
 
+// Fixed stage names only: the wrapper prints the failed stage and nothing
+// else about the failure.
+let currentStage = "preflight";
+let failedStage;
+
+function enterStage(stage) {
+  currentStage = stage;
+}
+
+export function harnessFailureStage() {
+  return failedStage ?? currentStage;
+}
+
 export async function main() {
   const version = run(executable("postgres"), ["--version"]).stdout.trim();
   assert.match(
@@ -1396,8 +1409,10 @@ export async function main() {
     socketDirectory = path.join(temporaryRoot, "socket");
     logFile = path.join(temporaryRoot, "postgres.log");
     mkdirSync(socketDirectory);
+    enterStage("allocate_port");
     port = await allocateDisposableLoopbackPort();
     assert.notEqual(port, 5432);
+    enterStage("initdb");
     run(executable("initdb"), [
       `--pgdata=${dataDirectory}`,
       "--username=postgres",
@@ -1406,6 +1421,7 @@ export async function main() {
       "--encoding=UTF8",
       "--no-locale",
     ]);
+    enterStage("start_cluster");
     startAttempted = true;
     const socketOption = process.platform === "win32"
       ? ""
@@ -1435,6 +1451,7 @@ export async function main() {
       ),
       new RegExp(`^${expectedMajor}[0-9]{4}$`, "u"),
     );
+    enterStage("bootstrap_roles");
     psql(
       port,
       "postgres",
@@ -1462,9 +1479,11 @@ GRANT learncoding_owner TO learncoding_migrator
       database,
     ]);
 
+    enterStage("apply_0000_0066");
     for (const migrationFile of migrationFilesThrough(66)) {
       applyAsOwner(port, readFileSync(migrationFile, "utf8"));
     }
+    enterStage("seed_fixtures");
     seedQuiescentFixtures(port);
     installProtectedProviderEvidence(port);
     const migration0067 = readFileSync(
@@ -1474,11 +1493,14 @@ GRANT learncoding_owner TO learncoding_migrator
       ),
       "utf8",
     );
+    enterStage("apply_0067");
     applyAsOwner(port, migration0067);
+    enterStage("claim_fixtures");
     installClaimStateFixtures(port);
     assertFinal0067Hold(port);
     poison0068DefaultAcl(port);
 
+    enterStage("apply_0068");
     const migration0068 = readFileSync(
       path.join(
         migrationDirectory,
@@ -1493,15 +1515,19 @@ GRANT learncoding_owner TO learncoding_migrator
     };
 
     applyAsOwner(port, migration0068Hostile);
+    enterStage("catalog_acl");
     assertCatalogAndAcl(port);
+    enterStage("tamper_rollback_retry");
     prove0067PredecessorTamperRollbackAndCleanRetry(
       port,
       migration0068,
       before0068,
     );
+    enterStage("report_apply_replay");
     assertEmptyReportApplyReplay(port, migration0068, before0068);
   } catch (error) {
     operationError = error;
+    failedStage ??= currentStage;
   } finally {
     if (startAttempted && dataDirectory !== undefined) {
       try {
@@ -1514,9 +1540,11 @@ GRANT learncoding_owner TO learncoding_migrator
           cleanupFailures.push(new Error(
             `temporary PostgreSQL shutdown failed with status ${stopped.status}`,
           ));
+          failedStage ??= "cleanup_stop";
         }
       } catch (error) {
         cleanupFailures.push(error);
+        failedStage ??= "cleanup_stop";
       }
       try {
         await waitForPostmasterExit(
@@ -1524,6 +1552,7 @@ GRANT learncoding_owner TO learncoding_migrator
         );
       } catch (error) {
         cleanupFailures.push(error);
+        failedStage ??= "cleanup_process_exit";
       }
     }
 
@@ -1535,6 +1564,7 @@ GRANT learncoding_owner TO learncoding_migrator
       } catch (error) {
         listenerStopped = false;
         cleanupFailures.push(error);
+        failedStage ??= "cleanup_listener";
       }
     }
 
@@ -1546,6 +1576,7 @@ GRANT learncoding_owner TO learncoding_migrator
       } catch (error) {
         postmasterStopped = false;
         cleanupFailures.push(error);
+        failedStage ??= "cleanup_postmaster";
       }
     }
 
@@ -1559,6 +1590,7 @@ GRANT learncoding_owner TO learncoding_migrator
         });
       } catch (error) {
         cleanupFailures.push(error);
+        failedStage ??= "cleanup_remove";
       }
     }
   }
