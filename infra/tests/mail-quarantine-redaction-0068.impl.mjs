@@ -13,6 +13,7 @@ import {
 import { createConnection } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { allocateDisposableLoopbackPort } from
@@ -51,6 +52,8 @@ const [expectedMajor, postgresBinValue] = selected[0];
 const postgresBin = postgresBinValue?.trim();
 const executableSuffix = process.platform === "win32" ? ".exe" : "";
 const database = "mail_quarantine_redaction_0068";
+const CLEANUP_TIMEOUT_MS = 5_000;
+const POLL_INTERVAL_MS = 25;
 // migrationFilesThrough(66) -> seedQuiescentFixtures -> migration0067 ->
 // installClaimStateFixtures -> migration0068
 
@@ -1305,6 +1308,19 @@ function processStillExists(pid) {
   }
 }
 
+// `pg_ctl stop -w` returns once postmaster.pid is gone, which precedes the
+// OS process exit and its reaping. Wait, within the cleanup deadline, for the
+// exact PID; a process that outlives it still fails the unchanged assertions.
+async function waitForPostmasterExit(postmasterPid) {
+  if (postmasterPid === undefined) return;
+  const deadline = performance.now() + CLEANUP_TIMEOUT_MS;
+  while (processStillExists(postmasterPid)) {
+    const remainingMs = deadline - performance.now();
+    if (remainingMs <= 0) return;
+    await delay(Math.min(POLL_INTERVAL_MS, remainingMs));
+  }
+}
+
 async function assertNoListener(port) {
   await new Promise((resolve, reject) => {
     const socket = createConnection({ host: "127.0.0.1", port });
@@ -1355,6 +1371,19 @@ function assertPostmasterStopped(dataDirectory, postmasterPid) {
   }
 }
 
+// Fixed stage names only: the wrapper prints the failed stage and nothing
+// else about the failure.
+let currentStage = "preflight";
+let failedStage;
+
+function enterStage(stage) {
+  currentStage = stage;
+}
+
+export function harnessFailureStage() {
+  return failedStage ?? currentStage;
+}
+
 export async function main() {
   const version = run(executable("postgres"), ["--version"]).stdout.trim();
   assert.match(
@@ -1380,8 +1409,10 @@ export async function main() {
     socketDirectory = path.join(temporaryRoot, "socket");
     logFile = path.join(temporaryRoot, "postgres.log");
     mkdirSync(socketDirectory);
+    enterStage("allocate_port");
     port = await allocateDisposableLoopbackPort();
     assert.notEqual(port, 5432);
+    enterStage("initdb");
     run(executable("initdb"), [
       `--pgdata=${dataDirectory}`,
       "--username=postgres",
@@ -1390,6 +1421,7 @@ export async function main() {
       "--encoding=UTF8",
       "--no-locale",
     ]);
+    enterStage("start_cluster");
     startAttempted = true;
     const socketOption = process.platform === "win32"
       ? ""
@@ -1419,6 +1451,7 @@ export async function main() {
       ),
       new RegExp(`^${expectedMajor}[0-9]{4}$`, "u"),
     );
+    enterStage("bootstrap_roles");
     psql(
       port,
       "postgres",
@@ -1446,9 +1479,11 @@ GRANT learncoding_owner TO learncoding_migrator
       database,
     ]);
 
+    enterStage("apply_0000_0066");
     for (const migrationFile of migrationFilesThrough(66)) {
       applyAsOwner(port, readFileSync(migrationFile, "utf8"));
     }
+    enterStage("seed_fixtures");
     seedQuiescentFixtures(port);
     installProtectedProviderEvidence(port);
     const migration0067 = readFileSync(
@@ -1458,11 +1493,14 @@ GRANT learncoding_owner TO learncoding_migrator
       ),
       "utf8",
     );
+    enterStage("apply_0067");
     applyAsOwner(port, migration0067);
+    enterStage("claim_fixtures");
     installClaimStateFixtures(port);
     assertFinal0067Hold(port);
     poison0068DefaultAcl(port);
 
+    enterStage("apply_0068");
     const migration0068 = readFileSync(
       path.join(
         migrationDirectory,
@@ -1477,15 +1515,19 @@ GRANT learncoding_owner TO learncoding_migrator
     };
 
     applyAsOwner(port, migration0068Hostile);
+    enterStage("catalog_acl");
     assertCatalogAndAcl(port);
+    enterStage("tamper_rollback_retry");
     prove0067PredecessorTamperRollbackAndCleanRetry(
       port,
       migration0068,
       before0068,
     );
+    enterStage("report_apply_replay");
     assertEmptyReportApplyReplay(port, migration0068, before0068);
   } catch (error) {
     operationError = error;
+    failedStage ??= currentStage;
   } finally {
     if (startAttempted && dataDirectory !== undefined) {
       try {
@@ -1498,9 +1540,19 @@ GRANT learncoding_owner TO learncoding_migrator
           cleanupFailures.push(new Error(
             `temporary PostgreSQL shutdown failed with status ${stopped.status}`,
           ));
+          failedStage ??= "cleanup_stop";
         }
       } catch (error) {
         cleanupFailures.push(error);
+        failedStage ??= "cleanup_stop";
+      }
+      try {
+        await waitForPostmasterExit(
+          postmasterPid ?? readExactPostmasterPid(dataDirectory),
+        );
+      } catch (error) {
+        cleanupFailures.push(error);
+        failedStage ??= "cleanup_process_exit";
       }
     }
 
@@ -1512,6 +1564,7 @@ GRANT learncoding_owner TO learncoding_migrator
       } catch (error) {
         listenerStopped = false;
         cleanupFailures.push(error);
+        failedStage ??= "cleanup_listener";
       }
     }
 
@@ -1523,6 +1576,7 @@ GRANT learncoding_owner TO learncoding_migrator
       } catch (error) {
         postmasterStopped = false;
         cleanupFailures.push(error);
+        failedStage ??= "cleanup_postmaster";
       }
     }
 
@@ -1536,6 +1590,7 @@ GRANT learncoding_owner TO learncoding_migrator
         });
       } catch (error) {
         cleanupFailures.push(error);
+        failedStage ??= "cleanup_remove";
       }
     }
   }
