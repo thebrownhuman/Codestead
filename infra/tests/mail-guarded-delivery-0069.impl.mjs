@@ -15,6 +15,7 @@ import {
 import { createConnection } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { allocateDisposableLoopbackPort } from "../../scripts/lib/disposable-loopback-port.mjs";
@@ -23,6 +24,8 @@ const testDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(testDirectory, "../..");
 const migrationDirectory = path.join(repositoryRoot, "drizzle");
 const database = "mail_guarded_delivery_0069";
+const CLEANUP_TIMEOUT_MS = 5_000;
+const POLL_INTERVAL_MS = 25;
 const LIBPQ_ENVIRONMENT_KEYS = Object.freeze([
   "PGAPPNAME",
   "PGCHANNELBINDING",
@@ -6049,6 +6052,19 @@ function processStillExists(pid) {
   }
 }
 
+// `pg_ctl stop -w` returns once postmaster.pid is gone, which precedes the
+// OS process exit and its reaping. Wait, within the cleanup deadline, for the
+// exact PID; a process that outlives it still fails the unchanged assertions.
+async function waitForPostmasterExit(postmasterPid) {
+  if (postmasterPid === undefined) return;
+  const deadline = performance.now() + CLEANUP_TIMEOUT_MS;
+  while (processStillExists(postmasterPid)) {
+    const remainingMs = deadline - performance.now();
+    if (remainingMs <= 0) return;
+    await delay(Math.min(POLL_INTERVAL_MS, remainingMs));
+  }
+}
+
 async function assertNoListener(port) {
   await new Promise((resolve, reject) => {
     const socket = createConnection({ host: "127.0.0.1", port });
@@ -6323,6 +6339,13 @@ export async function main() {
             ),
           );
         }
+      } catch (error) {
+        cleanupFailures.push(error);
+      }
+      try {
+        await waitForPostmasterExit(
+          postmasterPid ?? readExactPostmasterPid(dataDirectory),
+        );
       } catch (error) {
         cleanupFailures.push(error);
       }
