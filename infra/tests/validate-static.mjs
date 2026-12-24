@@ -2024,6 +2024,10 @@ expect(
   "monitoring must reject upload services in pilot mode",
 );
 expect(
+  /`piston` profile adds the `piston` service/.test(monitoringRunbook) && /--phase probe/.test(monitoringRunbook),
+  "monitoring must describe the Piston profile and the read-only probe",
+);
+expect(
   /\/health\/live/.test(monitoringRunbook) && /\/health\/ready/.test(monitoringRunbook) && /SELECT 1/i.test(monitoringRunbook),
   "monitoring must distinguish liveness from database-backed readiness",
 );
