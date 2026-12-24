@@ -69,8 +69,8 @@ MAXIMUM_XML_BYTES: Final = 131_072
 MAXIMUM_LIBVIRT_DERIVED_NUMBER: Final = 4_294_967_294
 MAXIMUM_PROC_STAT_BYTES: Final = 4_096
 
-# Approved pilot steady state excludes the optional ``uploads`` profile, so
-# ClamAV and scan-worker are deliberately not part of this exact inventory.
+# The services that always run. The optional ones follow COMPOSE_PROFILES in
+# compose.env (see SUPPORTED_COMPOSE_PROFILES).
 EXPECTED_COMPOSE_SERVICES: Final[dict[str, str]] = {
     "postgres": "healthy",
     "app": "healthy",
@@ -83,8 +83,17 @@ EXPECTED_COMPOSE_SERVICES: Final[dict[str, str]] = {
     "file-erasure-worker": "healthy",
     "cloudflared": "healthy",
 }
-WORKER_COMPOSE_SERVICES: Final[tuple[str, ...]] = tuple(
-    service for service in EXPECTED_COMPOSE_SERVICES if service.endswith("-worker")
+OPTIONAL_COMPOSE_SERVICES: Final[dict[str, dict[str, str]]] = {
+    "uploads": {"clamav": "healthy", "scan-worker": "healthy"},
+    # Piston has no Docker health check, so running is all Docker can report.
+    "piston": {"piston": ""},
+}
+# Exact COMPOSE_PROFILES values, as in start-production-stack.sh.
+SUPPORTED_COMPOSE_PROFILES: Final[tuple[str, ...]] = (
+    "",
+    "uploads",
+    "piston",
+    "uploads,piston",
 )
 # Docker Compose reports these exact values. Any other value is a malformed
 # inventory and fails the whole Compose check rather than one service.
@@ -183,6 +192,7 @@ class RuntimeConfiguration:
     runner_base: str
     postgres_data: str
     secrets_gid: int
+    compose_profiles: str
 
 
 class _RunnerSecret:
@@ -418,7 +428,21 @@ def _json_loads_exact(raw: bytes) -> object:
         raise ContractError("malformed JSON") from error
 
 
-def validate_compose_services(raw: bytes) -> None:
+def expected_compose_services(profiles: str) -> dict[str, str]:
+    """Return the exact services, with their health, for a COMPOSE_PROFILES value."""
+
+    if profiles not in SUPPORTED_COMPOSE_PROFILES:
+        raise ContractError("COMPOSE_PROFILES is not a supported set")
+    services = dict(EXPECTED_COMPOSE_SERVICES)
+    for profile, optional in OPTIONAL_COMPOSE_SERVICES.items():
+        if profile in profiles.split(","):
+            services.update(optional)
+    return services
+
+
+def validate_compose_services(
+    raw: bytes, expected: Mapping[str, str] = EXPECTED_COMPOSE_SERVICES
+) -> None:
     if not raw or len(raw) > 4_096 or b"\x00" in raw or b"\r" in raw:
         raise ContractError("Compose rendered service list is malformed")
     if not raw.endswith(b"\n"):
@@ -432,11 +456,13 @@ def validate_compose_services(raw: bytes) -> None:
         if name in observed:
             raise ContractError("Compose rendered service list contains a duplicate")
         observed.add(name)
-    if observed != set(EXPECTED_COMPOSE_SERVICES):
+    if observed != set(expected):
         raise ContractError("Compose rendered service model is not the pilot model")
 
 
-def compose_service_health(raw: bytes) -> dict[str, bool]:
+def compose_service_health(
+    raw: bytes, expected: Mapping[str, str] = EXPECTED_COMPOSE_SERVICES
+) -> dict[str, bool]:
     """Validate the exact Compose inventory and report health per service.
 
     Wrong identity, a missing, extra or duplicate service, or malformed JSON
@@ -449,7 +475,7 @@ def compose_service_health(raw: bytes) -> dict[str, bool]:
     lines = raw.split(b"\n")
     if lines[-1] == b"":
         lines.pop()
-    if len(lines) != len(EXPECTED_COMPOSE_SERVICES) or any(not line for line in lines):
+    if len(lines) != len(expected) or any(not line for line in lines):
         raise ContractError("Compose inventory is not exact")
 
     observed: dict[str, bool] = {}
@@ -460,7 +486,7 @@ def compose_service_health(raw: bytes) -> dict[str, bool]:
         if not isinstance(value, dict):
             raise ContractError("Compose line is not a root object")
         service = value.get("Service")
-        if not isinstance(service, str) or service not in EXPECTED_COMPOSE_SERVICES:
+        if not isinstance(service, str) or service not in expected:
             raise ContractError("unexpected Compose service")
         if service in observed:
             raise ContractError("duplicate Compose service")
@@ -474,12 +500,10 @@ def compose_service_health(raw: bytes) -> dict[str, bool]:
             or health not in COMPOSE_HEALTH_VALUES
         ):
             raise ContractError("Compose service identity mismatch")
-        observed[service] = (
-            state == "running" and health == EXPECTED_COMPOSE_SERVICES[service]
-        )
-    if set(observed) != set(EXPECTED_COMPOSE_SERVICES):
+        observed[service] = state == "running" and health == expected[service]
+    if set(observed) != set(expected):
         raise ContractError("Compose inventory is incomplete")
-    return {service: observed[service] for service in EXPECTED_COMPOSE_SERVICES}
+    return {service: observed[service] for service in expected}
 
 
 def validate_compose_json_lines(raw: bytes) -> None:
@@ -539,8 +563,12 @@ def parse_runtime_environment(raw: bytes) -> RuntimeConfiguration:
     runner_base = values.get("RUNNER_BASE_URL")
     if app_url is None or runner_base is None:
         raise ContractError("required recovery environment is missing")
-    if values.get("UPLOADS_ENABLED") != "false" or values.get("COMPOSE_PROFILES") != "":
-        raise ContractError("optional Compose profiles are not explicitly disabled")
+    compose_profiles = values.get("COMPOSE_PROFILES")
+    if compose_profiles not in SUPPORTED_COMPOSE_PROFILES:
+        raise ContractError("COMPOSE_PROFILES is missing or not a supported set")
+    uploads = "true" if "uploads" in compose_profiles.split(",") else "false"
+    if values.get("UPLOADS_ENABLED") != uploads:
+        raise ContractError("UPLOADS_ENABLED does not match COMPOSE_PROFILES")
     if re.fullmatch(r"https://[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", app_url) is None:
         raise ContractError("APP_URL must be an HTTPS origin")
     if runner_base != EXPECTED_RUNNER_BASE:
@@ -555,6 +583,7 @@ def parse_runtime_environment(raw: bytes) -> RuntimeConfiguration:
         runner_base=runner_base,
         postgres_data=f"{data_root}/postgres",
         secrets_gid=int(secrets_gid),
+        compose_profiles=compose_profiles,
     )
 
 
@@ -1776,6 +1805,8 @@ class RecoveryChecker:
             except BaselineContractError as error:
                 raise ContractError("protected container baseline is invalid") from error
             self.configuration = configuration
+            # A set variable wins over --env-file, so it must hold the same value.
+            self.environment["COMPOSE_PROFILES"] = configuration.compose_profiles
             self._runner_secret = runner_secret
             self.expected_containers = identities
             self._compose_environment = environment_file
@@ -1834,18 +1865,21 @@ class RecoveryChecker:
         """Return per-service health, or None when the inventory is untrusted."""
 
         try:
+            if self.configuration is None:
+                return None
+            expected = expected_compose_services(self.configuration.compose_profiles)
             rendered = self._run(
                 "docker",
                 (*self._compose_arguments(), "config", "--services"),
                 cap=4_096,
             )
-            validate_compose_services(rendered)
+            validate_compose_services(rendered, expected)
             raw = self._run(
                 "docker",
                 (*self._compose_arguments(), "ps", "--all", "--format", "json"),
                 cap=MAXIMUM_COMMAND_BYTES,
             )
-            return compose_service_health(raw)
+            return compose_service_health(raw, expected)
         except (ContractError, ProbeError):
             return None
 
@@ -2375,7 +2409,13 @@ class RecoveryChecker:
         state.appHealthy = services_healthy("app") and self._unit_active(
             "learncoding-compose.service"
         )
-        state.workersHealthy = services_healthy(*WORKER_COMPOSE_SERVICES)
+        # Everything without a field of its own: the workers and, when their
+        # profile is on, ClamAV and Piston.
+        state.workersHealthy = compose_health is not None and all(
+            healthy
+            for service, healthy in compose_health.items()
+            if service not in ("postgres", "app", "cloudflared")
+        )
         state.cloudflaredHealthy = services_healthy("cloudflared")
         state.publicHttpsHealthy = self._public_https()
         state.runnerHealthy = (
