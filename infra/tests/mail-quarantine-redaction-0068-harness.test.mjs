@@ -384,3 +384,133 @@ test("0068 proves bounded oldest-then-id redaction and owner denial", () => {
       replay.indexOf("assertBoundedOldestFirstRedaction("),
   );
 });
+
+function evaluatePostmasterExitWait(overrides = {}) {
+  const start = implementation.indexOf("async function waitForPostmasterExit(");
+  const end = implementation.indexOf("async function assertNoListener(", start);
+  assert.ok(start >= 0 && end > start, "waitForPostmasterExit is missing");
+  const timingConstants = ["CLEANUP_TIMEOUT_MS", "POLL_INTERVAL_MS"]
+    .map((name) => {
+      const declaration = implementation.match(
+        new RegExp(`^const ${name} = [0-9_]+;$`, "mu"),
+      )?.[0];
+      assert.ok(declaration, `${name} is missing from the harness`);
+      return declaration;
+    })
+    .join("\n");
+  const dependencies = {
+    processStillExists: () => false,
+    performance: { now: () => 0 },
+    delay: async () => {},
+    ...overrides,
+  };
+  return Function(
+    ...Object.keys(dependencies),
+    `"use strict";
+     ${timingConstants}
+     ${implementation.slice(start, end)}
+     return waitForPostmasterExit;`,
+  )(...Object.values(dependencies));
+}
+
+test("0068 cleanup waits for the postmaster to exit after pg_ctl stop", async () => {
+  let alive = true;
+  let releaseExit;
+  let observedWait;
+  const waiting = new Promise((resolve) => { observedWait = resolve; });
+  const checkedPids = [];
+  const wait = evaluatePostmasterExitWait({
+    processStillExists: (pid) => { checkedPids.push(pid); return alive; },
+    delay: () => new Promise((resolve) => {
+      releaseExit = () => { alive = false; resolve(); };
+      observedWait();
+    }),
+  });
+  let settled = false;
+  const outcome = wait(68).then(
+    () => { settled = true; return "complete"; },
+    (error) => error,
+  );
+  const first = await Promise.race([waiting.then(() => "waiting"), outcome]);
+  assert.equal(first, "waiting", "PID-file removal must not imply OS exit");
+  assert.equal(settled, false);
+  releaseExit();
+  assert.equal(await outcome, "complete");
+  assert.ok(checkedPids.length >= 2);
+  assert.ok(checkedPids.every((pid) => pid === 68));
+});
+
+test("0068 cleanup wait is bounded and leaves survivors to the PID assertion", async () => {
+  let now = 0;
+  const wait = evaluatePostmasterExitWait({
+    processStillExists: () => true,
+    performance: { now: () => now },
+    delay: async (milliseconds) => { now += milliseconds; },
+  });
+  await wait(68);
+  assert.equal(now, 5_000);
+  let checks = 0;
+  await evaluatePostmasterExitWait({
+    processStillExists: () => { checks += 1; return true; },
+  })(undefined);
+  assert.equal(checks, 0);
+  await assert.rejects(
+    evaluatePostmasterExitWait({
+      processStillExists: () => { throw new Error("probe failed"); },
+    })(68),
+    /probe failed/u,
+  );
+  const stopped = implementation.slice(
+    implementation.indexOf("function assertPostmasterStopped("),
+    implementation.indexOf("export async function main()"),
+  );
+  assert.match(stopped, /exact temporary cluster is still active/u);
+  assert.match(stopped, /survived pg_ctl stop/u);
+  assert.match(stopped, /postmaster[.]pid still names live process/u);
+});
+
+test("0068 cleanup wait observes a real process that outlives the check", async () => {
+  const existsStart = implementation.indexOf("function processStillExists(");
+  const existsEnd = implementation.indexOf(
+    "async function waitForPostmasterExit(",
+    existsStart,
+  );
+  assert.ok(existsStart >= 0 && existsEnd > existsStart);
+  const processStillExists = Function(
+    `"use strict";
+     ${implementation.slice(existsStart, existsEnd)}
+     return processStillExists;`,
+  )();
+  const { spawn } = await import("node:child_process");
+  const { setTimeout: delay } = await import("node:timers/promises");
+  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 300)"], {
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  await new Promise((resolve) => child.once("spawn", resolve));
+  try {
+    assert.equal(processStillExists(child.pid), true);
+    await evaluatePostmasterExitWait({ processStillExists, performance, delay })(
+      child.pid,
+    );
+    assert.equal(processStillExists(child.pid), false);
+  } finally {
+    child.kill();
+  }
+});
+
+test("0068 cleanup awaits postmaster exit before the stopped-state checks", () => {
+  const main = implementation.slice(
+    implementation.indexOf("export async function main()"),
+  );
+  const stop = main.indexOf('"stop", "-m", "immediate", "-w"');
+  const wait = main.indexOf("await waitForPostmasterExit(");
+  const listener = main.indexOf("await assertNoListener(port)");
+  const postmaster = main.indexOf(
+    "assertPostmasterStopped(dataDirectory, postmasterPid)",
+  );
+  assert.ok(stop >= 0);
+  assert.ok(wait > stop);
+  assert.ok(listener > wait);
+  assert.ok(postmaster > listener);
+});
