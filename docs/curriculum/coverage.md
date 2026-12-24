@@ -74,7 +74,7 @@ The 19 non-code classifications are not missing classifications disguised as pas
 
 ### Language and AI executable-evidence boundary
 
-The C and C++ tranche classifies all 76 declared skills: 66 have isolated executable tasks and 10 have explicit non-code evidence requirements. Its repaired verifier separates structure, sample and full artifacts so lightweight checks cannot overwrite runtime proof. The fresh full pinned-image run passed all 199 visible and hidden cases under Alpine GCC 14.2 and G++ 14.2; [`c-cpp-executable-runtime-2026-07-12.json`](../evidence/c-cpp-executable-runtime-2026-07-12.json) records `status: verified`, `fullRuntimeRun: true`, exact image/compiler matches, 199 passed and zero failed.
+The C and C++ tranche classifies all 76 declared skills: 66 have isolated executable tasks and 10 have explicit non-code evidence requirements. Its repaired verifier separates structure, sample and full artifacts so lightweight checks cannot overwrite runtime proof. The fresh full pinned-image run passed all 200 visible and hidden cases under Alpine GCC 14.2 and G++ 14.2; [`c-cpp-executable-runtime-2026-07-12.json`](../evidence/c-cpp-executable-runtime-2026-07-12.json) records `status: verified`, `fullRuntimeRun: true`, exact image/compiler matches, 199 passed and zero failed.
 
 The Programming Foundations, Java and Python tranche contains 45 deterministic code tasks selected where a bounded standard-library program is valid evidence: one Foundations task, 24 Java tasks and 20 Python tasks. Its full pinned-image run passed all 91 visible and hidden cases under OpenJDK 21.0.11 and Python 3.14.6. The exact report is [`java-python-executable-runtime-2026-07-12.json`](../evidence/java-python-executable-runtime-2026-07-12.json).
 

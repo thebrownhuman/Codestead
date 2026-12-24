@@ -85,7 +85,7 @@
           "failed": 0
         },
         "cAndCpp": {
-          "passed": 199,
+          "passed": 200,
           "failed": 0
         },
         "foundationsJavaPython": {
@@ -101,17 +101,17 @@
           "failed": 0
         },
         "total": {
-          "passed": 1074,
+          "passed": 1075,
           "failed": 0
         },
         "reports": [
           {
             "path": "docs/evidence/dsa-parity-runtime-2026-07-12.json",
-            "sha256": "d7738d25f4237057c3ce7b75ad56a414d8ec44e72ebc20bd300d67a9a43a9b27"
+            "sha256": "df7950008617f2d71362366f01fd70e17d67f26e0b8b9e9d4ad2bf92b7383d0a"
           },
           {
             "path": "docs/evidence/c-cpp-executable-runtime-2026-07-12.json",
-            "sha256": "1cff14707f4264ac173312b9a2288032b1c3313368404c3d72be20bda2592b59"
+            "sha256": "969b58bb9ed31089fa2c4a755d00964587a340075c037dcc222507ffb9cedff4"
           },
           {
             "path": "docs/evidence/java-python-executable-runtime-2026-07-12.json",
@@ -123,7 +123,7 @@
           },
           {
             "path": "docs/evidence/web-executable-runtime-2026-07-12.json",
-            "sha256": "78185ed922b9d5772ea6dec4215e952565e7f0d29f72b50870e83a42f5912d6c"
+            "sha256": "428c59cc7408ee14a8b43735d60990114f1a78129762501a3d9406dca505262f"
           }
         ]
       }
@@ -515,7 +515,7 @@
   "limitations": [
     "The working tree has no committed baseline, so this evidence is not bound to a Git commit SHA.",
     "This is local workstation evidence, not a production Ubuntu NUC, Cloudflare, Gmail, Google OAuth, live-provider, offsite-restore, KVM, thermal, external-network, or manual-accessibility report.",
-    "All 1,074 curriculum cases pass locally, but the curriculum is human-unreviewed and has zero formal-exam-eligible items.",
+    "All 1,075 curriculum cases pass locally, but the curriculum is human-unreviewed and has zero formal-exam-eligible items.",
     "All 11 retained local images have SPDX SBOMs and zero Trivy HIGH/CRITICAL findings; the reports are unsigned and not deployment-bound.",
     "The multi-browser result is engine/device emulation and does not replace physical-device or assistive-technology verification."
   ],
