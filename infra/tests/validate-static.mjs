@@ -1348,7 +1348,7 @@ expect(
     retentionUnit,
     "Service",
     "ExecStart",
-    "/usr/bin/docker compose --env-file /etc/learncoding/compose.env -f /opt/learncoding/compose.yaml --profile operations run --rm --no-deps lifecycle",
+    "/usr/bin/env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin DOCKER_CONFIG=/nonexistent DOCKER_HOST=unix:///var/run/docker.sock COMPOSE_PROJECT_NAME=learncoding COMPOSE_PROFILES= /usr/bin/docker compose --project-name learncoding --env-file /etc/learncoding/compose.env -f /opt/learncoding/compose.yaml --profile operations run --rm --no-deps lifecycle",
   ) && !/20\d{2}-\d{2}-\d{2}\.v\d+/u.test(retentionUnit),
   "retention systemd unit must consume the versioned Compose lifecycle command through explicit inputs",
 );

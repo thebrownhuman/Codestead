@@ -13,7 +13,9 @@ Restart=on-failure
 RestartSec=60s
 User=root
 WorkingDirectory=/opt/learncoding
-ExecStart=/usr/bin/docker compose --env-file /etc/learncoding/compose.env -f /opt/learncoding/compose.yaml --profile operations run --rm --no-deps lifecycle
+# Clean environment, as in learncoding-compose.service ExecStop: ambient
+# DOCKER_* or COMPOSE_* variables must not override compose.env values.
+ExecStart=/usr/bin/env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin DOCKER_CONFIG=/nonexistent DOCKER_HOST=unix:///var/run/docker.sock COMPOSE_PROJECT_NAME=learncoding COMPOSE_PROFILES= /usr/bin/docker compose --project-name learncoding --env-file /etc/learncoding/compose.env -f /opt/learncoding/compose.yaml --profile operations run --rm --no-deps lifecycle
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
