@@ -36,6 +36,7 @@ server6_pid=
 wrong_port_pid=
 peer_server_pid=
 evil_server_pid=
+host_server_pids=()
 work="$(mktemp -d /tmp/codestead-packet-test.XXXXXX)"
 
 cleanup() {
@@ -46,6 +47,9 @@ cleanup() {
   [[ -n "$wrong_port_pid" ]] && kill "$wrong_port_pid" >/dev/null 2>&1 || true
   [[ -n "$peer_server_pid" ]] && kill "$peer_server_pid" >/dev/null 2>&1 || true
   [[ -n "$evil_server_pid" ]] && kill "$evil_server_pid" >/dev/null 2>&1 || true
+  for pid in "${host_server_pids[@]}"; do
+    kill "$pid" >/dev/null 2>&1 || true
+  done
   for namespace in "${namespaces[@]}"; do
     ip netns del "$namespace" >/dev/null 2>&1 || true
   done
@@ -98,7 +102,30 @@ try:
 except OSError:
     raise SystemExit(1)
 PY
-chmod 0555 "$work/server.py" "$work/client.py"
+cat >"$work/udp.py" <<'PY'
+import socket
+import sys
+
+# udp.py serve PORT | udp.py ask HOST PORT SOURCE_PORT
+if sys.argv[1] == "serve":
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:
+        server.bind(("0.0.0.0", int(sys.argv[2])))
+        while True:
+            data, peer = server.recvfrom(16)
+            if data == b"ping":
+                server.sendto(b"pong", peer)
+try:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+        client.settimeout(1.2)
+        client.bind(("0.0.0.0", int(sys.argv[4])))
+        client.connect((sys.argv[2], int(sys.argv[3])))
+        client.send(b"ping")
+        if client.recv(16) != b"pong":
+            raise OSError("unexpected response")
+except OSError:
+    raise SystemExit(1)
+PY
+chmod 0555 "$work/server.py" "$work/client.py" "$work/udp.py"
 
 for namespace in "${namespaces[@]}"; do
   ip netns add "$namespace"
@@ -112,6 +139,7 @@ ip link set app0 netns "$app"
 ip link add guestport type veth peer name guest0
 ip link set guestport netns "$fw"
 ip link set guest0 netns "$guest"
+ip -n "$guest" link set guest0 address 52:54:00:20:00:12
 
 ip link add peerport type veth peer name peer0
 ip link set peerport netns "$fw"
@@ -141,6 +169,7 @@ ip -n "$fw" -6 address add fd29::1/64 dev cdst-run0
 ip -n "$app" -6 address add fd29::2/64 dev app0
 ip -n "$fw" -6 address add fd12::1/64 dev virbr0
 ip -n "$guest" -6 address add fd12::12/64 dev guest0
+ip -n "$peer" -6 address add fd12::13/64 dev peer0
 
 for endpoint in \
   "$fw:cdst-run0" "$app:app0" "$guest:guest0" "$peer:peer0" "$fw:evil0" "$evil:evilpeer"; do
@@ -217,5 +246,94 @@ fi
 if ip netns exec "$app" python3 "$work/client.py" fd12::12; then
   fail 'the runner gateway reached the runner API over an unreviewed IPv6 path'
 fi
+
+# From the runner VM to this host. Port 4300 stands for a host service, and 4500
+# for a published container port: Docker redirects those with a DNAT.
+for arguments in '4 4300' '6 4300' '4 53'; do
+  read -r family port <<<"$arguments"
+  ip netns exec "$fw" python3 "$work/server.py" "$family" "$port" &
+  host_server_pids+=("$!")
+done
+for port in 53 67 4300; do
+  ip netns exec "$fw" python3 "$work/udp.py" serve "$port" &
+  host_server_pids+=("$!")
+done
+ip netns exec "$fw" nft --file - <<'NFT'
+table ip codestead_test_publish {
+  chain prerouting {
+    type nat hook prerouting priority dstnat;
+    ip daddr 192.168.122.1 tcp dport 4500 dnat to 10.55.0.2:4100
+  }
+}
+NFT
+ip -n "$peer" route add default via 192.168.122.1
+
+in_guest() { ip netns exec "$guest" python3 "$work/$1" "${@:2}"; }
+in_peer() { ip netns exec "$peer" python3 "$work/$1" "${@:2}"; }
+reaches() {
+  local description="$1" _
+  shift
+  for _ in {1..20}; do
+    if "$@"; then return; fi
+    sleep 0.1
+  done
+  fail "$description"
+}
+refused() {
+  local description="$1"
+  shift
+  if "$@"; then fail "$description"; fi
+}
+# All probes run side by side: a refused one takes a whole timeout.
+host_services() {
+  local verdict="$1" sender="$2" note="$3" pid pids=()
+  "$verdict" "$note: host TCP on virbr0" "$sender" client.py 192.168.122.1 4300 & pids+=("$!")
+  "$verdict" "$note: host TCP on another host address" "$sender" client.py 10.55.0.1 4300 & pids+=("$!")
+  "$verdict" "$note: host TCP on the runner bridge address" "$sender" client.py 172.29.40.1 4300 & pids+=("$!")
+  "$verdict" "$note: host TCP over IPv6" "$sender" client.py fd12::1 4300 & pids+=("$!")
+  "$verdict" "$note: host UDP" "$sender" udp.py ask 192.168.122.1 4300 5000 & pids+=("$!")
+  "$verdict" "$note: published container port" "$sender" client.py 192.168.122.1 4500 & pids+=("$!")
+  for pid in "${pids[@]}"; do
+    wait "$pid" || exit 1
+  done
+}
+
+# Control: without the policy the VM reaches all of them, so a refusal below is
+# the policy's work and not a broken test server. Hostile code with root in the VM
+# removes the VM's own firewall first, so that one is gone too.
+ip netns exec "$guest" nft delete table inet codestead_runner_guest
+ip netns exec "$fw" nft delete table inet codestead_runner
+host_services reaches in_guest 'control without the policy'
+ip netns exec "$fw" nft --file "$host_policy"
+
+host_services refused in_guest 'the runner VM reached the host'
+refused 'the runner VM reached the DHCP port from another source port' in_guest udp.py ask 192.168.122.1 67 5000
+refused 'the runner VM reached a DNS port that is not the bridge address' in_guest client.py 10.55.0.1 53
+
+reaches 'the runner VM lost DHCP' in_guest udp.py ask 192.168.122.1 67 68
+reaches 'the runner VM lost DNS over UDP' in_guest udp.py ask 192.168.122.1 53 5000
+reaches 'the runner VM lost DNS over TCP' in_guest client.py 192.168.122.1 53
+reaches 'the runner VM lost its outside connections' in_guest client.py 10.55.0.2 4100
+reaches 'the host lost its connection to the runner VM' ip netns exec "$fw" python3 "$work/client.py" 192.168.122.12
+
+# Another VM on the same bridge is not filtered.
+host_services reaches in_peer 'another VM lost the host'
+
+# Root in the VM can change its address or its MAC. One of them is not enough.
+# Only the MAC rule covers IPv6, but libvirt turns IPv6 off on this bridge.
+ip -n "$guest" address del 192.168.122.12/24 dev guest0
+ip -n "$guest" address add 192.168.122.14/24 dev guest0
+ip -n "$guest" route replace default via 192.168.122.1
+reaches 'control: the changed address does not work at all' in_guest client.py 10.55.0.2 4100
+host_services refused in_guest 'the runner VM reached the host with another address'
+
+ip -n "$guest" address flush dev guest0 scope global
+ip -n "$guest" link set guest0 address 52:54:00:20:00:99
+ip netns exec "$fw" sysctl -q -w net.ipv6.conf.virbr0.disable_ipv6=1 >/dev/null
+ip -n "$guest" address add 192.168.122.12/24 dev guest0
+ip -n "$guest" route replace default via 192.168.122.1
+ip -n "$fw" neighbor flush dev virbr0
+reaches 'control: the changed MAC does not work at all' in_guest client.py 10.55.0.2 4100
+host_services refused in_guest 'the runner VM reached the host with another MAC'
 
 printf '%s\n' 'runner-firewall-packet-tests-ok'

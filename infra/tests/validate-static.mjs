@@ -1705,6 +1705,18 @@ if (runnerFirewall) {
       !/flush ruleset/.test(runnerFirewall),
     "runner firewall must allow only gateway source 172.29.40.2 on cdst-run0, drop every other runner-egress flow including established ones, then preserve unrelated established traffic",
   );
+  expect(
+    /type filter hook input priority filter \+ 10; policy accept;/.test(runnerFirewall) &&
+      ["ether saddr 52:54:00:20:00:12", "ip saddr 192.168.122.12"].every(
+        (source) =>
+          runnerFirewall.includes(`input iifname "virbr0" ${source} jump from_runner`) &&
+          runnerFirewall.includes(
+            `forward iifname "virbr0" ${source} ct direction original ct status dnat drop`,
+          ),
+      ) &&
+      runnerFirewall.trimEnd().endsWith("add rule inet codestead_runner from_runner drop"),
+    "runner firewall must drop what the runner VM opens to this host or to a published container port",
+  );
 }
 if (runnerGuestFirewall) {
   const guestInputPolicy = runnerGuestFirewall.indexOf(

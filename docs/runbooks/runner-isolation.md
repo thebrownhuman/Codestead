@@ -11,6 +11,7 @@ The authoritative network contract attaches the `codestead-runner` domain to the
 - No database URL, auth/OAuth secret, credential master key, Cloudflare credential, backup/rclone credential, `age` identity, SMTP token, or admin session.
 - One secret only: the dedicated app-to-runner HMAC/shared secret.
 - Inbound 4100 only from the NUC private address; SSH only from the admin network.
+- No connection from the VM to the NUC or to a published container port, except DHCP and DNS on `192.168.122.1`.
 - At most two concurrent jobs. Do not add autoscaling or extra workers for this ten-user deployment without another review.
 
 ## Install
