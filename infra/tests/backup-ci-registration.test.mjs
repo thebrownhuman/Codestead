@@ -1183,7 +1183,15 @@ const setupNodeProjection = [
   "          cache: npm",
 ];
 const dockerSetupProjection = [
-  "      - run: bash scripts/ci/use-containerd-image-store.sh",
+  "      - uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0",
+  "        with:",
+  "          set-host: true",
+  "          daemon-config: |",
+  "            {",
+  '              "features": {',
+  '                "containerd-snapshotter": true',
+  "              }",
+  "            }",
 ];
 // Jobs that only execute the runtime images may reuse archives. curriculum-runtime
 // scans and records the images, so its projection keeps the uncached build.
@@ -1616,7 +1624,6 @@ const reviewedJobContracts = new Map([
       ...rootNodeInstallProjection,
       ...gitleaksProjection,
       "      - run: node --test scripts/ci/install-playwright-deps.test.mjs",
-      "      - run: node --test scripts/ci/use-containerd-image-store.test.mjs",
       "      - run: npm ci",
       ...partitionRuns("quick"),
     ],

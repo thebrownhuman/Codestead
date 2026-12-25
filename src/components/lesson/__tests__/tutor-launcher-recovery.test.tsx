@@ -15,16 +15,19 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); window.localStorage.clear(); });
 
+// Patch shows a reply as plain text and swaps in the formatted copy once the
+// renderer has loaded. `findByText` is the whole check for a reply: the node it
+// returns may already have been replaced.
 describe("floating tutor recovery and positioning", () => {
   it("retries transport loss with exactly the same request and uses the server-sanitized message", async () => {
     const fetch = vi.fn().mockRejectedValueOnce(new Error("response lost"))
       .mockResolvedValueOnce(json({ content: "Try a small trace", threadId: "thread-1", acceptedMessage: "redacted question" }))
       .mockResolvedValueOnce(json({ content: "Next step", threadId: "thread-1", callId: "call-2" }));
     vi.stubGlobal("fetch", fetch); open(); send("private question");
-    expect(await screen.findByText("Try a small trace")).toBeInTheDocument();
+    await screen.findByText("Try a small trace");
     expect(screen.getByText("redacted question")).toBeInTheDocument(); expect(screen.queryByText("private question")).not.toBeInTheDocument();
     expect(fetch.mock.calls[0][1]).toEqual(fetch.mock.calls[1][1]);
-    send("Follow up"); expect(await screen.findByText("Next step")).toBeInTheDocument();
+    send("Follow up"); await screen.findByText("Next step");
     expect(JSON.parse(fetch.mock.calls[2][1].body)).toMatchObject({ message: "Follow up", threadId: "thread-1" });
     expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty("courseId");
   });
@@ -42,10 +45,10 @@ describe("floating tutor recovery and positioning", () => {
     expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Message Patch" }), { key: "Enter" }); expect(fetch).toHaveBeenCalledTimes(1);
     await act(async () => resolve(json({ content: "First response", threadId: "thread-1" })));
-    expect(await screen.findByText("First response")).toBeInTheDocument();
+    await screen.findByText("First response");
     fireEvent.click(screen.getByRole("button", { name: "New chat" })); expect(screen.getByText("First response")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Confirm new chat" })); expect(screen.queryByText("First response")).not.toBeInTheDocument();
-    send("New topic"); expect(await screen.findByText("Fresh response")).toBeInTheDocument(); expect(JSON.parse(fetch.mock.calls[1][1].body)).not.toHaveProperty("threadId");
+    send("New topic"); await screen.findByText("Fresh response"); expect(JSON.parse(fetch.mock.calls[1][1].body)).not.toHaveProperty("threadId");
   });
   it("aborts a hung tutor request after 45 seconds, does not retry it, and frees the send box", async () => {
     vi.useFakeTimers();
@@ -120,7 +123,7 @@ describe("floating tutor recovery and positioning", () => {
     const fetch = vi.fn().mockResolvedValue(json({ content: "A tiny loop", threadId: "thread-1" })); vi.stubGlobal("fetch", fetch); open();
     fireEvent.click(screen.getByRole("button", { name: "Show a tiny example" })); expect(screen.getByRole("textbox")).toHaveValue("Show me one tiny example of this skill.");
     fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter", shiftKey: true }); expect(fetch).not.toHaveBeenCalled();
-    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" }); expect(await screen.findByText("A tiny loop")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" }); await screen.findByText("A tiny loop");
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ courseId: "python", skillId: "loops" });
   });
 });
