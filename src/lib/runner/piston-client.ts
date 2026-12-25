@@ -311,18 +311,22 @@ export class PistonRunnerClient {
     const checker = CHECKERS[request.language];
     let compileStage: PistonStage;
     let compiledRun: PistonStage | null = null;
+    // Counts against the output budget but is never shown or graded.
     let probeRun: PistonStage | null = null;
     if (checker) {
       compileStage = (await call([{ name: checker.name, content: checker.content(entry.path) }, ...learnerFiles], "")).run;
     } else {
-      // Piston compiles C/C++/Java on every call; RUN reuses this call's run stage.
-      const first = await call(learnerFiles, request.mode === "RUN" ? request.stdin ?? "" : "", request.mode === "RUN" ? runTimeoutMs : 1);
+      // Piston compiles C/C++/Java on every call, so the call that compiles also
+      // does the first real run: the RUN input, or the first test.
+      const firstInput = request.mode === "RUN" ? request.stdin ?? ""
+        : request.mode === "TEST" ? request.tests?.[0]?.stdin
+        : undefined;
+      // With nothing to run, Piston still starts the program; stop it at once.
+      const first = await call(learnerFiles, firstInput ?? "", firstInput === undefined ? 1 : runTimeoutMs);
       if (!first.compile) throw new RunnerClientError("PISTON_RESPONSE_UNTRUSTED", true, 502);
       compileStage = first.compile;
-      if (request.mode === "RUN" && classify(compileStage) === "OK") compiledRun = first.run;
-      // TEST/COMPILE still execute Piston's one-millisecond probe. Account for
-      // its output without exposing it as compile diagnostics or test output.
-      if (request.mode !== "RUN") probeRun = first.run;
+      if (firstInput === undefined) probeRun = first.run;
+      else if (classify(compileStage) === "OK") compiledRun = first.run;
     }
     const compileClass = classify(compileStage);
     const compile = {
@@ -369,8 +373,10 @@ export class PistonRunnerClient {
       expectedStdout?: string;
       stderr?: string;
     }> = [];
-    for (const test of request.tests ?? []) {
-      const outcome = await call(learnerFiles, test.stdin);
+    for (const [index, test] of (request.tests ?? []).entries()) {
+      const outcome = index === 0 && compiledRun
+        ? { compile: null, run: compiledRun }
+        : await call(learnerFiles, test.stdin);
       if (outcome.compile) { budget.take(outcome.compile.stdout); budget.take(outcome.compile.stderr); }
       const stage = outcome.run;
       const stageClass = outcome.compile && classify(outcome.compile) !== "OK" ? classify(outcome.compile) : classify(stage, memoryBytes);

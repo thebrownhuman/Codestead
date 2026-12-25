@@ -5,7 +5,6 @@ import { BREACHED_PASSWORD_MESSAGE } from "@/lib/security/password-messages";
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import QRCode from "qrcode";
 import {
   ArrowRight,
   Bot,
@@ -262,7 +261,8 @@ export function OnboardingWizard() {
 
   useEffect(() => {
     if (!totpUri) return;
-    QRCode.toDataURL(totpUri, { width: 220, margin: 1, errorCorrectionLevel: "M" })
+    import("qrcode")
+      .then(({ default: QRCode }) => QRCode.toDataURL(totpUri, { width: 220, margin: 1, errorCorrectionLevel: "M" }))
       .then(setQr)
       .catch(() => setError("Could not draw the authenticator QR code."));
   }, [totpUri]);

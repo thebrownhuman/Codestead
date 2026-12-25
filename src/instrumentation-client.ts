@@ -6,8 +6,10 @@ const ENVELOPE_ROUTE = "/api/monitoring/envelope";
 const TUNNEL_DSN = "https://browser@tunnel.invalid/1";
 
 async function startBrowserErrorMonitoring() {
+  // The page itself says when monitoring is not configured, so nothing is asked.
+  if (document.documentElement.dataset.errorMonitoring !== "on") return;
   // The SDK is only downloaded when the server says monitoring is on for this
-  // signed-in session; anonymous pages and unconfigured deployments skip it.
+  // signed-in session; anonymous pages skip it.
   const response = await fetch(ENVELOPE_ROUTE, { cache: "no-store", credentials: "same-origin" });
   if (!response.ok) return;
   const status = (await response.json().catch(() => null)) as { enabled?: unknown; release?: unknown } | null;

@@ -13,7 +13,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => mocks,
 }));
-vi.mock("qrcode", () => ({ default: { toDataURL: vi.fn(async () => "data:image/png;base64,fixture") } }));
+const qrCode = vi.hoisted(() => ({ loaded: vi.fn(), toDataURL: vi.fn() }));
+vi.mock("qrcode", () => {
+  qrCode.loaded();
+  return { default: { toDataURL: qrCode.toDataURL } };
+});
 vi.mock("@/lib/auth-client", () => ({
   authClient: { twoFactor: { enable: mocks.enableMfa } },
 }));
@@ -56,7 +60,10 @@ async function completeRequiredProfile(
 }
 
 describe("resumable disclosed onboarding", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    qrCode.toDataURL.mockResolvedValue("data:image/png;base64,fixture");
+  });
   afterEach(() => vi.unstubAllGlobals());
 
   it("uses a neutral name prompt when the account has no display name", async () => {
@@ -234,10 +241,13 @@ describe("resumable disclosed onboarding", () => {
 
     render(<OnboardingWizard />);
     expect(await screen.findByRole("heading", { name: "Protect your progress." })).toBeInTheDocument();
+    // The QR code library is only downloaded once there is a code to draw.
+    expect(qrCode.loaded).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText(/Current password/i), "current-password");
     await user.click(screen.getByRole("button", { name: /Set up authenticator/i }));
     expect(mocks.enableMfa).toHaveBeenCalledWith({ password: "current-password", method: "totp" });
     expect(await screen.findByAltText("Authenticator setup QR code")).toBeInTheDocument();
+    expect(qrCode.loaded).toHaveBeenCalledOnce();
     expect(screen.getByText(/backup-one/)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Verification code"), "123456");
     await user.click(screen.getByRole("button", { name: /Verify authenticator/i }));
@@ -475,6 +485,22 @@ describe("resumable disclosed onboarding", () => {
     await user.click(screen.getByRole("button", { name: /Save and secure account/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/profile could not be saved.*try again/i);
     expect(screen.getByRole("button", { name: /Save and secure account/i })).toBeEnabled();
+  });
+
+  it("says so when the authenticator QR code cannot be drawn", async () => {
+    qrCode.toDataURL.mockRejectedValueOnce(new Error("no canvas"));
+    mocks.enableMfa.mockResolvedValueOnce({
+      data: { method: "totp", totpURI: "otpauth://totp/Codestead:learner?secret=TESTSECRET", backupCodes: [] },
+      error: null,
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => json({
+      ...emptyStatus,
+      requirements: { profileComplete: true, mfaEnabled: false, mfaFresh: false, aiKeyActive: false },
+    })));
+    const user = userEvent.setup();
+    render(<OnboardingWizard />);
+    await user.click(await screen.findByRole("button", { name: /Set up authenticator/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not draw the authenticator QR code.");
   });
 
   it.each(["otp", undefined])("rejects an unexpected authenticator method %s", async (method) => {

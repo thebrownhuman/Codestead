@@ -37,7 +37,7 @@
 .roadmapCard.locked::before { background: var(--ink-soft); box-shadow: 0 0 0 2px var(--line); }
 .roadmapCard[data-state="completed"]::before { background: var(--signal-cyan); box-shadow: 0 0 0 2px var(--signal-cyan),0 0 0 7px var(--signal-cyan-soft); }
 .roadmapCard[data-state="current"] { border-color: color-mix(in srgb,var(--signal-violet) 34%,var(--line)); box-shadow: 0 16px 36px color-mix(in srgb,var(--signal-violet) 12%,transparent); }
-.roadmapCard[data-state="current"]::before { animation: roadmap-pulse 2.4s ease-out infinite; }
+.roadmapCard[data-state="current"]::before { animation: roadmap-pulse 2.4s ease-out 3; }
 .trackIcon { display: grid; width: 46px; height: 46px; place-items: center; border-radius: 13px; color: white; background: var(--track-color,var(--brand)); font-size: .75rem; font-weight: 900; }
 .trackCopy { display: grid; }
 .trackCopy > span { color: var(--ink-soft); font-size: .62rem; font-weight: 800; text-transform: uppercase; }

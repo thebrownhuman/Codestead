@@ -1,6 +1,8 @@
 import path from "node:path";
 
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { ContentRepository } from "@/lib/content";
@@ -16,14 +18,35 @@ describe("authored lesson rendering", () => {
     expect(screen.getByRole("heading", { name: "Program, source code, and algorithm" })).toBeInTheDocument();
     expect(screen.getByText(/AI-assisted draft/i)).toBeInTheDocument();
     expect(screen.getByText(/No human editorial review yet/i)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Worked examples" })).toBeInTheDocument();
+    // The long reference is only built once the learner opens it, and then stays.
+    expect(screen.queryByRole("heading", { name: "Worked examples" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Source provenance" })).not.toBeInTheDocument();
+    const summary = screen.getByText("Open the complete reading reference");
+    await userEvent.click(summary);
+    expect(await screen.findByRole("heading", { name: "Worked examples" })).toBeInTheDocument();
     expect(screen.getByText("Finding the top score")).toBeInTheDocument();
     expect(screen.getByText("The file that wouldn't run")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Trace and text alternative" })).toBeInTheDocument();
     expect(screen.getByText("Far transfer")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Source provenance" })).toBeInTheDocument();
+    await userEvent.click(summary);
+    expect(container.querySelector("#reference-worked-examples")).not.toBeNull();
     const ids = Array.from(container.querySelectorAll<HTMLElement>("[id]"), (element) => element.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("builds the reference when it was opened before the page became interactive", async () => {
+    const lesson = await new ContentRepository({ contentRoot: path.resolve(process.cwd(), "content") })
+      .getAuthoredLesson("pf.computing.program");
+    const container = document.createElement("div");
+    document.body.append(container);
+    container.innerHTML = renderToString(<AuthoredLessonCard lesson={lesson!} />);
+    expect(container.querySelector("#reference-worked-examples")).toBeNull();
+    const disclosure = Array.from(container.querySelectorAll("details"))
+      .find((element) => element.querySelector("summary")?.textContent === "Open the complete reading reference")!;
+    disclosure.open = true;
+    render(<AuthoredLessonCard lesson={lesson!} />, { container, hydrate: true });
+    expect(await screen.findByRole("heading", { name: "Worked examples" })).toBeInTheDocument();
   });
 
   it("drives the visualizer from the authored topic trace instead of a generic loop", async () => {

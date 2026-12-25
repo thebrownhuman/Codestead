@@ -29,7 +29,7 @@ import {
   StepForward,
   TerminalSquare,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import type { EditorProps } from "@monaco-editor/react";
 import { RunnerPanel } from "./runner-panel";
 import { RUNNER_SUBMISSION_FILES, type RunnerProblem } from "./runner-problems";
@@ -875,7 +875,40 @@ function DraftSyncNotice({
   </div>;
 }
 
-export function AuthoredLessonCard({ lesson, publishedStage }: { lesson: AuthoredLesson; publishedStage?: "beta" | "verified" }) {
+/**
+ * The whole lesson again as one long text. Most learners never open it, so it is
+ * built on first open and then kept, together with anything they opened inside.
+ */
+function ReadingReference({ lesson }: { lesson: AuthoredLesson }) {
+  const [opened, setOpened] = useState(false);
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    // The browser can open it before React listens for the toggle.
+    if (disclosure.current?.open) setOpened(true);
+  }, []);
+  return <details className={styles.referenceDisclosure} onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }} ref={disclosure}>
+    <summary>Open the complete reading reference</summary>
+    {opened && <ReadingReferenceSections lesson={lesson} />}
+  </details>;
+}
+
+function ReadingReferenceSections({ lesson }: { lesson: AuthoredLesson }) {
+  return <>
+    <section aria-labelledby="reference-canonical-explanation"><h2 id="reference-canonical-explanation">Canonical explanation</h2>{lesson.canonicalExplanation.sections.map((section) => <div key={section.heading}><h3>{section.heading}</h3><LessonProse>{section.body}</LessonProse></div>)}</section>
+    <section className={styles.scopeGrid} aria-labelledby="reference-lesson-boundaries"><h2 id="reference-lesson-boundaries">Lesson boundaries</h2><div><h3>In scope</h3><ul>{lesson.scope.includes.map((item) => <li key={item}><LessonInline>{item}</LessonInline></li>)}</ul></div><div><h3>Not in scope</h3><ul>{lesson.scope.excludes.map((item) => <li key={item}><LessonInline>{item}</LessonInline></li>)}</ul></div></section>
+    <section aria-labelledby="reference-worked-examples"><h2 id="reference-worked-examples">Worked examples</h2><div className={styles.authoredExamples}>{lesson.examples.map((example) => <article key={example.id}><h3>{example.title}</h3><LessonProse>{example.situation}</LessonProse><ol>{example.walkthrough.map((step) => <li key={step}><LessonInline>{step}</LessonInline></li>)}</ol><strong><LessonInline>{example.result}</LessonInline></strong></article>)}</div></section>
+    <section aria-labelledby="reference-trace"><h2 id="reference-trace">Trace and text alternative</h2><pre className={styles.traceArtifact} style={{ whiteSpace: "pre" }}>{lesson.trace.artifact.join("\n")}</pre><ol className={styles.traceSteps}>{lesson.trace.steps.map((step) => <li key={step.step}><strong>{step.step}. {step.focus}</strong><code>{Object.entries(step.state).map(([name, value]) => `${name}=${value}`).join(" · ")}</code><LessonProse>{step.explanation}</LessonProse></li>)}</ol><div className={styles.callout}><BookOpen size={18} /><div><strong>Linear text alternative</strong><p>{lesson.trace.textAlternative}</p></div></div></section>
+    <section aria-labelledby="reference-misconceptions"><h2 id="reference-misconceptions">Misconceptions and correction</h2><div className={styles.misconceptions}>{lesson.misconceptions.map((item) => <details key={item.id}><summary><LessonInline>{item.mistakenBelief}</LessonInline></summary><p><strong>Correction:</strong> <LessonInline>{item.correction}</LessonInline></p><p><strong>Check:</strong> <LessonInline>{item.diagnosticPrompt}</LessonInline></p></details>)}</div></section>
+    <section aria-labelledby="reference-analogy-limits"><h2 id="reference-analogy-limits">Optional analogy and its limits</h2><div className={styles.callout}><Sparkles size={18} /><div><LessonProse>{lesson.analogy.example}</LessonProse><strong>Where it stops helping</strong><ul>{lesson.analogy.limitations.map((limit) => <li key={limit}><LessonInline>{limit}</LessonInline></li>)}</ul></div></div></section>
+    <section aria-labelledby="reference-transfer-practice"><h2 id="reference-transfer-practice">Practice for transfer</h2><div className={styles.practiceGrid}>{([ ["Faded", lesson.practice.faded], ["Near transfer", lesson.practice.nearTransfer], ["Far transfer", lesson.practice.farTransfer] ] as const).map(([label, practice]) => <article key={label}><span>{label}</span><LessonProse>{practice.prompt}</LessonProse><h3>Scaffold</h3><ul>{practice.scaffold.map((item) => <li key={item}><LessonInline>{item}</LessonInline></li>)}</ul><h3>Evidence</h3><ul>{practice.expectedEvidence.map((item) => <li key={item}><LessonInline>{item}</LessonInline></li>)}</ul></article>)}</div></section>
+    <section aria-labelledby="reference-remediation"><h2 id="reference-remediation">Targeted remediation</h2>{lesson.remediation.map((branch) => <div className={styles.remediationCard} key={branch.misconceptionId}><LessonProse>{branch.explanation}</LessonProse><strong>Retry: <LessonInline>{branch.retryPrompt}</LessonInline></strong></div>)}</section>
+    <section aria-labelledby="reference-recap"><h2 id="reference-recap">Recap and retrieval</h2><LessonProse>{lesson.recap.summary}</LessonProse><ul>{lesson.recap.retrievalPrompts.map((prompt) => <li key={prompt}><LessonInline>{prompt}</LessonInline></li>)}</ul><p><strong>Delayed review:</strong> <LessonInline>{lesson.recap.nextReviewPrompt}</LessonInline></p></section>
+    <section aria-labelledby="reference-source-provenance"><h2 id="reference-source-provenance">Source provenance</h2><div className={styles.sourceList}>{lesson.sources.map((source) => <div key={`${source.sourceRef}:${source.locator}`}><strong>{source.sourceRef}</strong><small>{source.locator}</small><p>{source.claim}</p></div>)}</div></section>
+  </>;
+}
+
+// Scrolling moves the outline highlight; that must not render the lesson again.
+export const AuthoredLessonCard = memo(function AuthoredLessonCard({ lesson, publishedStage }: { lesson: AuthoredLesson; publishedStage?: "beta" | "verified" }) {
   // The file records how the text was authored; publishedStage is what the owner
   // actually published, which is what learners should see first.
   const reviewLabel = publishedStage === "verified"
@@ -896,26 +929,13 @@ export function AuthoredLessonCard({ lesson, publishedStage }: { lesson: Authore
     <h1>{lesson.title}</h1>
     <div className={styles.lead}><LessonProse>{lesson.canonicalExplanation.summary}</LessonProse></div>
     <InteractiveLessonFlow key={lesson.id} lesson={lesson} />
-    <details className={styles.referenceDisclosure}>
-      <summary>Open the complete reading reference</summary>
-    <section aria-labelledby="reference-canonical-explanation"><h2 id="reference-canonical-explanation">Canonical explanation</h2>{lesson.canonicalExplanation.sections.map((section) => <div key={section.heading}><h3>{section.heading}</h3><LessonProse>{section.body}</LessonProse></div>)}</section>
-    <section className={styles.scopeGrid} aria-labelledby="reference-lesson-boundaries"><h2 id="reference-lesson-boundaries">Lesson boundaries</h2><div><h3>In scope</h3><ul>{lesson.scope.includes.map((item) => <li key={item}><LessonInline>{item}</LessonInline></li>)}</ul></div><div><h3>Not in scope</h3><ul>{lesson.scope.excludes.map((item) => <li key={item}><LessonInline>{item}</LessonInline></li>)}</ul></div></section>
-    <section aria-labelledby="reference-worked-examples"><h2 id="reference-worked-examples">Worked examples</h2><div className={styles.authoredExamples}>{lesson.examples.map((example) => <article key={example.id}><h3>{example.title}</h3><LessonProse>{example.situation}</LessonProse><ol>{example.walkthrough.map((step) => <li key={step}><LessonInline>{step}</LessonInline></li>)}</ol><strong><LessonInline>{example.result}</LessonInline></strong></article>)}</div></section>
-    <section aria-labelledby="reference-trace"><h2 id="reference-trace">Trace and text alternative</h2><pre className={styles.traceArtifact} style={{ whiteSpace: "pre" }}>{lesson.trace.artifact.join("\n")}</pre><ol className={styles.traceSteps}>{lesson.trace.steps.map((step) => <li key={step.step}><strong>{step.step}. {step.focus}</strong><code>{Object.entries(step.state).map(([name, value]) => `${name}=${value}`).join(" · ")}</code><LessonProse>{step.explanation}</LessonProse></li>)}</ol><div className={styles.callout}><BookOpen size={18} /><div><strong>Linear text alternative</strong><p>{lesson.trace.textAlternative}</p></div></div></section>
-    <section aria-labelledby="reference-misconceptions"><h2 id="reference-misconceptions">Misconceptions and correction</h2><div className={styles.misconceptions}>{lesson.misconceptions.map((item) => <details key={item.id}><summary><LessonInline>{item.mistakenBelief}</LessonInline></summary><p><strong>Correction:</strong> <LessonInline>{item.correction}</LessonInline></p><p><strong>Check:</strong> <LessonInline>{item.diagnosticPrompt}</LessonInline></p></details>)}</div></section>
-    <section aria-labelledby="reference-analogy-limits"><h2 id="reference-analogy-limits">Optional analogy and its limits</h2><div className={styles.callout}><Sparkles size={18} /><div><LessonProse>{lesson.analogy.example}</LessonProse><strong>Where it stops helping</strong><ul>{lesson.analogy.limitations.map((limit) => <li key={limit}><LessonInline>{limit}</LessonInline></li>)}</ul></div></div></section>
-    <section aria-labelledby="reference-transfer-practice"><h2 id="reference-transfer-practice">Practice for transfer</h2><div className={styles.practiceGrid}>{([ ["Faded", lesson.practice.faded], ["Near transfer", lesson.practice.nearTransfer], ["Far transfer", lesson.practice.farTransfer] ] as const).map(([label, practice]) => <article key={label}><span>{label}</span><LessonProse>{practice.prompt}</LessonProse><h3>Scaffold</h3><ul>{practice.scaffold.map((item) => <li key={item}><LessonInline>{item}</LessonInline></li>)}</ul><h3>Evidence</h3><ul>{practice.expectedEvidence.map((item) => <li key={item}><LessonInline>{item}</LessonInline></li>)}</ul></article>)}</div></section>
-    <section aria-labelledby="reference-remediation"><h2 id="reference-remediation">Targeted remediation</h2>{lesson.remediation.map((branch) => <div className={styles.remediationCard} key={branch.misconceptionId}><LessonProse>{branch.explanation}</LessonProse><strong>Retry: <LessonInline>{branch.retryPrompt}</LessonInline></strong></div>)}</section>
-    <section aria-labelledby="reference-recap"><h2 id="reference-recap">Recap and retrieval</h2><LessonProse>{lesson.recap.summary}</LessonProse><ul>{lesson.recap.retrievalPrompts.map((prompt) => <li key={prompt}><LessonInline>{prompt}</LessonInline></li>)}</ul><p><strong>Delayed review:</strong> <LessonInline>{lesson.recap.nextReviewPrompt}</LessonInline></p></section>
-    <section aria-labelledby="reference-source-provenance"><h2 id="reference-source-provenance">Source provenance</h2><div className={styles.sourceList}>{lesson.sources.map((source) => <div key={`${source.sourceRef}:${source.locator}`}><strong>{source.sourceRef}</strong><small>{source.locator}</small><p>{source.claim}</p></div>)}</div></section>
-    </details>
+    <ReadingReference key={`reference-${lesson.id}`} lesson={lesson} />
   </article>;
-}
+});
 
-export type LessonWorkspaceProps = {
+type LessonWorkspaceShared = {
   runnerLabel?: string;
-  blueprint: AuthoredFallbackLessonBlueprint;
-  authoredLesson?: AuthoredLesson;
+  courseId: string;
   assessmentBank?: LearnerAssessmentBank;
   skill: AtomicSkill;
   courseTitle: string;
@@ -926,6 +946,11 @@ export type LessonWorkspaceProps = {
   /** Stage the course is actually published at (database), when published. */
   publishedStage?: "beta" | "verified";
 };
+
+/** The compiled fallback lesson is only sent when there is no authored lesson. */
+type AuthoredWorkspaceProps = LessonWorkspaceShared & { authoredLesson: AuthoredLesson; blueprint?: undefined };
+type BlueprintWorkspaceProps = LessonWorkspaceShared & { authoredLesson?: undefined; blueprint: AuthoredFallbackLessonBlueprint };
+export type LessonWorkspaceProps = AuthoredWorkspaceProps | BlueprintWorkspaceProps;
 
 type LearningMode = "lesson" | "practice" | "code" | "visual" | "game";
 
@@ -1033,7 +1058,7 @@ export function selectActiveLessonSection(
   return active;
 }
 
-function AuthoredLessonWorkspace({ authoredLesson, assessmentBank, blueprint, skill, courseTitle, moduleTitle, dsaRunnerLanguage, previousHref, nextHref, publishedStage, runnerLabel }: LessonWorkspaceProps & { authoredLesson: AuthoredLesson }) {
+function AuthoredLessonWorkspace({ authoredLesson, assessmentBank, courseId, skill, courseTitle, moduleTitle, dsaRunnerLanguage, previousHref, nextHref, publishedStage, runnerLabel }: AuthoredWorkspaceProps) {
   const [mode, setMode] = useState<LearningMode>("lesson");
   // Collapsed by default so the lesson gets the width; a viewer who opens it
   // has that choice remembered (see the mount effect below).
@@ -1096,10 +1121,10 @@ function AuthoredLessonWorkspace({ authoredLesson, assessmentBank, blueprint, sk
       // Preference is a convenience only.
     }
   }
-  useRegisterTutorLesson({ courseId: blueprint.courseId, skillId: skill.id, skillTitle: skill.title });
+  useRegisterTutorLesson({ courseId, skillId: skill.id, skillTitle: skill.title });
   return <div className={styles.workspace} data-lesson-workspace>
     <header className={styles.header} ref={headerRef}>
-      <Link href={`/courses/${blueprint.courseId}`}><ArrowLeft size={16} /> {courseTitle}</Link>
+      <Link href={`/courses/${courseId}`}><ArrowLeft size={16} /> {courseTitle}</Link>
       <div className={styles.lessonTitle}><span>{moduleTitle}</span><strong>{skill.title}</strong></div>
       <div className={styles.headerProgress}>{!publishedStage && <span>Draft preview</span>}</div>
     </header>
@@ -1115,28 +1140,28 @@ function AuthoredLessonWorkspace({ authoredLesson, assessmentBank, blueprint, sk
         <section aria-labelledby={`learning-mode-tab-${mode}`} id="learning-mode-panel" role="tabpanel" tabIndex={0}>
           {mode === "lesson" && <><AuthoredLessonCard lesson={authoredLesson} publishedStage={publishedStage} /><InlineTopicCheckpoint draftPreviewCount={assessmentBank?.items.length ?? 0} skillId={skill.id} /></>}
           {mode === "practice" && <PracticePanel skillId={skill.id} draftPreviewCount={assessmentBank?.items.length ?? 0} />}
-          {mode === "code" && <CodeLab courseId={blueprint.courseId} dsaRunnerLanguage={dsaRunnerLanguage} skillId={skill.id} runnerLabel={runnerLabel} />}
+          {mode === "code" && <CodeLab courseId={courseId} dsaRunnerLanguage={dsaRunnerLanguage} skillId={skill.id} runnerLabel={runnerLabel} />}
           {mode === "visual" && <Visualizer trace={authoredLesson.trace} />}
           {mode === "game" && <LogicGame bank={assessmentBank} skill={skill} />}
         </section>
         <footer className={styles.lessonNav}>
           {previousHref ? <Link className="button button-secondary" href={previousHref}><ArrowLeft size={15} /> Previous skill</Link> : <span />}
-          {nextHref ? <Link className="button button-primary" href={nextHref}>Next skill <ArrowRight size={15} /></Link> : <Link className="button button-primary" href={`/courses/${blueprint.courseId}`}>Return to roadmap <CheckCircle2 size={15} /></Link>}
+          {nextHref ? <Link className="button button-primary" href={nextHref}>Next skill <ArrowRight size={15} /></Link> : <Link className="button button-primary" href={`/courses/${courseId}`}>Return to roadmap <CheckCircle2 size={15} /></Link>}
         </footer>
       </main>
     </div>
   </div>;
 }
 
-function BlueprintLessonWorkspace({ assessmentBank, blueprint, skill, courseTitle, moduleTitle, dsaRunnerLanguage, nextHref, runnerLabel }: LessonWorkspaceProps) {
+function BlueprintLessonWorkspace({ assessmentBank, blueprint, courseId, skill, courseTitle, moduleTitle, dsaRunnerLanguage, nextHref, runnerLabel }: BlueprintWorkspaceProps) {
   const [active, setActive] = useState(0);
   const [mode, setMode] = useState<LearningMode>("lesson");
-  useRegisterTutorLesson({ courseId: blueprint.courseId, skillId: skill.id, skillTitle: skill.title });
+  useRegisterTutorLesson({ courseId, skillId: skill.id, skillTitle: skill.title });
   const block = blueprint.blocks[active];
   const progress = Math.round(((active + 1) / blueprint.blocks.length) * 100);
   return <div className={styles.workspace} data-lesson-workspace>
     <header className={styles.header}>
-      <Link href={`/courses/${blueprint.courseId}`}><ArrowLeft size={16} /> {courseTitle}</Link>
+      <Link href={`/courses/${courseId}`}><ArrowLeft size={16} /> {courseTitle}</Link>
       <div className={styles.lessonTitle}><span>{moduleTitle}</span><strong>{skill.title}</strong></div>
       <div className={styles.headerProgress}><span>{progress}%</span><div><i style={{ width: `${progress}%` }} /></div></div>
     </header>
@@ -1153,9 +1178,9 @@ function BlueprintLessonWorkspace({ assessmentBank, blueprint, skill, courseTitl
       <main className={styles.content}>
         <LearningModeTabs mode={mode} onChange={setMode} />
         <section aria-labelledby={`learning-mode-tab-${mode}`} id="learning-mode-panel" role="tabpanel" tabIndex={0}>
-          {mode === "lesson" && <><article className={styles.lessonCard}><div className={styles.blockMeta}><span>{String(active + 1).padStart(2, "0")} / {String(blueprint.blocks.length).padStart(2, "0")}</span><i>{block.kind.replaceAll("-", " ")}</i></div><h1>{block.title}</h1><p className={styles.blockSummary}>{blockSummary(block)}</p><LessonBlock block={block} courseId={blueprint.courseId} skillId={skill.id} /><div className={styles.draftNotice}><ListChecks size={17} /><span><strong>Beta authored fallback</strong><small>{blueprint.provenance.notice}</small></span></div></article><InlineTopicCheckpoint draftPreviewCount={assessmentBank?.items.length ?? 0} skillId={skill.id} /></>}
+          {mode === "lesson" && <><article className={styles.lessonCard}><div className={styles.blockMeta}><span>{String(active + 1).padStart(2, "0")} / {String(blueprint.blocks.length).padStart(2, "0")}</span><i>{block.kind.replaceAll("-", " ")}</i></div><h1>{block.title}</h1><p className={styles.blockSummary}>{blockSummary(block)}</p><LessonBlock block={block} courseId={courseId} skillId={skill.id} /><div className={styles.draftNotice}><ListChecks size={17} /><span><strong>Beta authored fallback</strong><small>{blueprint.provenance.notice}</small></span></div></article><InlineTopicCheckpoint draftPreviewCount={assessmentBank?.items.length ?? 0} skillId={skill.id} /></>}
           {mode === "practice" && <PracticePanel skillId={skill.id} draftPreviewCount={assessmentBank?.items.length ?? 0} />}
-          {mode === "code" && <CodeLab courseId={blueprint.courseId} dsaRunnerLanguage={dsaRunnerLanguage} skillId={skill.id} runnerLabel={runnerLabel} />}
+          {mode === "code" && <CodeLab courseId={courseId} dsaRunnerLanguage={dsaRunnerLanguage} skillId={skill.id} runnerLabel={runnerLabel} />}
           {mode === "visual" && <Visualizer />}
           {mode === "game" && <LogicGame bank={assessmentBank} skill={skill} />}
         </section>
@@ -1165,7 +1190,7 @@ function BlueprintLessonWorkspace({ assessmentBank, blueprint, skill, courseTitl
             ? <button className="button button-primary" onClick={() => setActive((value) => value + 1)} type="button">Mark read &amp; continue <ChevronRight size={15} /></button>
             : nextHref
               ? <Link className="button button-primary" href={nextHref}>Next skill <ArrowRight size={15} /></Link>
-              : <Link className="button button-primary" href={`/courses/${blueprint.courseId}`}>Return to roadmap <CheckCircle2 size={15} /></Link>}
+              : <Link className="button button-primary" href={`/courses/${courseId}`}>Return to roadmap <CheckCircle2 size={15} /></Link>}
         </footer>
       </main>
     </div>
@@ -1173,8 +1198,8 @@ function BlueprintLessonWorkspace({ assessmentBank, blueprint, skill, courseTitl
 }
 
 export function LessonWorkspace(props: LessonWorkspaceProps) {
-  if (props.blueprint.courseId === "dsa" && !props.dsaRunnerLanguage) return <DsaLanguageRequired />;
+  if (props.courseId === "dsa" && !props.dsaRunnerLanguage) return <DsaLanguageRequired />;
   return props.authoredLesson
-    ? <AuthoredLessonWorkspace {...props} authoredLesson={props.authoredLesson} />
+    ? <AuthoredLessonWorkspace {...props} />
     : <BlueprintLessonWorkspace {...props} />;
 }

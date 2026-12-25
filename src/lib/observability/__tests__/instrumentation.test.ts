@@ -20,6 +20,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 afterEach(() => {
+  delete document.documentElement.dataset.errorMonitoring;
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -83,6 +84,7 @@ describe("runtime error-monitoring release", () => {
     vi.stubEnv("SENTRY_RELEASE", "build-time-stale");
     const fetchStatus = vi.fn().mockResolvedValue(new Response(JSON.stringify({ enabled: true, release: statusRelease })));
     vi.stubGlobal("fetch", fetchStatus);
+    document.documentElement.dataset.errorMonitoring = "on";
     await import("../../../instrumentation-client");
     await vi.waitFor(() => expect(init).toHaveBeenCalledOnce());
     expect(fetchStatus).toHaveBeenCalledExactlyOnceWith("/api/monitoring/envelope", {
@@ -95,5 +97,13 @@ describe("runtime error-monitoring release", () => {
     });
     if (typeof statusRelease === "string") expect(options.release).toBe(release);
     else expect(options).not.toHaveProperty("release");
+  });
+
+  it("asks nothing when the page says monitoring is off", async () => {
+    const fetchStatus = vi.fn();
+    vi.stubGlobal("fetch", fetchStatus);
+    await import("../../../instrumentation-client");
+    expect(fetchStatus).not.toHaveBeenCalled();
+    expect(sdkLoaded).not.toHaveBeenCalled();
   });
 });
