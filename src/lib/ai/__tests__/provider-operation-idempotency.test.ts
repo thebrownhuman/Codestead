@@ -215,6 +215,41 @@ describe("durable provider-operation idempotency", () => {
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
+  it("asks the database less and less often while the first request is still running", async () => {
+    const start = Date.now();
+    let elapsed = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => start + elapsed);
+    const waits: number[] = [];
+    const store: ProviderOperationReceiptStore = {
+      acquire: vi.fn(async () => ({ kind: "processing" as const })),
+      read: vi.fn(async () => ({
+        inputHash: base.inputHash,
+        status: "processing" as const,
+        responseStatus: null,
+        responseBody: null,
+      })),
+      complete: vi.fn(),
+    };
+
+    try {
+      await expect(executeProviderOperationIdempotently({
+        ...base,
+        store,
+        execute: vi.fn(),
+        delay: async (milliseconds) => { waits.push(milliseconds); elapsed += milliseconds; },
+      })).rejects.toMatchObject({ code: "IDEMPOTENCY_WAIT_TIMEOUT" });
+    } finally {
+      clock.mockRestore();
+    }
+
+    expect(waits.slice(0, 7)).toEqual([50, 100, 200, 400, 800, 1_000, 1_000]);
+    expect(Math.max(...waits)).toBe(1_000);
+    // The full three minutes are still waited out, and never overrun.
+    expect(elapsed).toBeGreaterThanOrEqual(180_000);
+    expect(elapsed).toBeLessThan(180_010);
+    expect(vi.mocked(store.read).mock.calls.length).toBeLessThan(200);
+  });
+
   it("rejects UUID reuse with a different canonical payload before executing", async () => {
     const store = new MemoryStore();
     await executeProviderOperationIdempotently({

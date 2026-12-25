@@ -394,11 +394,13 @@ function indeterminateResponse(action: ProviderOperationAction): ProviderOperati
 }
 
 const defaultStore = new PostgresProviderOperationReceiptStore();
+const MAX_POLL_INTERVAL_MS = 1_000;
 
 export async function executeProviderOperationIdempotently(input: ReceiptKey & {
   execute: () => Promise<ProviderOperationSafeResponse>;
   store?: ProviderOperationReceiptStore;
   waitTimeoutMs?: number;
+  /** First wait between checks. Each later wait doubles, up to one second. */
   pollIntervalMs?: number;
   delay?: (milliseconds: number) => Promise<void>;
 }): Promise<ProviderOperationSafeResponse & { replayed: boolean }> {
@@ -441,7 +443,7 @@ export async function executeProviderOperationIdempotently(input: ReceiptKey & {
   }
 
   const waitTimeoutMs = input.waitTimeoutMs ?? 180_000;
-  const pollIntervalMs = input.pollIntervalMs ?? 50;
+  let pollIntervalMs = input.pollIntervalMs ?? 50;
   const delay = input.delay ?? ((milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
   const deadline = Date.now() + waitTimeoutMs;
   while (Date.now() <= deadline) {
@@ -458,7 +460,10 @@ export async function executeProviderOperationIdempotently(input: ReceiptKey & {
     }
     assertMatchingHash(receipt, input.inputHash);
     if (receipt.status === "completed") return { ...completedResponse(receipt), replayed: true };
-    await delay(pollIntervalMs);
+    // Every check costs two database calls and the original can run for
+    // minutes, so back off. The last wait ends at the deadline.
+    await delay(Math.max(1, Math.min(pollIntervalMs, deadline - Date.now())));
+    pollIntervalMs = Math.min(pollIntervalMs * 2, MAX_POLL_INTERVAL_MS);
   }
   const recovered = await store.recoverExpired?.(input);
   if (recovered?.kind === "completed") return { ...recovered.response, replayed: true };
