@@ -327,6 +327,63 @@ describe("Piston practice runner client", () => {
     expect(isTrustedRunnerJob(job, runnerRequest)).toBe(true);
   });
 
+  // The run wrappers exec the program, so a crash arrives as a signal without
+  // an exit code. That is the learner's program failing, not the runner.
+  it.each(["SIGSEGV", "SIGABRT", "SIGFPE", "SIGBUS", "SIGILL"])("reports a program killed by %s as a runtime error", async (signal) => {
+    const piston = fakePiston(() => ({
+      compile: { code: 0 },
+      run: { status: "SG", code: null, signal, memory: 4_096_000 },
+    }));
+    const runnerRequest = request("c");
+    const job = await client(piston.fetchImpl).submit(runnerRequest, "id");
+    expect(job.result?.status).toBe("RUNTIME_ERROR");
+    expect(job.result?.run?.exitCode).toBeNull();
+    expect(job.result?.run?.stderr).toContain(signal);
+    expect(isTrustedRunnerJob(job, runnerRequest)).toBe(true);
+  });
+
+  it("reports a crash in TEST mode as a runtime error of that test", async () => {
+    const piston = fakePiston(() => ({
+      compile: { code: 0 },
+      run: { status: "SG", code: null, signal: "SIGSEGV", memory: 4_096_000 },
+    }));
+    const tests = [{ id: "t", visibility: "VISIBLE" as const, category: "io", stdin: "", expectedStdout: "", comparison: "EXACT" as const }];
+    const job = await client(piston.fetchImpl).submit(request("c", "TEST", { tests }), "id");
+    expect(job.result?.tests[0]?.status).toBe("RUNTIME_ERROR");
+    expect(job.result?.tests[0]).toMatchObject({ stderr: "Program stopped by signal SIGSEGV.\n" });
+    expect(job.result?.status).toBe("RUNTIME_ERROR");
+  });
+
+  it("does not turn a crash into an output limit when its note no longer fits", async () => {
+    const stderr = "e".repeat(PRACTICE_LIMITS.outputBytes);
+    const piston = fakePiston(() => ({
+      compile: { code: 0 },
+      run: { status: "SG", code: null, signal: "SIGABRT", stderr },
+    }));
+    const runnerRequest = request("c");
+    const job = await client(piston.fetchImpl).submit(runnerRequest, "id");
+    expect(job.result?.status).toBe("RUNTIME_ERROR");
+    expect(job.result?.run?.stderr).toBe(stderr);
+    expect(isTrustedRunnerJob(job, runnerRequest)).toBe(true);
+  });
+
+  it("reports a compiler that crashed as a compile error", async () => {
+    const piston = fakePiston(() => ({
+      compile: { status: "SG", code: null, signal: "SIGSEGV", memory: 4_096_000 },
+      run: { code: null },
+    }));
+    const job = await client(piston.fetchImpl).submit(request("c"), "id");
+    expect(job.result?.status).toBe("COMPILE_ERROR");
+  });
+
+  it("keeps a stage with neither an exit code nor a signal as an infrastructure error", async () => {
+    const piston = fakePiston((call) => isCheckCall(call)
+      ? { run: { code: 0 } }
+      : { run: { status: null, code: null, signal: null } });
+    const job = await client(piston.fetchImpl).submit(request("python"), "id");
+    expect(job.result?.status).toBe("INFRASTRUCTURE_ERROR");
+  });
+
   it("classifies a self-kill in TEST mode as a runtime error, not a memory limit", async () => {
     const piston = fakePiston((call) => isCheckCall(call)
       ? { run: { code: 0 } }
