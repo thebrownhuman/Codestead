@@ -57,6 +57,8 @@ function fakeLeaderboardPool(ownerCount: number) {
         return { rows: userIds.map((id) => ({ id })), rowCount: userIds.length };
       }
       if (statement.startsWith("with selected_owner")) {
+        // One row per learner and day, not one per event.
+        if (!statement.includes("group by e.user_id, to_char(")) throw new Error("Meaningful days must be grouped.");
         const userIds = values[0] as string[];
         const rows = userIds.flatMap((userId) => {
           const evidence = [{
@@ -157,6 +159,7 @@ function fakeSoloClient(options: { userExists?: boolean; meaningfulDayKeys?: str
       return userExists ? { rows: [{ id: values[0] }], rowCount: 1 } : { rows: [], rowCount: 0 };
     }
     if (statement.includes("from learning_session_event")) {
+      if (!statement.startsWith("select distinct to_char(")) throw new Error("Meaningful days must be distinct.");
       return { rows: dayKeys.map((day_key) => ({ day_key })), rowCount: dayKeys.length };
     }
     if (statement.includes("from mastery_evidence")) return { rows: [], rowCount: 0 };

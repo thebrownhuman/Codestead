@@ -3,6 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
   AdminPlanServiceError,
   createLearnerPlanRevision,
+  listLearnerPlanHistory,
   revertLearnerPlanRevision,
 } from "@/lib/admin-plan/service";
 import { notifyLearningPlanChanged } from "@/lib/admin-plan/notifications";
@@ -150,6 +151,22 @@ describe("real PostgreSQL administrator plan revisions", () => {
 
     expect(await db.select().from(emailOutbox)).toHaveLength(1);
     expect(await db.select().from(notification)).toHaveLength(1);
+  });
+
+  it("lists revisions newest first with item counts and without the plans", async () => {
+    await db.insert(planRevision).values({
+      enrollmentId: ENROLLMENT_ID, revision: 2, parentId: INITIAL_REVISION_ID, source: "admin", reason: "One item left.",
+      policyVersion: "adaptive-learning-v1", createdBy: ADMIN_ID, plan: initialPlan.slice(0, 1), createdAt: NOW,
+    });
+    const history = await listLearnerPlanHistory(LEARNER_PUBLIC_ID);
+    expect(history.enrollments).toHaveLength(1);
+    expect(history.enrollments[0]).toMatchObject({ enrollmentId: ENROLLMENT_ID, latestRevision: 2 });
+    expect(history.enrollments[0].revisions).toEqual([
+      expect.objectContaining({ revision: 2, itemCount: 1, source: "admin", createdAt: NOW.toISOString() }),
+      expect.objectContaining({ id: INITIAL_REVISION_ID, revision: 1, itemCount: 2, parentId: null }),
+    ]);
+    expect(history.enrollments[0].revisions[0]).not.toHaveProperty("plan");
+    expect((await listLearnerPlanHistory(OTHER_PUBLIC_ID)).enrollments).toEqual([]);
   });
 
   it("binds the learner, appends/idempotently replays, serializes conflicts, and reverts without rewriting history", async () => {

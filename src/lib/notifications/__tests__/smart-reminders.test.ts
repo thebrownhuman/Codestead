@@ -308,9 +308,11 @@ describe("smart reminder candidate paging", () => {
       weekly_summary_enabled: true,
     }));
     const seen: string[] = [];
+    const scans: string[] = [];
     const database = {
       execute: vi.fn(async (query: unknown) => {
         const { text, params } = render(query);
+        scans.push(text);
         const limit = Number(params.at(-1));
         const cursorMatch = /u\.id > \$(\d+)/u.exec(text);
         const after = cursorMatch ? String(params[Number(cursorMatch[1]) - 1]) : null;
@@ -330,6 +332,10 @@ describe("smart reminder candidate paging", () => {
     expect(result.candidates).toBe(250);
     expect(new Set(seen).size).toBe(250);
     expect(seen).toHaveLength(250);
+    // A switched-off reminder must not cost a lookup for every account.
+    for (const flag of ["revision_enabled", "goal_enabled", "challenge_enabled"]) {
+      expect(scans[0]).toMatch(new RegExp(`p\\.${flag} and exists\\(`, "u"));
+    }
     expect(database.transaction).not.toHaveBeenCalled();
   });
 

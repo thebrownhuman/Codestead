@@ -254,12 +254,14 @@ async function applyCohortProfileUpdate(client: PoolClient, input: CohortProfile
   );
   await client.query(
     `update user_achievement set visibility = case when id = any($2::uuid[]) then 'cohort'::visibility else 'private'::visibility end
-      where user_id = $1`,
+      where user_id = $1
+        and visibility is distinct from case when id = any($2::uuid[]) then 'cohort'::visibility else 'private'::visibility end`,
     [input.actorUserId, visibleAchievementIds],
   );
   await client.query(
     `update project set visibility = case when id = any($2::uuid[]) then 'cohort'::visibility else 'private'::visibility end
-      where user_id = $1`,
+      where user_id = $1
+        and visibility is distinct from case when id = any($2::uuid[]) then 'cohort'::visibility else 'private'::visibility end`,
     [input.actorUserId, visibleProjectIds],
   );
   const reason = event === "published"
@@ -320,8 +322,8 @@ export async function withdrawCohortProfileForConsent(input: {
       await client.query("commit");
       return { withdrawn: false, replayed: false, superseded: true };
     }
-    await client.query(`update user_achievement set visibility = 'private' where user_id = $1`, [input.userId]);
-    await client.query(`update project set visibility = 'private' where user_id = $1`, [input.userId]);
+    await client.query(`update user_achievement set visibility = 'private' where user_id = $1 and visibility is distinct from 'private'`, [input.userId]);
+    await client.query(`update project set visibility = 'private' where user_id = $1 and visibility is distinct from 'private'`, [input.userId]);
     if (existing) {
       const resultingVersion = Number(existing.row_version) + 1;
       const snapshot = {
@@ -414,7 +416,7 @@ export async function loadOwnCohortSettings(userId: string, now = new Date()) {
         streak: currentStreak(days.rows.map((row) => row.day_key), now),
         masteredConcepts: Number(mastery.rows[0]?.mastered ?? 0),
       },
-      livePreview: live ? await loadVisibleCohortProfileByUserId(userId, now, client) : null,
+      livePreview: live ? (await queryVisibleProfiles(client, now, userId))[0] ?? null : null,
       exclusionNotice: "Email, names, exact activity, scores, raw hours, attempts, failures, hints, code, chat, provider use, and session data are never cohort profile fields.",
     };
   } finally {
@@ -434,73 +436,43 @@ function currentStreak(dayKeys: readonly string[], now: Date) {
   return streak;
 }
 
-async function loadVisibleCohortProfileByUserId(userId: string, now: Date, passedClient?: PoolClient) {
-  const ownClient = passedClient ? null : await pool.connect();
-  const client = passedClient ?? ownClient!;
-  try {
-    const visible = await client.query<ProfileRow & { public_id: string }>(
-      `select cp.*, u.public_id
-         from cohort_profile cp join "user" u on u.id = cp.user_id
-         join lateral (
-           select id,decision,policy_version from consent_record
-            where user_id = cp.user_id and purpose = 'cohort_profile'
-            order by occurred_at desc, created_at desc, id desc limit 1
-         ) consent on consent.id = cp.published_consent_record_id
-        where cp.user_id = $1 and cp.is_published
-          and u.status = 'active'
-          and consent.decision = 'accepted' and consent.policy_version = $2`,
-      [userId, ENROLLMENT_DISCLOSURE_VERSION],
-    );
-    const profile = visible.rows[0];
-    if (!profile) return null;
-    const badges = await client.query<{ id: string; title: string; description: string; icon: string }>(
-        `select ua.id,a.title,a.description,a.icon from user_achievement ua
-          join achievement a on a.id = ua.achievement_id
-         where ua.user_id = $1 and ua.visibility = 'cohort' and ua.revoked_at is null
-         order by ua.awarded_at desc, ua.id`, [userId],
-      );
-    const projects = await client.query<{ id: string; title: string; summary: string; status: string }>(
-        `select id,title,summary,status from project where user_id = $1 and visibility = 'cohort'
-         order by updated_at desc,id`, [userId],
-      );
-    const mastery = profile.show_mastery_summary
-        ? await client.query<{ mastered: string }>(
-            `select count(*)::text mastered from concept_mastery where user_id = $1 and status in ('proficient','mastered')`, [userId],
-          )
-        : { rows: [] as Array<{ mastered: string }> };
-    const days = profile.show_streak
-        ? await client.query<{ day_key: string }>(
-            `select distinct to_char(occurred_at at time zone 'UTC','YYYY-MM-DD') day_key
-               from learning_session_event where user_id = $1 and metadata->>'meaningful' = 'true'
-              order by day_key desc limit 400`, [userId],
-          )
-        : { rows: [] as Array<{ day_key: string }> };
-    return {
-      publicId: profile.public_id,
-      alias: profile.alias,
-      ...(profile.show_bio && profile.bio ? { bio: profile.bio } : {}),
-      ...(profile.show_streak ? { streak: currentStreak(days.rows.map((row) => row.day_key), now) } : {}),
-      ...(profile.show_mastery_summary ? { masteredConcepts: Number(mastery.rows[0]?.mastered ?? 0) } : {}),
-      badges: badges.rows,
-      projects: projects.rows,
-    };
-  } finally {
-    ownClient?.release();
+type VisibleCohortProfile = {
+  publicId: string;
+  alias: string;
+  bio?: string;
+  streak?: number;
+  masteredConcepts?: number;
+  badges: Array<{ id: string; title: string; description: string; icon: string }>;
+  projects: Array<{ id: string; title: string; summary: string; status: string }>;
+};
+
+const DAY_MS = 86_400_000;
+/** A streak is shown up to this many days, so older activity is never read. */
+const STREAK_DAY_LIMIT = 400;
+
+/** Groups rows by learner and drops the internal user id, which must not leave this module. */
+function byLearner<Row extends { user_id: string }>(rows: readonly Row[]) {
+  const grouped = new Map<string, Array<Omit<Row, "user_id">>>();
+  for (const { user_id, ...row } of rows) {
+    const list = grouped.get(user_id);
+    if (list) list.push(row);
+    else grouped.set(user_id, [row]);
   }
+  return grouped;
 }
 
-export async function loadVisibleCohortProfile(publicId: string, now = new Date()) {
-  if (!UUID_PATTERN.test(publicId)) throw new SocialProfileError("NOT_FOUND");
-  const target = await pool.query<{ id: string }>(`select id from "user" where public_id = $1 and status = 'active'`, [publicId]);
-  if (!target.rows[0]) throw new SocialProfileError("NOT_FOUND");
-  const profile = await loadVisibleCohortProfileByUserId(target.rows[0].id, now);
-  if (!profile) throw new SocialProfileError("NOT_FOUND");
-  return profile;
-}
-
-export async function listVisibleProfileOwners() {
-  const result = await pool.query<{ user_id: string; public_id: string; alias: string }>(
-    `select cp.user_id,u.public_id,cp.alias
+/**
+ * Loads the published profiles whose owner still consents, ordered by alias.
+ * One query per kind of data covers every profile; `userId` narrows it to one
+ * learner. Streak and mastery are read only for learners who chose to show them.
+ */
+async function queryVisibleProfiles(
+  client: PoolClient,
+  now: Date,
+  userId: string | null,
+): Promise<VisibleCohortProfile[]> {
+  const { rows: profiles } = await client.query<ProfileRow & { public_id: string }>(
+    `select cp.*, u.public_id
        from cohort_profile cp join "user" u on u.id = cp.user_id
        join lateral (
          select id,decision,policy_version from consent_record
@@ -509,10 +481,74 @@ export async function listVisibleProfileOwners() {
        ) consent on consent.id = cp.published_consent_record_id
       where cp.is_published and u.status = 'active'
         and consent.decision = 'accepted' and consent.policy_version = $1
+        and ($2::text is null or cp.user_id = $2)
       order by lower(cp.alias),u.public_id`,
-    [ENROLLMENT_DISCLOSURE_VERSION],
+    [ENROLLMENT_DISCLOSURE_VERSION, userId],
   );
-  return result.rows.map((row) => ({ userId: row.user_id, publicId: row.public_id, alias: row.alias }));
+  if (profiles.length === 0) return [];
+  const userIds = profiles.map((profile) => profile.user_id);
+  const badges = byLearner((await client.query<{ user_id: string; id: string; title: string; description: string; icon: string }>(
+    `select ua.user_id,ua.id,a.title,a.description,a.icon from user_achievement ua
+       join achievement a on a.id = ua.achievement_id
+      where ua.user_id = any($1::text[]) and ua.visibility = 'cohort' and ua.revoked_at is null
+      order by ua.awarded_at desc, ua.id`, [userIds],
+  )).rows);
+  const projects = byLearner((await client.query<{ user_id: string; id: string; title: string; summary: string; status: string }>(
+    `select user_id,id,title,summary,status from project
+      where user_id = any($1::text[]) and visibility = 'cohort'
+      order by updated_at desc,id`, [userIds],
+  )).rows);
+  const masteryUserIds = profiles.filter((profile) => profile.show_mastery_summary).map((profile) => profile.user_id);
+  const mastery = byLearner(masteryUserIds.length === 0 ? [] : (await client.query<{ user_id: string; mastered: string }>(
+    `select user_id,count(*)::text mastered from concept_mastery
+      where user_id = any($1::text[]) and status in ('proficient','mastered')
+      group by user_id`, [masteryUserIds],
+  )).rows);
+  const streakUserIds = profiles.filter((profile) => profile.show_streak).map((profile) => profile.user_id);
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const days = byLearner(streakUserIds.length === 0 ? [] : (await client.query<{ user_id: string; day_key: string }>(
+    `select distinct user_id,to_char(occurred_at at time zone 'UTC','YYYY-MM-DD') day_key
+       from learning_session_event
+      where user_id = any($1::text[]) and occurred_at >= $2 and metadata->>'meaningful' = 'true'`,
+    [streakUserIds, new Date(today - STREAK_DAY_LIMIT * DAY_MS)],
+  )).rows);
+  return profiles.map((profile) => ({
+    publicId: profile.public_id,
+    alias: profile.alias,
+    ...(profile.show_bio && profile.bio ? { bio: profile.bio } : {}),
+    ...(profile.show_streak ? {
+      streak: Math.min(
+        currentStreak((days.get(profile.user_id) ?? []).map((row) => row.day_key), now),
+        STREAK_DAY_LIMIT,
+      ),
+    } : {}),
+    ...(profile.show_mastery_summary
+      ? { masteredConcepts: Number(mastery.get(profile.user_id)?.[0]?.mastered ?? 0) }
+      : {}),
+    badges: badges.get(profile.user_id) ?? [],
+    projects: projects.get(profile.user_id) ?? [],
+  }));
+}
+
+/** Every profile the closed cohort may see right now. */
+export async function loadVisibleCohortProfiles(now = new Date()) {
+  const client = await pool.connect();
+  try { return await queryVisibleProfiles(client, now, null); }
+  finally { client.release(); }
+}
+
+export async function loadVisibleCohortProfile(publicId: string, now = new Date()) {
+  if (!UUID_PATTERN.test(publicId)) throw new SocialProfileError("NOT_FOUND");
+  const target = await pool.query<{ id: string }>(`select id from "user" where public_id = $1 and status = 'active'`, [publicId]);
+  if (!target.rows[0]) throw new SocialProfileError("NOT_FOUND");
+  const client = await pool.connect();
+  try {
+    const [profile] = await queryVisibleProfiles(client, now, target.rows[0].id);
+    if (!profile) throw new SocialProfileError("NOT_FOUND");
+    return profile;
+  } finally {
+    client.release();
+  }
 }
 
 export async function hasLeaderboardConsent(userId: string) {

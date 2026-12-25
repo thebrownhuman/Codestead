@@ -538,7 +538,13 @@ describe("daily review PostgreSQL journey", () => {
       "lowest_confidence",
     ]);
 
+    const sessionVersion = async () => (await pool.query<{ xmin: string }>(
+      "select xmin::text from daily_review_session where id = $1", [first.session!.id],
+    )).rows[0]?.xmin;
+    const untouched = await sessionVersion();
     const replay = await daily.initialize(LEARNER);
+    await daily.get(LEARNER);
+    expect(await sessionVersion()).toBe(untouched);
     expect(replay.session?.id).toBe(first.session?.id);
     expect(replay.session?.items.map((item) => item.id)).toEqual(first.session?.items.map((item) => item.id));
 
@@ -596,6 +602,10 @@ describe("daily review PostgreSQL journey", () => {
     const completed = await daily.get(LEARNER);
     expect(completed).toMatchObject({ state: "completed", session: { completedCount: 5, questionCount: 5 } });
     expect(completed.session?.items.every((item) => item.status === "answered" && item.passed)).toBe(true);
+    const finished = await sessionVersion();
+    expect(finished).not.toBe(untouched);
+    await daily.get(LEARNER);
+    expect(await sessionVersion()).toBe(finished);
   });
 
   it("holds an explicit learner update lock while completing a real due review", async () => {

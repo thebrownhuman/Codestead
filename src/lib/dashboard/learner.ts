@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt } from "drizzle-orm";
 
 import { createContentRepository } from "@/lib/content";
 import { db } from "@/lib/db/client";
@@ -21,6 +21,7 @@ import { resolveIanaTimezone } from "@/lib/preferences/timezone";
 
 const OFFICIAL_ACTIVITY_TYPES = new Set(["lesson_completed", "attempt_submitted"]);
 const DASHBOARD_TOPIC_LIMIT = 4;
+const REVIEW_LOOKAHEAD_MS = 48 * 60 * 60 * 1_000;
 
 const NEEDS_REVIEW_REASON = "Mastery status requires review.";
 const PRACTICE_FALLBACK_REASON = "Evidence has not reached proficiency yet.";
@@ -598,6 +599,9 @@ export async function loadAuthoritativeDashboard(
           eq(reviewSchedule.userId, userId),
           eq(enrollment.userId, userId),
           eq(reviewSchedule.status, "scheduled"),
+          // The learner's local day ends well within 48 hours in every timezone;
+          // the exact day is decided when the rows are projected.
+          lt(reviewSchedule.dueAt, new Date(now.getTime() + REVIEW_LOOKAHEAD_MS)),
         ))
         .orderBy(asc(reviewSchedule.dueAt), asc(reviewSchedule.id)),
       db.execute<DashboardActivitySummary>(buildDashboardActivityQuery(

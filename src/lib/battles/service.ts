@@ -634,6 +634,16 @@ async function loadAccessibleBattle(client: PoolClient, actor: Actor, battleId: 
   return row;
 }
 
+async function artifactContents(client: PoolClient, artifactIds: readonly string[]) {
+  const ids = [...new Set(artifactIds)];
+  if (!ids.length) return new Map<string, { content: JsonRecord; hash: string }>();
+  const { rows } = await client.query<{ id: string; content: JsonRecord }>(
+    `select id,content from curriculum_artifact where id=any($1::uuid[])`,
+    [ids],
+  );
+  return new Map(rows.map((row) => [row.id, { content: row.content, hash: hashCurriculumValue(row.content) }]));
+}
+
 export async function listBattles(input: { actorUserId: string; now?: Date; limit?: number }) {
   const now = cleanDate(input.now, new Date());
   const limit = Math.min(100, Math.max(1, Math.trunc(input.limit ?? 30)));
@@ -662,12 +672,12 @@ export async function listBattles(input: { actorUserId: string; now?: Date; limi
       : rows.rows.filter((row) => row.participant || eligible!.has(row.activity_id));
     const sources = await client.query<{
       id: string; skill_key: string; skill_title: string; language: string | null;
-      activity_type: string; specification: JsonRecord; artifact_content: JsonRecord;
+      activity_type: string; specification: JsonRecord; artifact_id: string;
       artifact_content_hash: string;
     }>(
       `select distinct on (a.id) a.id,concept.slug skill_key,concept.title skill_title,
               nullif(a.specification->>'language','') language,a.type activity_type,
-              a.specification,artifact.content artifact_content,
+              a.specification,artifact.id artifact_id,
               artifact.content_hash artifact_content_hash
          from activity a
          join concept on concept.id=a.concept_id
@@ -692,14 +702,17 @@ export async function listBattles(input: { actorUserId: string; now?: Date; limi
     const eligibleSources = actor.role === "learner"
       ? await eligibleActivityIds(client, actor.id, sources.rows.map((source) => source.id))
       : null;
+    const visibleSources = sources.rows.filter((source) => !eligibleSources || eligibleSources.has(source.id));
+    // Many activities share one assessment bank: load and hash each bank once.
+    const banks = await artifactContents(client, visibleSources.map((source) => source.artifact_id));
     return {
       battles: visibleRows.map((row) => publicBattle(row, now, actor.role)),
-      sources: sources.rows.flatMap((source) => {
-        if (eligibleSources && !eligibleSources.has(source.id)) return [];
-        if (hashCurriculumValue(source.artifact_content) !== source.artifact_content_hash) return [];
+      sources: visibleSources.flatMap((source) => {
+        const bank = banks.get(source.artifact_id);
+        if (!bank || bank.hash !== source.artifact_content_hash) return [];
         const specification = reviewedAuthoredActivitySpecification(
           source.specification,
-          source.artifact_content,
+          bank.content,
           source.skill_key,
         );
         if (!specification) return [];

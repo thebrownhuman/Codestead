@@ -265,6 +265,11 @@ describe("inactivity scheduler transaction branches", () => {
 
     await scheduleInactivityReminders(NOW, fake.pool as never);
 
+    // Only learners past the first window, or with an open episode, are asked for.
+    const scan = fake.calls.find((call) => call.statement.startsWith("select u.id as user_id"));
+    expect(scan?.statement).toContain("coalesce(u.last_meaningful_activity_at, lp.onboarding_completed_at) <= $1");
+    expect(scan?.statement).toContain("ie.user_id = u.id and ie.closed_at is null");
+    expect(scan?.values).toEqual([new Date(NOW.getTime() - 24 * 60 * 60 * 1_000)]);
     expect(fake.calls.filter((call) => call.statement.includes("pg_advisory_lock"))).toHaveLength(1);
     expect(fake.calls.filter((call) => call.statement.includes("pg_advisory_unlock"))).toHaveLength(1);
     expect(fake.calls.filter((call) => call.statement === "begin")).toHaveLength(2);

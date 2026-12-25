@@ -233,6 +233,10 @@ export async function archiveAndDeleteSessions(input: {
 /** Remove expired rows before a new login so the database uniqueness guard
  * represents one live device rather than one historical row. */
 export async function archiveExpiredSessions(userId: string, now = new Date()) {
+  const expired = and(eq(session.userId, userId), lte(session.expiresAt, now));
+  // Most sign-ins have nothing to archive, so look before opening a transaction.
+  const [first] = await db.select({ id: session.id }).from(session).where(expired).limit(1);
+  if (!first) return 0;
   return db.transaction(async (tx) => {
     const rows = await tx
       .select({
@@ -244,7 +248,7 @@ export async function archiveExpiredSessions(userId: string, now = new Date()) {
         expiresAt: session.expiresAt,
       })
       .from(session)
-      .where(and(eq(session.userId, userId), lte(session.expiresAt, now)));
+      .where(expired);
     if (!rows.length) return 0;
     await tx
       .insert(authSessionHistory)

@@ -94,6 +94,22 @@ const revisionColumns = {
   createdAt: planRevision.createdAt,
 } as const;
 
+/** The history list shows only how many items a plan has, not the plans themselves. */
+const revisionSummaryColumns = {
+  id: planRevision.id,
+  enrollmentId: planRevision.enrollmentId,
+  revision: planRevision.revision,
+  parentId: planRevision.parentId,
+  source: planRevision.source,
+  reason: planRevision.reason,
+  policyVersion: planRevision.policyVersion,
+  createdBy: planRevision.createdBy,
+  itemCount: sql<number>`case when jsonb_typeof(${planRevision.plan}) = 'array' then jsonb_array_length(${planRevision.plan}) else 0 end`,
+  createdAt: planRevision.createdAt,
+} as const;
+
+type RevisionSummaryRow = Omit<RevisionRow, "plan" | "requestHash"> & { itemCount: number };
+
 async function ownedEnrollment(learnerPublicId: string, enrollmentId: string) {
   const [row] = await db
     .select(enrollmentColumns)
@@ -112,6 +128,10 @@ async function ownedEnrollment(learnerPublicId: string, enrollmentId: string) {
 }
 
 function revisionSummary(row: RevisionRow) {
+  return summarizeRevision({ ...row, itemCount: Array.isArray(row.plan) ? row.plan.length : 0 });
+}
+
+function summarizeRevision(row: RevisionSummaryRow) {
   return {
     id: row.id,
     revision: row.revision,
@@ -120,7 +140,7 @@ function revisionSummary(row: RevisionRow) {
     reason: row.reason,
     policyVersion: row.policyVersion,
     createdBy: row.createdBy,
-    itemCount: Array.isArray(row.plan) ? row.plan.length : 0,
+    itemCount: Number(row.itemCount),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -167,13 +187,13 @@ export async function listLearnerPlanHistory(learnerPublicId: string) {
     .orderBy(desc(enrollment.updatedAt));
   const ids = enrollments.map((row) => row.enrollmentId);
   const revisions = ids.length
-    ? await db.select(revisionColumns).from(planRevision)
+    ? await db.select(revisionSummaryColumns).from(planRevision)
       .where(inArray(planRevision.enrollmentId, ids))
       .orderBy(desc(planRevision.revision), desc(planRevision.createdAt))
       .limit(1_000)
     : [];
-  const byEnrollment = new Map<string, RevisionRow[]>();
-  for (const revision of revisions as RevisionRow[]) {
+  const byEnrollment = new Map<string, RevisionSummaryRow[]>();
+  for (const revision of revisions as RevisionSummaryRow[]) {
     const rows = byEnrollment.get(revision.enrollmentId) ?? [];
     rows.push(revision);
     byEnrollment.set(revision.enrollmentId, rows);
@@ -186,7 +206,7 @@ export async function listLearnerPlanHistory(learnerPublicId: string) {
       return {
         ...item,
         latestRevision: history[0]?.revision ?? 0,
-        revisions: history.map(revisionSummary),
+        revisions: history.map(summarizeRevision),
       };
     }),
   };

@@ -457,7 +457,9 @@ async function synchronizeSession(client: PoolClient, userId: string, sessionId:
             row_version = case when session.completed_count <> completed.count then session.row_version + 1 else session.row_version end,
             updated_at = case when session.completed_count <> completed.count then $3 else session.updated_at end
        from completed
-      where session.id = $1 and session.user_id = $2 and session.status <> 'unavailable'`,
+      where session.id = $1 and session.user_id = $2 and session.status <> 'unavailable'
+        and (session.completed_count, session.status, session.completed_at is null) is distinct from
+            (completed.count, case when completed.count = 5 then 'completed' else 'ready' end, completed.count <> 5)`,
     [sessionId, userId, now],
   );
 }

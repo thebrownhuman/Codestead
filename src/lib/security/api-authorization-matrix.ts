@@ -38,7 +38,7 @@ export type ApiAuthorizationMatrixRow = Readonly<{
 }>;
 
 const COHORT_SHARED_OPERATIONS = new Map<string, string>([
-  ["GET /api/community", "listVisibleProfileOwners() + loadVisibleCohortProfile() consent projection"],
+  ["GET /api/community", "loadVisibleCohortProfiles() consent projection"],
   ["GET /api/community/profiles/[publicId]", "loadVisibleCohortProfile(publicId) consent projection"],
 ]);
 
@@ -393,9 +393,11 @@ const SUPPORTING_OWNER_CONTRACTS = [
     file: "src/lib/social/profile-service.ts",
     purpose: "consent-projected cohort sharing",
     anchors: [
-      "where cp.user_id = $1 and cp.is_published",
-      "consent.decision = 'accepted' and consent.policy_version = $2",
-      "where user_id = $1 and visibility = 'cohort'",
+      "where cp.is_published and u.status = 'active'",
+      ") consent on consent.id = cp.published_consent_record_id",
+      "consent.decision = 'accepted' and consent.policy_version = $1",
+      "and ($2::text is null or cp.user_id = $2)",
+      "where user_id = any($1::text[]) and visibility = 'cohort'",
     ],
   },
   {
@@ -461,7 +463,7 @@ function operationContract(operation: string, boundary: ApiBoundary, body: strin
   const cohortProof = COHORT_SHARED_OPERATIONS.get(operation);
   if (cohortProof) {
     const expectedAnchor = operation === "GET /api/community"
-      ? "listVisibleProfileOwners()"
+      ? "loadVisibleCohortProfiles()"
       : "loadVisibleCohortProfile((await params).publicId)";
     return body.includes(expectedAnchor)
       ? { objectAuthorization: "consent-projected-cohort", ownershipProof: cohortProof } as const

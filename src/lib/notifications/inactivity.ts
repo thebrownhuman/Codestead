@@ -192,13 +192,23 @@ async function persistEmail(
   return true;
 }
 
-async function loadCandidateIds(client: PoolClient) {
+/**
+ * Learners the scheduler may have to act on: quiet for at least the first
+ * reminder window, or with an episode that is still open. Everyone else would
+ * only be locked and skipped.
+ */
+async function loadCandidateIds(client: PoolClient, now: Date) {
   return client.query<{ user_id: string }>(
     `select u.id as user_id
        from "user" u
        join learner_profile lp on lp.user_id = u.id and lp.onboarding_completed_at is not null
       where u.role = 'learner' and u.status = 'active' and u.banned = false
+        and (
+          coalesce(u.last_meaningful_activity_at, lp.onboarding_completed_at) <= $1
+          or exists (select 1 from inactivity_episode ie where ie.user_id = u.id and ie.closed_at is null)
+        )
       order by u.id`,
+    [addMilliseconds(now, -FIRST_REMINDER_AFTER_MS)],
   );
 }
 
@@ -300,7 +310,7 @@ export async function scheduleInactivityReminders(
         where role = 'admin' and status = 'active' and banned = false
         order by created_at, id limit 1`,
     )).rows[0] ?? null;
-    const candidateIds = (await loadCandidateIds(client)).rows;
+    const candidateIds = (await loadCandidateIds(client, now)).rows;
     for (const { user_id: userId } of candidateIds) {
       await client.query("begin");
       try {

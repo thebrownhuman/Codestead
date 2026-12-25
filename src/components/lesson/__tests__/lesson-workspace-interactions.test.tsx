@@ -240,11 +240,11 @@ describe("lesson workspace interactions", () => {
     await user.click(input);
     await user.paste("Why are they different?");
     await user.keyboard("{Enter}");
-    expect(await screen.findByText(/Start by naming the method/i, undefined, { timeout: 3000 })).toBeInTheDocument();
+    await screen.findByText(/Start by naming the method/i, undefined, { timeout: 3000 });
     await user.click(input);
     await user.paste("What is source code?");
     await user.keyboard("{Enter}");
-    expect(await screen.findByText(/source file stores/i, undefined, { timeout: 3000 })).toBeInTheDocument();
+    await screen.findByText(/source file stores/i, undefined, { timeout: 3000 });
 
     const firstBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as Record<string, string>;
     const secondBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)) as Record<string, string>;
@@ -309,7 +309,7 @@ describe("lesson workspace interactions", () => {
       content: "Let us unpack it together.",
       threadId: "b3000000-0000-4000-8000-000000000003",
     }), { status: 200, headers: { "content-type": "application/json" } }));
-    expect(await screen.findByText("Let us unpack it together.", undefined, { timeout: 3000 })).toBeInTheDocument();
+    await screen.findByText("Let us unpack it together.", undefined, { timeout: 3000 });
     await waitFor(() => expect(screen.getByTestId("codestead-mentor-pet")).toHaveAttribute("data-state", "ready"));
   });
 
@@ -348,7 +348,7 @@ describe("lesson workspace interactions", () => {
     await user.paste("Please explain again");
     await user.keyboard("{Enter}");
 
-    expect(await screen.findByText(/recover with one small question/i, undefined, { timeout: 3000 })).toBeInTheDocument();
+    await screen.findByText(/recover with one small question/i, undefined, { timeout: 3000 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(fetchMock.mock.calls[0]?.[1]?.body);
   });

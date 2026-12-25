@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   rateLimit: vi.fn(),
   audit: vi.fn(),
   services: {
-    owners: vi.fn(), profile: vi.fn(), settings: vi.fn(), updateProfile: vi.fn(),
+    profiles: vi.fn(), profile: vi.fn(), settings: vi.fn(), updateProfile: vi.fn(),
     leaderboards: vi.fn(), discussions: vi.fn(), reply: vi.fn(),
     battles: vi.fn(), createBattle: vi.fn(), battle: vi.fn(), join: vi.fn(), submit: vi.fn(),
   },
@@ -30,7 +30,7 @@ vi.mock("@/lib/security/rate-limit", () => ({ withRateLimit: mocks.rateLimit }))
 vi.mock("@/lib/security/audit-writer", () => ({ writeAuditEvent: mocks.audit }));
 vi.mock("@/lib/social/profile-service", () => ({
   SocialProfileError: class extends Error {},
-  listVisibleProfileOwners: mocks.services.owners,
+  loadVisibleCohortProfiles: mocks.services.profiles,
   loadVisibleCohortProfile: mocks.services.profile,
   loadOwnCohortSettings: mocks.services.settings,
   updateCohortProfile: mocks.services.updateProfile,
@@ -67,7 +67,7 @@ function request(path: string, method = "GET", body?: unknown) {
 }
 
 const operations = [
-  { name: "GET /community", capability: "community_read", run: () => cohort(), service: mocks.services.owners, status: 200 },
+  { name: "GET /community", capability: "community_read", run: () => cohort(), service: mocks.services.profiles, status: 200 },
   { name: "GET /community/profiles/[publicId]", capability: "community_read", run: () => profile(request("community/profiles/" + id), context), service: mocks.services.profile, status: 200 },
   { name: "GET /community/profile", capability: "community_read", run: () => settings(), service: mocks.services.settings, status: 200 },
   { name: "PATCH /community/profile", capability: "community_write", run: () => updateProfile(request("community/profile", "PATCH", {
@@ -93,7 +93,7 @@ describe.each(operations)("closed-book $name", ({ run, capability, service, stat
     mocks.rateLimit.mockImplementation(async (_policy, handler: () => Promise<Response>) => handler());
     mocks.audit.mockResolvedValue(undefined);
     for (const operation of Object.values(mocks.services)) operation.mockResolvedValue({});
-    mocks.services.owners.mockResolvedValue([]);
+    mocks.services.profiles.mockResolvedValue([]);
     mocks.services.createBattle.mockResolvedValue({ id, replayed: false });
     mocks.services.updateProfile.mockResolvedValue({ rowVersion: 1, replayed: false });
   });

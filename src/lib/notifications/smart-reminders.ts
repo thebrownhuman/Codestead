@@ -200,14 +200,16 @@ async function loadCandidates(
             p.challenge_enabled,p.weekly_summary_enabled,p.learning_email_enabled,
             p.daily_study_minute,p.revision_minute,p.quiet_hours_enabled,
             p.quiet_start_minute,p.quiet_end_minute,
-            exists(
+            p.revision_enabled and exists(
               select 1 from review_schedule rs
               join enrollment e on e.id = rs.enrollment_id and e.user_id = u.id
               where rs.due_at <= cast(${now} as timestamptz)
                 and rs.status='scheduled' and e.status in ('active','completed')
             ) as review_due,
-            exists(select 1 from enrollment e where e.user_id=u.id and e.status='active') as active_plan,
-            exists(
+            p.goal_enabled and exists(
+              select 1 from enrollment e where e.user_id=u.id and e.status='active'
+            ) as active_plan,
+            p.challenge_enabled and exists(
               select 1 from coding_battle_participant bp
               join coding_battle b on b.id=bp.battle_id
               where bp.user_id=u.id and b.status='active'
