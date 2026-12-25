@@ -223,7 +223,7 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
       });
       setThreadCursor(body.nextCursor ?? null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Tutor history is unavailable.");
+      setError(errorText(cause, "Tutor history is unavailable."));
     } finally {
       if (foreground) setHistoryBusy(false);
     }
@@ -245,7 +245,7 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
         setThreadCursor(body.nextCursor ?? null);
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : "Tutor history is unavailable.");
+        if (active) setError(errorText(cause, "Tutor history is unavailable."));
       })
       .finally(() => {
         if (active) setHistoryBusy(false);
@@ -282,7 +282,7 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
       closeHistory();
     } catch (cause) {
       if (sequence === readSequence.current) {
-        setError(cause instanceof Error ? cause.message : "That tutor thread is unavailable.");
+        setError(errorText(cause, "That tutor thread is unavailable."));
       }
     } finally {
       if (sequence === readSequence.current) {
@@ -313,7 +313,7 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
       });
       setMessageCursor(body.nextCursor ?? null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Older messages are unavailable.");
+      setError(errorText(cause, "Older messages are unavailable."));
     } finally {
       setHistoryBusy(false);
     }
@@ -362,7 +362,7 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
         ? { ...thread, status: body.thread!.status, updatedAt: body.thread!.updatedAt }
         : thread));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The thread status could not be changed.");
+      setError(errorText(cause, "The thread status could not be changed."));
     } finally {
       setStatusBusy(false);
     }

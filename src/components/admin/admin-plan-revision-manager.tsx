@@ -6,6 +6,7 @@ import { GitCompareArrows, History, ListRestart, Route } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
+import { errorText } from "@/lib/http/error-text";
 import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 
 import { formatDateTime, humanize, requestAdminJson } from "./admin-utils";
@@ -101,7 +102,7 @@ function immediateLocal() {
 }
 
 function errorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
+  return errorText(error, fallback);
 }
 
 export function AdminPlanRevisionManager({ learnerId }: { readonly learnerId: string }) {

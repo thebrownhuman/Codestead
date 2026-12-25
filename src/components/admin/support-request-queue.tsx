@@ -3,6 +3,7 @@
 import { Select } from "@/components/ui/select";
 
 import { useCallback, useEffect, useState } from "react";
+import { errorText } from "@/lib/http/error-text";
 import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 import { decodeSupportDetails } from "@/lib/learning-requests/support-contract";
 import { formatDateTime, requestAdminJson } from "./admin-utils";
@@ -30,7 +31,7 @@ export function AdminSupportRequestQueue() {
     let cancelled = false;
     requestAdminJson<{ requests: SupportRequest[] }>(url)
       .then((body) => { if (!cancelled) { setItems(body.requests); setError(null); } })
-      .catch((cause) => { if (!cancelled) setError(cause instanceof Error ? cause.message : "Requests are unavailable."); });
+      .catch((cause) => { if (!cancelled) setError(errorText(cause, "Requests are unavailable.")); });
     return () => { cancelled = true; };
   }, [url]);
   async function markFixed(id: string) {
@@ -40,13 +41,13 @@ export function AdminSupportRequestQueue() {
       await requestAdminJson(`/api/admin/learning-requests/${encodeURIComponent(id)}/decision`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision: "fixed", reply: replies[id]?.trim() ?? "" }) });
       const refreshNote = await refreshAfterChange(load);
       if (refreshNote) setError(`Request marked fixed.${refreshNote}`);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "The request could not be marked fixed."); }
+    } catch (cause) { setError(errorText(cause, "The request could not be marked fixed.")); }
     finally { setBusy(null); }
   }
   return <section className={styles.adminPage} aria-labelledby="support-queue-title">
-    <div className={styles.pageHead}><div><h1 id="support-queue-title">Requests</h1><p>Review learner support requests and mark problems fixed. The learner receives a notification and email.</p></div><button type="button" className="button button-secondary" onClick={() => void load().catch((cause) => setError(cause instanceof Error ? cause.message : "Requests are unavailable."))}>Refresh requests</button></div>
+    <div className={styles.pageHead}><div><h1 id="support-queue-title">Requests</h1><p>Review learner support requests and mark problems fixed. The learner receives a notification and email.</p></div><button type="button" className="button button-secondary" onClick={() => void load().catch((cause) => setError(errorText(cause, "Requests are unavailable.")))}>Refresh requests</button></div>
     <label htmlFor="support-status">Request status</label><Select id="support-status" value={status} disabled={busy !== null} onChange={(event) => { setItems(null); setError(null); setStatus(event.target.value); }}><option value="open">Open</option><option value="resolved">Resolved</option></Select>
-    {error && <ErrorState message={error} onRetry={() => void load().catch((cause) => setError(cause instanceof Error ? cause.message : "Requests are unavailable."))} />}
+    {error && <ErrorState message={error} onRetry={() => void load().catch((cause) => setError(errorText(cause, "Requests are unavailable.")))} />}
     {!items && !error && <LoadingState label="Loading requests" />}
     {items?.length === 0 && <EmptyState title="No requests" detail={`There are no ${status} support requests.`} />}
     <div className={styles.requestList}>{items?.map((item) => {

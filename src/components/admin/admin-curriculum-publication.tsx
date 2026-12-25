@@ -10,6 +10,7 @@ import { useConfirm } from "@/components/ui/use-confirm";
 import type { CurriculumReviewChecklist } from "@/lib/curriculum-publication/contracts";
 import { REVIEW_DIMENSIONS } from "@/lib/curriculum-publication/review-dimensions";
 import { approvedLabel } from "@/lib/curriculum-publication/review-approval-labels";
+import { errorText } from "@/lib/http/error-text";
 import { serverWarning } from "@/lib/http/server-warning";
 
 import { AdminApiError, humanize, requestAdminJson } from "./admin-utils";
@@ -102,17 +103,24 @@ const RELEASE_CHECK_MESSAGES: Record<string, string> = {
   UNKNOWN: "an authored file failed validation",
 };
 
+const CURRICULUM_ERRORS = {
+  CONTENT_HASH_MISMATCH: "The version's content changed since it was loaded. Refresh and try again.",
+  CURRENT_VERSION_CANNOT_RETIRE: "This is the version learners use now. Publish or roll back to another version before you retire it.",
+  FRESH_MFA_REQUIRED: "Enter your six-digit authenticator code once; it stays valid for 24 hours on this session.",
+  HUMAN_APPROVAL_BLOCKED: "This cannot be approved yet: every check and every item must be reviewed, no question may be barred from exams, and the content must be unchanged and marked as approved by a person.",
+  INVALID_STAGE_TRANSITION: "This version cannot move to that stage from where it is now. Refresh to see its current stage.",
+  PUBLICATION_GATE_BLOCKED: "This version did not pass its publication checks. Use Check readiness to see what is missing.",
+  ROLLBACK_TARGET_INVALID: "It is not possible to roll back to this version. Choose an earlier published version of the same course.",
+};
+
 /** Turns API error codes into text an admin can act on. */
-export function describeCurriculumError(cause: unknown, fallback = "Operation failed safely."): string {
-  const message = cause instanceof Error ? cause.message : fallback;
-  if (message === "FRESH_MFA_REQUIRED") return "Enter your six-digit authenticator code once; it stays valid for 24 hours on this session.";
-  if (message === "RELEASE_CHECKS_FAILED") {
-    const check = cause instanceof AdminApiError ? cause.check : undefined;
+export function describeCurriculumError(cause: unknown, fallback = "The change could not be confirmed. Refresh to check, then try again."): string {
+  if (cause instanceof AdminApiError && cause.message === "RELEASE_CHECKS_FAILED") {
+    const check = cause.check;
     const detail = check ? RELEASE_CHECK_MESSAGES[check] ?? humanize(check) : null;
     return `Release checks failed${detail ? `: ${detail}` : ""}${check ? ` (${check})` : ""}. Fix the content, restage, and try again.`;
   }
-  if (message === "CONTENT_HASH_MISMATCH") return "The version's content changed since it was loaded. Refresh and try again.";
-  return message;
+  return errorText(cause, fallback, CURRICULUM_ERRORS);
 }
 
 // One gate code often repeats for every artifact; show each code once with a count.
@@ -177,7 +185,7 @@ export function AdminCurriculumPublication({
     try {
       await loadCurriculum();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Curriculum queue failed.");
+      setError(errorText(cause, "The curriculum list could not be loaded."));
     }
   }
   const loadArtifacts = useCallback(async (selectedVersionId: string) => {
@@ -230,12 +238,12 @@ export function AdminCurriculumPublication({
         setVersionId(firstQueued?.courseVersionId ?? body.candidates[0]?.id ?? null);
         setArtifactId(firstQueued?.id ?? null);
       })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Curriculum queue failed."));
+      .catch((cause: unknown) => setError(errorText(cause, "The curriculum list could not be loaded.")));
   }, []);
   useEffect(() => {
     if (!versionId) return;
     void Promise.resolve().then(() => loadArtifacts(versionId))
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Artifact queue failed."));
+      .catch((cause: unknown) => setError(errorText(cause, "The parts of this version could not be loaded.")));
   }, [loadArtifacts, versionId]);
   useEffect(() => {
     if (!artifactId) {
@@ -243,7 +251,7 @@ export function AdminCurriculumPublication({
       return;
     }
     void Promise.resolve().then(() => loadDetail(artifactId))
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Artifact evidence failed."));
+      .catch((cause: unknown) => setError(errorText(cause, "The evidence for this part could not be loaded.")));
   }, [artifactId, loadDetail]);
   const candidate = candidates.find((item) => item.id === versionId) ?? null;
   const filteredReviewItems = useMemo(() => {
@@ -304,7 +312,7 @@ export function AdminCurriculumPublication({
     if (!candidate) return;
     setBusy(true); setError(null);
     try { setGate((await requestAdminJson<{ gate: Gate }>(`/api/admin/curriculum/versions/${candidate.id}/gate?target=${targetStage}`)).gate); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Gate failed."); }
+    catch (cause) { setError(errorText(cause, "The readiness check could not be completed. Try again.")); }
     finally { setBusy(false); }
   }
   async function approve(ids?: readonly string[]) {

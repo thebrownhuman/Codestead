@@ -17,6 +17,7 @@ import {
   useState,
 } from "react";
 
+import { errorText } from "@/lib/http/error-text";
 import { serverWarning } from "@/lib/http/server-warning";
 
 import styles from "./community-spaces.module.css";
@@ -105,7 +106,7 @@ function ReportControl({ target, targetId, onDone, requestJson }: { target: "pos
       });
       onDone("Report sent privately to the administrator. The author was not notified by this action.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The report could not be sent safely.");
+      setError(errorText(cause, "The report could not be confirmed. Try again."));
     } finally { setBusy(false); }
   }
   return <details className={styles.actionDetails}>
@@ -240,7 +241,7 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
   }, [requestJson]);
 
   const showLoadError = useCallback((cause: unknown) => {
-    setError(cause instanceof Error ? cause.message : "Community spaces could not be refreshed.");
+    setError(errorText(cause, "Community spaces could not be refreshed."));
   }, []);
 
   const loadDiscussionSafely = useCallback((groupId?: string, append = false, cursor?: string | null) => {
@@ -274,7 +275,7 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
     }).catch((cause: unknown) => {
       if (!isCurrent()) return;
       if (isExamCapabilityError(cause)) setExamError(cause);
-      setError(cause instanceof Error ? cause.message : "Community spaces are unavailable.");
+      setError(errorText(cause, "Community spaces are unavailable."));
     });
     return () => { active = false; loadGeneration.current += 1; battleGeneration.current += 1; };
   }, []);
@@ -291,7 +292,7 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
       }
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The community change failed safely.");
+      setError(errorText(cause, "Your change could not be confirmed. Refresh to check, then try again."));
       return false;
     }
     finally { setBusy(false); }
@@ -328,7 +329,7 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
           replies: [...candidate.replies, ...next.replies.filter((reply) => !seen.has(reply.id))] };
       }) }));
     } catch (cause) {
-      if (isCurrent()) setError(cause instanceof Error ? cause.message : "Replies could not be loaded.");
+      if (isCurrent()) setError(errorText(cause, "Replies could not be loaded."));
     } finally { if (isCurrent()) setLoadingReplies(false); }
   }
 
@@ -413,7 +414,7 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
       } catch {
         setError("The battle was created, but the challenge board could not refresh. Use Refresh to reconcile it.");
       }
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Battle creation failed safely."); }
+    } catch (cause) { setError(errorText(cause, "The new battle could not be confirmed. Refresh to check, then try again.")); }
     finally { setBusy(false); }
   }
 
@@ -433,7 +434,7 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
       }
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Battle action failed safely.");
+      setError(errorText(cause, "Your battle step could not be confirmed. Refresh to check, then try again."));
       return false;
     }
     finally { setBusy(false); }
@@ -484,7 +485,7 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
       } catch {
         setError("The moderation decision was saved, but the queue could not refresh. Use Refresh to reconcile it.");
       }
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Moderation failed safely."); }
+    } catch (cause) { setError(errorText(cause, "The moderation decision could not be confirmed. Refresh to check, then try again.")); }
     finally { setBusy(false); }
   }
 
@@ -571,7 +572,7 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
           <h3>{battle.title}</h3><p>{battle.prompt?.instructions ?? `Challenge details unlock ${formatTime(battle.startsAt)}.`}</p>
           <div className={styles.battleFacts}><span><Gamepad2 size={14} /> {battle.language}</span><span><Users size={14} /> {battle.participantCount} joined</span><span><CalendarClock size={14} /> reveal {formatTime(battle.revealAt)}</span></div>
           <p className={styles.helper}>{battle.limitations}</p>
-          <div className={styles.actions}><button type="button" onClick={() => void requestJson<BattleDetail>(`/api/battles/${battle.id}`).then(setDetail).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Battle details unavailable."))}>View challenge</button>{battle.canJoin && !phone && <button type="button" onClick={() => void battleAction(battle.id, { action: "join" }, "Battle joined. Your work remains independent.")}>Join</button>}</div>
+          <div className={styles.actions}><button type="button" onClick={() => void requestJson<BattleDetail>(`/api/battles/${battle.id}`).then(setDetail).catch((cause: unknown) => setError(errorText(cause, "Battle details unavailable.")))}>View challenge</button>{battle.canJoin && !phone && <button type="button" onClick={() => void battleAction(battle.id, { action: "join" }, "Battle joined. Your work remains independent.")}>Join</button>}</div>
           {detail?.battle.id === battle.id && <div className={styles.battleDetail}>
             {detail.resultsRevealed ? <div><h4>Revealed results</h4>{detail.results.length ? <ol>{detail.results.map((result, index) => <li key={`${result.rank}-${index}`}><strong>#{result.rank} {result.alias}</strong><span>{result.score}/{battle.maxPoints}{result.passed ? " · passed" : ""}</span></li>)}</ol> : <p>No valid submissions.</p>}</div> : <div className={styles.hiddenResult}><LockKeyhole size={18} /><span><strong>Results are sealed</strong><small>Scores and rankings appear only after the server reveal time.</small></span></div>}
             {!phone && battle.participant && battle.status === "open" && !battle.submitted && battle.prompt && <form onSubmit={(event) => void submitBattleAnswer(event, battle)}>

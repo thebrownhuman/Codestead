@@ -4,6 +4,7 @@ import { Laptop, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
+import { errorText } from "@/lib/http/error-text";
 import { readJsonBody } from "@/lib/http/json-body";
 import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 
@@ -60,7 +61,7 @@ export function AdminSessionControls({ learnerId }: { readonly learnerId: string
       .then(setData)
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setMessage({ text: error instanceof Error ? error.message : "Session controls could not be loaded.", error: true });
+        setMessage({ text: errorText(error, "Session controls could not be loaded."), error: true });
       });
     return () => controller.abort();
   }, [learnerId]);
@@ -101,7 +102,7 @@ export function AdminSessionControls({ learnerId }: { readonly learnerId: string
       const refreshNote = await refreshAfterChange(load);
       setMessage({ text: `Session revoked. The learner was notified.${refreshNote}`, error: false });
     } catch (error) {
-      setMessage({ text: error instanceof Error ? error.message : "The session could not be revoked.", error: true });
+      setMessage({ text: errorText(error, "The session could not be revoked."), error: true });
     } finally {
       setBusy(false);
     }
@@ -120,7 +121,7 @@ export function AdminSessionControls({ learnerId }: { readonly learnerId: string
       const refreshNote = await refreshAfterChange(load);
       setMessage({ text: `Revocation request ${decision}. The learner was notified.${refreshNote}`, error: false });
     } catch (error) {
-      setMessage({ text: error instanceof Error ? error.message : "The request could not be decided.", error: true });
+      setMessage({ text: errorText(error, "The request could not be decided."), error: true });
     } finally {
       setBusy(false);
     }

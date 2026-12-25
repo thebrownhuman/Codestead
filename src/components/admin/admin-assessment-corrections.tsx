@@ -6,6 +6,7 @@ import { AlertTriangle, FileCheck2, Play, RefreshCw, ShieldCheck, Wrench } from 
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
+import { errorText } from "@/lib/http/error-text";
 import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 
 import { formatDateTime, humanize, requestAdminJson } from "./admin-utils";
@@ -150,7 +151,7 @@ export function AdminAssessmentCorrections({ initialAppealId = "" }: { readonly 
       setCorrections(body.corrections);
       setSelectedId((current) => current ?? body.corrections[0]?.id ?? null);
     }).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Correction queue could not be loaded.");
+      if (!controller.signal.aborted) setError(errorText(cause, "Correction queue could not be loaded."));
     });
     return () => controller.abort();
   }, [scope]);
@@ -162,7 +163,7 @@ export function AdminAssessmentCorrections({ initialAppealId = "" }: { readonly 
       `/api/admin/assessment-corrections/${encodeURIComponent(selectedId)}`,
       { signal: controller.signal },
     ).then((body) => setDetail(body.detail)).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Correction evidence could not be loaded.");
+      if (!controller.signal.aborted) setError(errorText(cause, "Correction evidence could not be loaded."));
     });
     return () => controller.abort();
   }, [selectedId]);
@@ -222,7 +223,7 @@ export function AdminAssessmentCorrections({ initialAppealId = "" }: { readonly 
       const refreshNote = await refreshAfterChange(load);
       setMessage(`Reviewed correction created. ${body.report.affectedCount} exact attempt${body.report.affectedCount === 1 ? "" : "s"} will be regraded after you queue it.${refreshNote}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Correction creation failed safely.");
+      setError(errorText(cause, "The new correction could not be confirmed. Refresh to check, then try again."));
     } finally {
       setBusy(false);
     }
@@ -233,7 +234,7 @@ export function AdminAssessmentCorrections({ initialAppealId = "" }: { readonly 
     try {
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Correction queue could not be loaded.");
+      setError(errorText(cause, "Correction queue could not be loaded."));
     }
   }
 
@@ -268,7 +269,7 @@ export function AdminAssessmentCorrections({ initialAppealId = "" }: { readonly 
       });
       setMessage(`Automatic deterministic regrading is queued. The isolated regrade worker will process at most two jobs per batch.${refreshNote}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Correction queueing failed safely.");
+      setError(errorText(cause, "The correction run could not be confirmed. Refresh to check, then try again."));
     } finally {
       setBusy(false);
     }

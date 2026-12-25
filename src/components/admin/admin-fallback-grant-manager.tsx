@@ -6,6 +6,7 @@ import { KeyRound, ShieldAlert, WalletCards } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
+import { errorText } from "@/lib/http/error-text";
 import { readJsonBody } from "@/lib/http/json-body";
 import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 
@@ -118,7 +119,7 @@ export function AdminFallbackGrantManager({ learnerId }: { readonly learnerId: s
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
         setIsError(true);
-        setMessage(error instanceof Error ? error.message : "Fallback grants could not be loaded.");
+        setMessage(errorText(error, "Fallback grants could not be loaded."));
       });
     return () => controller.abort();
   }, [learnerId, load]);
@@ -196,7 +197,7 @@ export function AdminFallbackGrantManager({ learnerId }: { readonly learnerId: s
       setMessage(`Capped fallback access granted. The learner was notified.${refreshNote}`);
     } catch (error) {
       setIsError(true);
-      setMessage(error instanceof Error ? error.message : "Fallback access could not be granted.");
+      setMessage(errorText(error, "Fallback access could not be granted."));
     } finally {
       setBusy(false);
     }
@@ -228,7 +229,7 @@ export function AdminFallbackGrantManager({ learnerId }: { readonly learnerId: s
       setMessage(`Fallback access revoked. The learner was notified.${refreshNote}`);
     } catch (error) {
       setIsError(true);
-      setMessage(error instanceof Error ? error.message : "Fallback access could not be revoked.");
+      setMessage(errorText(error, "Fallback access could not be revoked."));
     } finally {
       setBusy(false);
     }

@@ -9,6 +9,7 @@ vi.mock("../admin-utils", async (importOriginal) => ({
   requestAdminJson: mocks.requestAdminJson,
 }));
 
+import { AdminApiError } from "../admin-utils";
 import { AdminInactivityPreferenceManager } from "../admin-inactivity-preference-manager";
 
 const learnerId = "b1000000-0000-4000-8000-000000000001";
@@ -61,6 +62,23 @@ describe("administrator inactivity reminder controls", () => {
     expect(Math.abs(new Date(payload.pausedUntil).getTime() - new Date("2026-07-15T12:00:00.000Z").getTime()))
       .toBeLessThan(1_000);
     expect(await screen.findByText("Inactivity reminders paused.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["INVALID_PAUSE_UNTIL", "This pause length is not allowed. Choose another one."],
+    ["INVALID_REASON", "Write a specific reason first."],
+    ["LEARNER_NOT_FOUND", "This learner no longer exists. Go back to the learner list."],
+  ])("explains %s when the change is refused", async (code, sentence) => {
+    mocks.requestAdminJson
+      .mockResolvedValueOnce(activePreference)
+      .mockRejectedValueOnce(new AdminApiError(code, 400));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<AdminInactivityPreferenceManager learnerId={learnerId} />);
+
+    await user.type(await screen.findByLabelText("Reason for temporary pause"), "Learner requested an examination pause.");
+    await user.click(screen.getByRole("button", { name: /pause reminders/i }));
+
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
   });
 
   it("does not expose the private administrator reason in the loaded preference view", async () => {

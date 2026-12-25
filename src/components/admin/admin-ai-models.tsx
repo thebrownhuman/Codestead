@@ -4,6 +4,7 @@ import { Select } from "@/components/ui/select";
 import { useCallback, useEffect, useState } from "react";
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import { PasswordInput } from "@/components/ui/password-input";
+import { errorText } from "@/lib/http/error-text";
 import { withStepUp } from "./step-up-request";
 import styles from "./admin-ai-models.module.css";
 
@@ -55,7 +56,7 @@ function ProviderCard({ setting, reload }: { setting: ProviderSetting; reload: (
   async function run(action: () => Promise<void>) {
     if (busy) return;
     setBusy(true); setError(null); setNotice(null);
-    try { await action(); } catch (failure) { setError(failure instanceof Error ? failure.message : "Operation failed."); }
+    try { await action(); } catch (failure) { setError(errorText(failure, "This could not be confirmed. Refresh to check, then try again.")); }
     finally { setBusy(false); }
   }
   return <article className={styles.card}>
@@ -117,14 +118,14 @@ export function AdminAiModels() {
   useEffect(() => {
     let active = true;
     fetchSettings().then((body) => { if (active) { setSettings(body.providers); setUsage(body.platformUsage ?? null); setError(null); } })
-      .catch((failure) => { if (active) setError(failure instanceof Error ? failure.message : "AI model settings could not be loaded."); })
+      .catch((failure) => { if (active) setError(errorText(failure, "AI model settings could not be loaded.")); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
   return <div className={styles.page}><header><h1>AI models</h1><p>Choose the app-wide model and failover order for each provider. Platform keys enable AI for learners without their own key.</p></header>
     {usage && <p aria-live="polite">{usage.count} platform requests today · {usage.date} (UTC). {usage.dailyLimit} per user per UTC day. Counts admitted requests, including provider failures.</p>}
     {loading && <p role="status">Loading AI model settings…</p>}
-    {error && <div role="alert"><p>{error}</p><button className="button button-secondary" onClick={() => void reload().catch((failure) => setError(failure instanceof Error ? failure.message : "AI model settings could not be loaded."))} type="button">Retry</button></div>}
+    {error && <div role="alert"><p>{error}</p><button className="button button-secondary" onClick={() => void reload().catch((failure) => setError(errorText(failure, "AI model settings could not be loaded.")))} type="button">Retry</button></div>}
     <div className={styles.grid}>{settings.map((setting) => <ProviderCard key={`${setting.provider}:${setting.version}:${setting.model}:${setting.priority}:${setting.verification}`} setting={setting} reload={reload} />)}</div>
   </div>;
 }
