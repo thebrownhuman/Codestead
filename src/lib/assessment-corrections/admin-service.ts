@@ -9,6 +9,7 @@ import {
 } from "@/lib/exams/contracts";
 import { hashAppealEvidence } from "@/lib/appeals/evidence";
 import { pool } from "@/lib/db/client";
+import { retryOnConflict } from "@/lib/db/postgres-errors";
 
 import {
   createCorrectionSchema,
@@ -282,6 +283,12 @@ export async function createAssessmentCorrection(inputValue: CreateCorrectionInp
   const now = inputValue.now ?? new Date();
   if (!Number.isFinite(now.getTime())) throw new Error("A valid correction timestamp is required.");
   const input = { ...parsed, reason: parsed.reason.trim() };
+  // The same request sent twice at once meets the unique index (23505); the
+  // second try then finds the saved correction and answers with it.
+  return retryOnConflict(() => persistCorrection(input, inputValue.actorUserId, now), ["40001", "23505"]);
+}
+
+async function persistCorrection(input: CreateCorrectionInput, actorUserId: string, now: Date) {
   const fingerprint = requestFingerprint(input);
   const client = await pool.connect();
   try {
@@ -289,8 +296,8 @@ export async function createAssessmentCorrection(inputValue: CreateCorrectionInp
     // internally consistent set. We fail closed rather than silently truncate
     // when the reviewed batch exceeds the operational ceiling.
     await client.query("begin isolation level repeatable read");
-    await client.query("select pg_advisory_xact_lock(hashtext($1))", [`assessment-correction-request:${inputValue.actorUserId}:${input.requestId}`]);
-    await requireActiveAdmin(client, inputValue.actorUserId);
+    await client.query("select pg_advisory_xact_lock(hashtext($1))", [`assessment-correction-request:${actorUserId}:${input.requestId}`]);
+    await requireActiveAdmin(client, actorUserId);
     const replay = await client.query<{
       id: string;
       request_hash: string | null;
@@ -300,7 +307,7 @@ export async function createAssessmentCorrection(inputValue: CreateCorrectionInp
          left join assessment_correction_event e
            on e.correction_id = c.id and e.request_id = c.create_request_id
         where c.created_by = $1 and c.create_request_id = $2`,
-      [inputValue.actorUserId, input.requestId],
+      [actorUserId, input.requestId],
     );
     if (replay.rows[0]) {
       if (replay.rows[0].request_hash !== fingerprint) {
@@ -362,7 +369,7 @@ export async function createAssessmentCorrection(inputValue: CreateCorrectionInp
        returning id`,
       [
         input.appealId,
-        inputValue.actorUserId,
+        actorUserId,
         input.requestId,
         input.defectKind,
         input.reason,
@@ -451,7 +458,7 @@ export async function createAssessmentCorrection(inputValue: CreateCorrectionInp
       `insert into assessment_correction_event
         (correction_id, actor_user_id, actor_role, event, request_id, reason, evidence, evidence_hash, occurred_at)
        values ($1,$2,'admin','reviewed',$3,$4,$5::jsonb,$6,$7)`,
-      [correctionId, inputValue.actorUserId, input.requestId, input.reason,
+      [correctionId, actorUserId, input.requestId, input.reason,
         JSON.stringify(eventEvidence), hashAppealEvidence(eventEvidence), now],
     );
     const report = await correctionById(client, correctionId, false);

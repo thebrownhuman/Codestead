@@ -2336,7 +2336,11 @@ const hardenedOneshots = {
     [],
     smallCheckLimits,
   ),
-  "learncoding-alert@.service": hardenedUnit({ ProtectSystem: "strict" }, ["MemoryDenyWriteExecute"], smallCheckLimits),
+  "learncoding-alert@.service": hardenedUnit(
+    { ProtectSystem: "strict", RuntimeDirectory: "learncoding-alert", RuntimeDirectoryPreserve: "yes" },
+    ["MemoryDenyWriteExecute"],
+    smallCheckLimits,
+  ),
 };
 for (const [unitName, { expected, omitted }] of Object.entries(hardenedOneshots)) {
   const unit = read(`infra/systemd/${unitName}`);

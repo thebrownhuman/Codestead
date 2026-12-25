@@ -46,7 +46,7 @@ updates:
     labels: [dependencies, runner, security-review-required]
 
   - package-ecosystem: github-actions
-    directory: /
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: monthly
       time: "04:00"

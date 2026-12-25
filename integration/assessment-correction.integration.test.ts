@@ -37,6 +37,7 @@ import { RunnerClient } from "@/lib/runner/client";
 import * as examRunner from "@/lib/runner/exam-client";
 import { userAuthorityLockKey } from "@/lib/security/user-authority-lock";
 import { computeAndPersistLeaderboardScore } from "@/lib/social/leaderboard-service";
+import { waitForAdvisoryWaiters } from "./support/advisory-waiters";
 import { resetDisposableIntegrationDatabase } from "./support/reset-disposable-database";
 
 const ADMIN_ID = "correction-integration-admin";
@@ -559,6 +560,30 @@ describe("real PostgreSQL assessment correction and regrading", () => {
     expect(await queueAssessmentCorrection(queueInput)).toMatchObject({ status: "queued", rowVersion: 2, replayed: true });
     const jobs = await pool.query<{ count: string }>(`select count(*)::text as count from assessment_regrade_job where correction_id = $1`, [created.id]);
     expect(jobs.rows[0]?.count).toBe("2");
+  });
+
+  it("answers a request sent twice at once with the same correction", async () => {
+    await seedScenario(true, true);
+    const input = createInput();
+    const blocker = await pool.connect();
+    let both: Promise<Awaited<ReturnType<typeof createAssessmentCorrection>>[]> | undefined;
+    try {
+      await blocker.query("begin");
+      await blocker.query("select pg_advisory_xact_lock(hashtext($1))", [
+        `assessment-correction-request:${ADMIN_ID}:${input.requestId}`,
+      ]);
+      both = Promise.all([createAssessmentCorrection(input), createAssessmentCorrection(input)]);
+      both.catch(() => undefined);
+      await waitForAdvisoryWaiters(blocker, 2);
+      await blocker.query("commit");
+      const reports = await both;
+      expect(reports[0]!.id).toBe(reports[1]!.id);
+      expect(reports.map((report) => report.replayed).sort()).toEqual([false, true]);
+    } finally {
+      await blocker.query("rollback").catch(() => undefined);
+      blocker.release();
+      await both?.catch(() => undefined);
+    }
   });
 
   it("fails closed without persisting a partial correction when more than 500 attempts are affected", async () => {

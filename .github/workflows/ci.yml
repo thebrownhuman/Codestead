@@ -53,6 +53,7 @@ jobs:
               - tsconfig.json
             curriculum-paths:
               - .github/workflows/ci.yml
+              - .github/actions/**
               - package.json
               - package-lock.json
               - services/runner/**
@@ -62,6 +63,7 @@ jobs:
               - docs/evidence/**
             images-paths:
               - .github/workflows/ci.yml
+              - .github/actions/**
               - package.json
               - package-lock.json
               - Dockerfile
@@ -578,15 +580,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Set up Docker with containerd image store
-        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
-        with:
-          set-host: true
-          daemon-config: |
-            {
-              "features": {
-                "containerd-snapshotter": true
-              }
-            }
+        uses: ./.github/actions/setup-docker
       - run: npm run app-images:test
       - run: npm run app-images:build
       - run: npm run app-images:inspect
@@ -899,15 +893,7 @@ jobs:
       - run: npm ci
         working-directory: services/runner
       - name: Set up Docker with containerd image store
-        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
-        with:
-          set-host: true
-          daemon-config: |
-            {
-              "features": {
-                "containerd-snapshotter": true
-              }
-            }
+        uses: ./.github/actions/setup-docker
       - run: npm run runtime:build
         working-directory: services/runner
       - run: npm run runtime:inspect
@@ -998,15 +984,7 @@ jobs:
       - run: npm ci
         working-directory: services/runner
       - name: Set up Docker with containerd image store
-        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
-        with:
-          set-host: true
-          daemon-config: |
-            {
-              "features": {
-                "containerd-snapshotter": true
-              }
-            }
+        uses: ./.github/actions/setup-docker
       # These jobs only execute the runtime images, so they reuse archives built
       # from identical inputs. curriculum-runtime always builds from source.
       - name: Cache runtime image archives
@@ -1098,15 +1076,7 @@ jobs:
       - run: npm ci
         working-directory: services/runner
       - name: Set up Docker with containerd image store
-        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
-        with:
-          set-host: true
-          daemon-config: |
-            {
-              "features": {
-                "containerd-snapshotter": true
-              }
-            }
+        uses: ./.github/actions/setup-docker
       # These jobs only execute the runtime images, so they reuse archives built
       # from identical inputs. curriculum-runtime always builds from source.
       - name: Cache runtime image archives

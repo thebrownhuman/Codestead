@@ -1,0 +1,26 @@
+name: Set up Docker with containerd image store
+description: Installs Docker and tries once more when the download or start fails.
+runs:
+  using: composite
+  steps:
+    - id: first
+      continue-on-error: true
+      uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
+      with:
+        set-host: true
+        daemon-config: |
+          {
+            "features": {
+              "containerd-snapshotter": true
+            }
+          }
+    - if: steps.first.outcome == 'failure'
+      uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
+      with:
+        set-host: true
+        daemon-config: |
+          {
+            "features": {
+              "containerd-snapshotter": true
+            }
+          }

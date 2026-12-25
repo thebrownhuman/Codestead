@@ -29,7 +29,7 @@ import {
   StepForward,
   TerminalSquare,
 } from "lucide-react";
-import { memo, useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { EditorProps } from "@monaco-editor/react";
 import { RunnerPanel } from "./runner-panel";
 import { RUNNER_SUBMISSION_FILES, type RunnerProblem } from "./runner-problems";
@@ -1058,6 +1058,14 @@ export function selectActiveLessonSection(
   return active;
 }
 
+// Opened once, a panel stays in the page while another tab is shown, so typed
+// answers, an open attempt and program output are still there on return.
+function KeepMounted({ active, children }: { active: boolean; children: ReactNode }) {
+  const [opened, setOpened] = useState(active);
+  if (active && !opened) setOpened(true);
+  return opened ? <div hidden={!active}>{children}</div> : null;
+}
+
 function AuthoredLessonWorkspace({ authoredLesson, assessmentBank, courseId, skill, courseTitle, moduleTitle, dsaRunnerLanguage, previousHref, nextHref, publishedStage, runnerLabel }: AuthoredWorkspaceProps) {
   const [mode, setMode] = useState<LearningMode>("lesson");
   // Collapsed by default so the lesson gets the width; a viewer who opens it
@@ -1138,11 +1146,11 @@ function AuthoredLessonWorkspace({ authoredLesson, assessmentBank, courseId, ski
       <main className={styles.content}>
         <LearningModeTabs mode={mode} onChange={setMode} />
         <section aria-labelledby={`learning-mode-tab-${mode}`} id="learning-mode-panel" role="tabpanel" tabIndex={0}>
-          {mode === "lesson" && <><AuthoredLessonCard lesson={authoredLesson} publishedStage={publishedStage} /><InlineTopicCheckpoint draftPreviewCount={assessmentBank?.items.length ?? 0} skillId={skill.id} /></>}
-          {mode === "practice" && <PracticePanel skillId={skill.id} draftPreviewCount={assessmentBank?.items.length ?? 0} />}
-          {mode === "code" && <CodeLab courseId={courseId} dsaRunnerLanguage={dsaRunnerLanguage} skillId={skill.id} runnerLabel={runnerLabel} />}
+          <KeepMounted active={mode === "lesson"}><AuthoredLessonCard lesson={authoredLesson} publishedStage={publishedStage} /><InlineTopicCheckpoint draftPreviewCount={assessmentBank?.items.length ?? 0} skillId={skill.id} /></KeepMounted>
+          <KeepMounted active={mode === "practice"}><PracticePanel skillId={skill.id} draftPreviewCount={assessmentBank?.items.length ?? 0} /></KeepMounted>
+          <KeepMounted active={mode === "code"}><CodeLab courseId={courseId} dsaRunnerLanguage={dsaRunnerLanguage} skillId={skill.id} runnerLabel={runnerLabel} /></KeepMounted>
           {mode === "visual" && <Visualizer trace={authoredLesson.trace} />}
-          {mode === "game" && <LogicGame bank={assessmentBank} skill={skill} />}
+          <KeepMounted active={mode === "game"}><LogicGame bank={assessmentBank} skill={skill} /></KeepMounted>
         </section>
         <footer className={styles.lessonNav}>
           {previousHref ? <Link className="button button-secondary" href={previousHref}><ArrowLeft size={15} /> Previous skill</Link> : <span />}
@@ -1178,11 +1186,11 @@ function BlueprintLessonWorkspace({ assessmentBank, blueprint, courseId, skill, 
       <main className={styles.content}>
         <LearningModeTabs mode={mode} onChange={setMode} />
         <section aria-labelledby={`learning-mode-tab-${mode}`} id="learning-mode-panel" role="tabpanel" tabIndex={0}>
-          {mode === "lesson" && <><article className={styles.lessonCard}><div className={styles.blockMeta}><span>{String(active + 1).padStart(2, "0")} / {String(blueprint.blocks.length).padStart(2, "0")}</span><i>{block.kind.replaceAll("-", " ")}</i></div><h1>{block.title}</h1><p className={styles.blockSummary}>{blockSummary(block)}</p><LessonBlock block={block} courseId={courseId} skillId={skill.id} /><div className={styles.draftNotice}><ListChecks size={17} /><span><strong>Beta authored fallback</strong><small>{blueprint.provenance.notice}</small></span></div></article><InlineTopicCheckpoint draftPreviewCount={assessmentBank?.items.length ?? 0} skillId={skill.id} /></>}
-          {mode === "practice" && <PracticePanel skillId={skill.id} draftPreviewCount={assessmentBank?.items.length ?? 0} />}
-          {mode === "code" && <CodeLab courseId={courseId} dsaRunnerLanguage={dsaRunnerLanguage} skillId={skill.id} runnerLabel={runnerLabel} />}
+          <KeepMounted active={mode === "lesson"}><article className={styles.lessonCard}><div className={styles.blockMeta}><span>{String(active + 1).padStart(2, "0")} / {String(blueprint.blocks.length).padStart(2, "0")}</span><i>{block.kind.replaceAll("-", " ")}</i></div><h1>{block.title}</h1><p className={styles.blockSummary}>{blockSummary(block)}</p><LessonBlock block={block} courseId={courseId} skillId={skill.id} /><div className={styles.draftNotice}><ListChecks size={17} /><span><strong>Beta authored fallback</strong><small>{blueprint.provenance.notice}</small></span></div></article><InlineTopicCheckpoint draftPreviewCount={assessmentBank?.items.length ?? 0} skillId={skill.id} /></KeepMounted>
+          <KeepMounted active={mode === "practice"}><PracticePanel skillId={skill.id} draftPreviewCount={assessmentBank?.items.length ?? 0} /></KeepMounted>
+          <KeepMounted active={mode === "code"}><CodeLab courseId={courseId} dsaRunnerLanguage={dsaRunnerLanguage} skillId={skill.id} runnerLabel={runnerLabel} /></KeepMounted>
           {mode === "visual" && <Visualizer />}
-          {mode === "game" && <LogicGame bank={assessmentBank} skill={skill} />}
+          <KeepMounted active={mode === "game"}><LogicGame bank={assessmentBank} skill={skill} /></KeepMounted>
         </section>
         <footer className={styles.lessonNav}>
           <button className="button button-secondary" disabled={active === 0} onClick={() => setActive((value) => Math.max(0, value - 1))} type="button"><ArrowLeft size={15} /> Previous</button>
