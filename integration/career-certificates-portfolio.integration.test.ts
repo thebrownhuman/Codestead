@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { mutateCareerCard, listLearnerCareerRecommendations } from "@/lib/career/service";
-import { issueCourseCertificate, loadOwnCertificate, loadPublicCertificate, revokeCourseCertificate } from "@/lib/certificates/service";
+import { listCareerAdminCards, mutateCareerCard, listLearnerCareerRecommendations } from "@/lib/career/service";
+import { issueCourseCertificate, listCertificateCandidates, loadOwnCertificate, loadPublicCertificate, revokeCourseCertificate } from "@/lib/certificates/service";
 import { createLearnerExport } from "@/lib/data-lifecycle/export";
 import { pool } from "@/lib/db/client";
 import { loadPublicPortfolio, updatePublicPortfolio } from "@/lib/portfolio/service";
@@ -185,6 +185,138 @@ describe("real PostgreSQL milestone integrity", () => {
     )).rows[0]).toEqual({ status: "published", row_version: "2" });
     const guidance = await listLearnerCareerRecommendations(LEARNER, NOW);
     expect(guidance.recommendations[0]).toMatchObject({ title: base.title, readiness: "ready" });
+  });
+
+  async function seedSecondVerifiedCourse() {
+    const ids = [1, 2, 3, 4, 5].map((n) => `61000000-0000-4000-8000-00000000010${n}`);
+    const [course, version, courseModule, lesson, concept] = ids as [string, string, string, string, string];
+    await pool.query(
+      "insert into course (id,slug,title,summary,domain) values ($1,'milestone-java','Milestone Java','A second disposable milestone course.','programming')",
+      [course],
+    );
+    await pool.query(
+      `insert into course_version
+        (id,course_id,version,stage,scope_statement,content_hash,approved_by,published_at,publication_revision)
+       values ($1,$2,'2.0.0','verified','Verified disposable scope.',$3,$4,$5,1)`,
+      [version, course, "d".repeat(64), ADMIN, NOW],
+    );
+    await pool.query(
+      `insert into course_module (id,course_version_id,slug,title,objective,position,estimated_minutes)
+       values ($1,$2,'classes','Classes','Master classes.',1,30)`,
+      [courseModule, version],
+    );
+    await pool.query(
+      `insert into lesson (id,module_id,slug,title,objective,estimated_minutes,difficulty,position,content_status)
+       values ($1,$2,'classes','Classes','Use classes correctly.',20,'beginner',1,'verified')`,
+      [lesson, courseModule],
+    );
+    await pool.query(
+      "insert into concept (id,slug,title,domain,description,critical) values ($1,'milestone.classes','Classes','programming','Class semantics.',false)",
+      [concept],
+    );
+    // Both courses teach the first concept; the learner mastered it in the first course only.
+    await pool.query(
+      "insert into lesson_concept (lesson_id,concept_id,coverage,weight) values ($1,$2,'primary',1),($1,$3,'supporting',1)",
+      [lesson, concept, CONCEPT],
+    );
+    await pool.query(
+      `insert into curriculum_artifact
+        (id,course_version_id,artifact_key,artifact_type,source_path,content,content_hash,publication_stage,ai_assisted,provenance,review_status,row_version)
+       values ('61000000-0000-4000-8000-000000000106',$1,'milestone.java','authored_lesson','integration/java.json','{}'::jsonb,$2,'published',false,'{}'::jsonb,'approved',1)`,
+      [version, "d".repeat(64)],
+    );
+    await pool.query(
+      `insert into curriculum_release_evidence
+        (id,course_version_id,submitted_by,request_id,evidence_version,content_hash,evidence,evidence_hash,created_at)
+       values ('61000000-0000-4000-8000-000000000107',$1,$2,'61000000-0000-4000-8000-000000000108',1,$3,'{}'::jsonb,$4,$5)`,
+      [version, ADMIN, "d".repeat(64), "e".repeat(64), NOW],
+    );
+    await pool.query(
+      `insert into curriculum_publication_pointer
+        (course_id,current_course_version_id,row_version,updated_by,reason,updated_at)
+       values ($1,$2,1,$3,'Second disposable publication pointer.',$4)`,
+      [course, version, ADMIN, NOW],
+    );
+    return { course, version };
+  }
+
+  async function publishCard(number: number, title: string, courseIds: readonly string[], publish = true) {
+    const card = {
+      actorUserId: ADMIN, slug: `path-${number}`, path: "Web development", technology: "Python", title,
+      summary: "Use verified foundations to build progressively larger services.",
+      futureScope: "Continue into HTTP APIs, persistence, testing, deployment, and observable services.",
+      prerequisites: courseIds.map((courseId) => ({ courseId, rationale: `Finish course ${courseId} first.` })),
+      market: null, reason: "Administrator reviewed the path and its prerequisites.", now: NOW,
+    } as const;
+    const requestId = (step: number) => `64000000-0000-4000-8000-0000000001${number}${step}`;
+    const { cardId } = await mutateCareerCard({ ...card, requestId: requestId(1), cardId: null, expectedVersion: 0, action: "save" });
+    if (publish) await mutateCareerCard({ ...card, requestId: requestId(2), cardId, expectedVersion: 1, action: "publish" });
+    return cardId;
+  }
+
+  it("keeps the evidence of each course apart when paths share prerequisites", async () => {
+    const java = await seedSecondVerifiedCourse();
+    await publishCard(1, "Both courses", [java.course, COURSE]);
+    await publishCard(2, "First course", [COURSE]);
+    await publishCard(3, "Second course", [java.course]);
+    await publishCard(4, "Unfinished draft", [COURSE], false);
+    await publishCard(5, "Open path", []);
+
+    const python = {
+      courseId: COURSE, courseSlug: "milestone-python", courseTitle: "Milestone Python", rationale: `Finish course ${COURSE} first.`,
+      version: "1.0.0", verified: true, enrollmentId: ENROLLMENT, enrollmentStatus: "completed", completedAt: NOW.toISOString(),
+      masteredConcepts: 1, totalConcepts: 1, satisfied: true,
+    };
+    const second = {
+      courseId: java.course, courseSlug: "milestone-java", courseTitle: "Milestone Java", rationale: `Finish course ${java.course} first.`,
+      version: "2.0.0", verified: true, enrollmentId: null, enrollmentStatus: null, completedAt: null,
+      masteredConcepts: 0, totalConcepts: 2, satisfied: false,
+    };
+    const view = async (userId: string) => (await listLearnerCareerRecommendations(userId, NOW)).recommendations
+      .map(({ title, readiness, prerequisiteEvidence }) => ({ title, readiness, prerequisiteEvidence }));
+    expect(await view(LEARNER)).toEqual([
+      { title: "First course", readiness: "ready", prerequisiteEvidence: [python] },
+      { title: "Both courses", readiness: "building", prerequisiteEvidence: [second, python] },
+      { title: "Open path", readiness: "explore", prerequisiteEvidence: [] },
+      { title: "Second course", readiness: "locked", prerequisiteEvidence: [second] },
+    ]);
+
+    const started = { ...python, enrollmentId: OTHER_ENROLLMENT, enrollmentStatus: "active", completedAt: null, masteredConcepts: 0, satisfied: false };
+    expect(await view(OTHER)).toEqual([
+      { title: "Open path", readiness: "explore", prerequisiteEvidence: [] },
+      { title: "Both courses", readiness: "locked", prerequisiteEvidence: [second, started] },
+      { title: "First course", readiness: "locked", prerequisiteEvidence: [started] },
+      { title: "Second course", readiness: "locked", prerequisiteEvidence: [second] },
+    ]);
+  });
+
+  it("lists career cards by status", async () => {
+    await publishCard(1, "Published path", [COURSE]);
+    await publishCard(2, "Draft path", [COURSE], false);
+    const titles = async (status?: "draft" | "published" | "retired") => (await listCareerAdminCards(status)).map((card) => card.title);
+    expect(await titles()).toEqual(["Draft path", "Published path"]);
+    expect(await titles("published")).toEqual(["Published path"]);
+    expect(await titles("draft")).toEqual(["Draft path"]);
+    expect(await titles("retired")).toEqual([]);
+  });
+
+  it("offers a certificate only for a finished course, counting that course's own concepts", async () => {
+    const java = await seedSecondVerifiedCourse();
+    await pool.query(
+      `insert into enrollment (id,user_id,course_version_id,status,source,started_at)
+       values ('61000000-0000-4000-8000-000000000109',$1,$2,'active','self',$3)`,
+      [LEARNER, java.version, NOW],
+    );
+    const candidates = async (userId: string) => (await listCertificateCandidates(userId)).map((candidate) => ({
+      title: candidate.courseTitle, eligible: candidate.eligible,
+      mastered: candidate.masteredConcepts, total: candidate.totalConcepts,
+    }));
+    expect(await candidates(LEARNER)).toEqual([
+      { title: "Milestone Python", eligible: true, mastered: 1, total: 1 },
+      { title: "Milestone Java", eligible: false, mastered: 0, total: 2 },
+    ]);
+    expect(await candidates(OTHER)).toEqual([{ title: "Milestone Python", eligible: false, mastered: 0, total: 1 }]);
+    expect(await candidates(ADMIN)).toEqual([]);
   });
 
   it("serializes certificate issuance, hides cross-owner existence, and appends revocation", async () => {

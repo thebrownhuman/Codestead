@@ -232,8 +232,9 @@ export class ContentGraph {
     }
 
     const expandedMissing = new Set<string>();
+    const visited = new Set<string>();
     for (const prerequisite of missingPrerequisites) {
-      this.expandMissingRequirement(prerequisite, achieved, expandedMissing, new Set());
+      this.expandMissingRequirement(prerequisite, achieved, expandedMissing, visited);
     }
 
     return {
@@ -272,31 +273,31 @@ export class ContentGraph {
     return Boolean(requiredSkills?.length) && requiredSkills!.every((skillId) => achieved.has(skillId));
   }
 
+  /** Walks each node once. Skills share prerequisites, so walking every path to them took up to 27 s for one skill. */
   private expandMissingRequirement(
     requirementId: string,
     achieved: ReadonlySet<string>,
     result: Set<string>,
-    visiting: Set<string>,
+    visited: Set<string>,
   ): void {
-    if (visiting.has(requirementId) || this.requirementSatisfied(requirementId, achieved)) return;
-    visiting.add(requirementId);
+    if (visited.has(requirementId) || this.requirementSatisfied(requirementId, achieved)) return;
+    visited.add(requirementId);
     if (this.index.skillById.has(requirementId)) {
       result.add(requirementId);
       for (const prerequisite of this.getDirectPrerequisites(requirementId)) {
-        this.expandMissingRequirement(prerequisite, achieved, result, visiting);
+        this.expandMissingRequirement(prerequisite, achieved, result, visited);
       }
     } else {
       const courseModule = this.index.moduleById.get(requirementId);
       if (courseModule) {
         for (const prerequisite of courseModule.prerequisites) {
-          this.expandMissingRequirement(prerequisite, achieved, result, visiting);
+          this.expandMissingRequirement(prerequisite, achieved, result, visited);
         }
         for (const skillId of this.index.requiredSkillIdsByModule.get(courseModule.id) ?? []) {
-          this.expandMissingRequirement(skillId, achieved, result, visiting);
+          this.expandMissingRequirement(skillId, achieved, result, visited);
         }
       }
     }
-    visiting.delete(requirementId);
   }
 
   private assertKnownNode(nodeId: string): void {

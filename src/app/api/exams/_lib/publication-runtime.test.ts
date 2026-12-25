@@ -17,12 +17,12 @@ import { stageFilesystemCurriculum } from "@/lib/curriculum-publication/staging"
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(), connect: vi.fn(), contentRepository: vi.fn(),
-  select: vi.fn(), insert: vi.fn(), update: vi.fn(), execute: vi.fn(), transaction: vi.fn(),
+  select: vi.fn(), selectDistinctOn: vi.fn(), insert: vi.fn(), update: vi.fn(), execute: vi.fn(), transaction: vi.fn(),
 }));
 
 vi.mock("@/lib/db/client", () => ({
   pool: { query: mocks.query, connect: mocks.connect },
-  db: { select: mocks.select, insert: mocks.insert, update: mocks.update, execute: mocks.execute, transaction: mocks.transaction },
+  db: { select: mocks.select, selectDistinctOn: mocks.selectDistinctOn, insert: mocks.insert, update: mocks.update, execute: mocks.execute, transaction: mocks.transaction },
 }));
 vi.mock("@/lib/content", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/content")>(),
@@ -207,6 +207,8 @@ function examPersistence(skillId: string) {
     };
     return builder;
   });
+  // Only the saved answers are read this way, and a fresh form has none.
+  mocks.selectDistinctOn.mockImplementation(() => fluent([]));
   mocks.execute.mockResolvedValue({ rows: [] });
   mocks.update.mockImplementation(() => fluent([]));
   mocks.insert.mockImplementation((table: Parameters<typeof getTableName>[0]) => ({

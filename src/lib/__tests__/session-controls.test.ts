@@ -27,6 +27,7 @@ import {
   listSessionControls,
   revokeOneOwnedSession,
   sessionScopeFilter,
+  type DbTransaction,
 } from "../session-controls";
 
 function selectLimit(rows: unknown[]) {
@@ -278,34 +279,37 @@ describe("session control persistence branches", () => {
   });
 
   it("handles revocation-request ownership, creation, conflict replay, and missing replay", async () => {
+    const tx = { select: mocks.select, insert: mocks.insert } as unknown as DbTransaction;
+    const owned = { deviceLabel: null, userAgent: activeRow.userAgent };
+    const deviceLabel = "Chrome on Windows";
     mocks.select.mockReturnValueOnce(selectLimit([]));
-    await expect(createRevocationRequest({ userId: "learner", sessionId: "missing", reason: "Lost device" }))
+    await expect(createRevocationRequest(tx, { userId: "learner", sessionId: "missing", reason: "Lost device" }))
       .resolves.toBeNull();
 
     const returning = vi.fn(async () => [{ id: "created-request" }]);
-    mocks.select.mockReturnValueOnce(selectLimit([{ id: "owned" }]));
+    mocks.select.mockReturnValueOnce(selectLimit([owned]));
     mocks.insert.mockReturnValueOnce({
       values: vi.fn(() => ({ onConflictDoNothing: vi.fn(() => ({ returning })) })),
     });
-    await expect(createRevocationRequest({ userId: "learner", sessionId: "owned", reason: "Lost device" }))
-      .resolves.toBe("created-request");
+    await expect(createRevocationRequest(tx, { userId: "learner", sessionId: "owned", reason: "Lost device" }))
+      .resolves.toEqual({ id: "created-request", created: true, deviceLabel });
 
     mocks.select
-      .mockReturnValueOnce(selectLimit([{ id: "owned" }]))
+      .mockReturnValueOnce(selectLimit([owned]))
       .mockReturnValueOnce(selectLimit([{ id: "existing-request" }]));
     mocks.insert.mockReturnValueOnce({
       values: vi.fn(() => ({ onConflictDoNothing: vi.fn(() => ({ returning: vi.fn(async () => []) })) })),
     });
-    await expect(createRevocationRequest({ userId: "learner", sessionId: "owned", reason: "Lost device" }))
-      .resolves.toBe("existing-request");
+    await expect(createRevocationRequest(tx, { userId: "learner", sessionId: "owned", reason: "Lost device" }))
+      .resolves.toEqual({ id: "existing-request", created: false, deviceLabel });
 
     mocks.select
-      .mockReturnValueOnce(selectLimit([{ id: "owned" }]))
+      .mockReturnValueOnce(selectLimit([owned]))
       .mockReturnValueOnce(selectLimit([]));
     mocks.insert.mockReturnValueOnce({
       values: vi.fn(() => ({ onConflictDoNothing: vi.fn(() => ({ returning: vi.fn(async () => []) })) })),
     });
-    await expect(createRevocationRequest({ userId: "learner", sessionId: "owned", reason: "Lost device" }))
+    await expect(createRevocationRequest(tx, { userId: "learner", sessionId: "owned", reason: "Lost device" }))
       .resolves.toBeNull();
   });
 

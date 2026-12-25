@@ -358,13 +358,18 @@ export async function revokeOneOwnedSession(input: {
   });
 }
 
-export async function createRevocationRequest(input: {
+/**
+ * Runs in the caller's transaction, so the request and the messages about it
+ * are saved together. `created` is false when the same device already has a
+ * pending request; its administrators have been told already.
+ */
+export async function createRevocationRequest(tx: DbTransaction, input: {
   userId: string;
   sessionId: string;
   reason: string;
-}) {
-  const [owned] = await db
-    .select({ id: session.id })
+}): Promise<{ id: string; created: boolean; deviceLabel: string } | null> {
+  const [owned] = await tx
+    .select({ deviceLabel: session.deviceLabel, userAgent: session.userAgent })
     .from(session)
     .where(
       and(
@@ -376,7 +381,8 @@ export async function createRevocationRequest(input: {
     )
     .limit(1);
   if (!owned) return null;
-  const [created] = await db
+  const deviceLabel = owned.deviceLabel || describeUserAgent(owned.userAgent);
+  const [created] = await tx
     .insert(sessionRevocationRequest)
     .values({
       userId: input.userId,
@@ -385,8 +391,8 @@ export async function createRevocationRequest(input: {
     })
     .onConflictDoNothing()
     .returning({ id: sessionRevocationRequest.id });
-  if (created) return created.id;
-  const [existing] = await db
+  if (created) return { id: created.id, created: true, deviceLabel };
+  const [existing] = await tx
     .select({ id: sessionRevocationRequest.id })
     .from(sessionRevocationRequest)
     .where(
@@ -397,7 +403,7 @@ export async function createRevocationRequest(input: {
       ),
     )
     .limit(1);
-  return existing?.id ?? null;
+  return existing ? { id: existing.id, created: false, deviceLabel } : null;
 }
 
 export async function learnerExists(learnerId: string) {

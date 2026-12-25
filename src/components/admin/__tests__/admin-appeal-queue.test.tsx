@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -251,6 +251,10 @@ describe("administrator appeal queue", () => {
     expect(await screen.findByText("Weather dashboard")).toBeInTheDocument();
     expect(screen.getByText("Corrective static re-analysis")).toBeInTheDocument();
     expect(screen.getByText(/effective projection updated/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Source hash/i)).not.toBeInTheDocument();
+    const submission = screen.getByText("Submitted source").closest("article")!.querySelector("details")!;
+    submission.open = true;
+    fireEvent(submission, new Event("toggle"));
     expect(screen.getByText(/Source hash/i)).toBeInTheDocument();
   });
 

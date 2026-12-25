@@ -5,8 +5,14 @@ const mockedAuthorization = vi.hoisted(() => ({
   current: null as null | Record<string, unknown>,
 }));
 
+vi.mock("@/lib/notifications/outbox", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/notifications/outbox")>();
+  return { ...actual, enqueueEmailInTransaction: vi.fn(actual.enqueueEmailInTransaction) };
+});
+
 vi.mock("@/lib/http/authz", () => ({
   requireAdmin: vi.fn(async () => mockedAuthorization.current),
+  requireAuth: vi.fn(async () => mockedAuthorization.current),
 }));
 
 import { POST as createAccessRequest } from "@/app/api/access-requests/route";
@@ -14,6 +20,7 @@ import { POST as approveAccessRequest } from "@/app/api/admin/access-requests/[i
 import { POST as rejectAccessRequest } from "@/app/api/admin/access-requests/[id]/reject/route";
 import { POST as activateInvitation } from "@/app/api/invitations/activate/route";
 import { POST as decideRevocation } from "@/app/api/admin/session-revocation-requests/[id]/decision/route";
+import { POST as requestRevocation } from "@/app/api/session-revocation-requests/route";
 import { auth } from "@/lib/auth";
 import { deleteLearnerAccount } from "@/lib/data-lifecycle/deletion";
 import { db, pool } from "@/lib/db/client";
@@ -37,6 +44,7 @@ import {
   materializeLostDeviceProofVariables,
   verifyLostDeviceProof,
 } from "@/lib/security/lost-device-recovery";
+import { enqueueEmailInTransaction } from "@/lib/notifications/outbox";
 import { and, eq } from "drizzle-orm";
 import { validatedDisposableOwnerDatabaseTarget } from
   "../scripts/lib/disposable-integration-environment";
@@ -573,6 +581,65 @@ describe("out-of-band lost-device ceremony", () => {
       if (previousKey === undefined) delete process.env.DELETION_TOMBSTONE_KEY;
       else process.env.DELETION_TOMBSTONE_KEY = previousKey;
     }
+  });
+});
+
+describe("a learner's own device revocation request", () => {
+  function signInLearnerA() {
+    mockedAuthorization.current = {
+      session: {
+        user: { id: LEARNER_A, name: "Recovery Learner A", role: "learner" },
+        session: { id: LEARNER_A_SESSION },
+      },
+      account: { status: "active", role: "learner", twoFactorEnabled: true },
+      response: null,
+    };
+  }
+  const send = () => requestRevocation(jsonPost("http://localhost/api/session-revocation-requests", {
+    sessionId: LEARNER_A_SESSION,
+    reason: "This browser was left signed in on a shared machine.",
+  }));
+  const saved = async () => ({
+    requests: await db.select().from(sessionRevocationRequest).where(eq(sessionRevocationRequest.userId, LEARNER_A)),
+    notices: await db.select().from(notification).where(eq(notification.type, "session-revocation-requested")),
+    mails: await db.select().from(emailOutbox).where(eq(emailOutbox.template, "session-revocation-requested")),
+    audits: await db.select().from(auditEvent).where(eq(auditEvent.action, "session.revocation_requested")),
+  });
+
+  it("tells every administrator once, however often the request is sent", async () => {
+    await seedSecurityActors();
+    signInLearnerA();
+    const first = await send();
+    expect(first.status).toBe(201);
+    const { requestId } = await first.json() as { requestId: string };
+    const second = await send();
+    expect(second.status).toBe(201);
+    expect(await second.json()).toEqual({ ok: true, requestId });
+
+    const { requests, notices, mails, audits } = await saved();
+    expect(requests).toMatchObject([{ id: requestId, sessionId: LEARNER_A_SESSION, status: "pending" }]);
+    expect(notices).toMatchObject([{ userId: ADMIN_ID }]);
+    expect(notices[0]!.body).toContain("Lost integration browser");
+    expect(mails).toMatchObject([{ userId: ADMIN_ID }]);
+    expect(audits).toHaveLength(2);
+    expect(audits.filter((event) => (event.metadata as { replayed?: boolean }).replayed === true)).toHaveLength(1);
+    expect(audits.every((event) => event.resourceId === requestId)).toBe(true);
+  });
+
+  it("saves nothing when an administrator cannot be told, so the learner can send it again", async () => {
+    await seedSecurityActors();
+    signInLearnerA();
+    const outbox = await vi.importActual<typeof import("@/lib/notifications/outbox")>("@/lib/notifications/outbox");
+    vi.mocked(enqueueEmailInTransaction).mockImplementationOnce(async (...args) => {
+      await outbox.enqueueEmailInTransaction(...args);
+      throw new Error("synthetic failure after the mail was queued");
+    });
+    await expect(send()).rejects.toThrow("synthetic failure after the mail was queued");
+    expect(await saved()).toEqual({ requests: [], notices: [], mails: [], audits: [] });
+
+    expect((await send()).status).toBe(201);
+    const { requests, notices, mails, audits } = await saved();
+    expect([requests, notices, mails, audits].map((rows) => rows.length)).toEqual([1, 1, 1, 1]);
   });
 });
 

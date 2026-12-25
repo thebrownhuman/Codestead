@@ -21,7 +21,7 @@ export function ProfileSettingsPanel() {
     setLoading(true); setError(null); setSuccess(false);
     try {
       const response = await fetch("/api/settings/profile", { cache: "no-store", signal });
-      const body = await response.json();
+      const body = await response.json().catch(() => ({}));
       if (!response.ok || !body.profile) throw new Error(body.error ?? "Profile unavailable.");
       if (!signal?.aborted) setProfile(body.profile);
     } catch (error) { if (!signal?.aborted) setError(error instanceof Error ? error.message : "Profile unavailable."); }
@@ -62,7 +62,7 @@ export function ProfileSettingsPanel() {
         requestId: crypto.randomUUID(),
       };
       const response = await fetch("/api/settings/profile", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(values) });
-      const body = await response.json();
+      const body = await response.json().catch(() => ({}));
       if (!response.ok || !body.profile) throw new Error(body.error ?? "Profile could not be saved.");
       setProfile(body.profile); setSuccess(true); router.refresh();
     } catch (error) { setError(error instanceof Error ? error.message : "Profile could not be saved."); }

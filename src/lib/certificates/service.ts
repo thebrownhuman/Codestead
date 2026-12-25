@@ -313,6 +313,7 @@ export async function listCertificateCandidates(userId: string) {
          from course_module module join lesson on lesson.module_id=module.id
          join lesson_concept link on link.lesson_id=lesson.id
          join concept on concept.id=link.concept_id
+        where module.course_version_id in (select course_version_id from enrollment where user_id=$1)
         group by module.course_version_id,link.concept_id,concept.critical
      )
      select enrollment.id enrollment_id,course.title course_title,version.version course_version,

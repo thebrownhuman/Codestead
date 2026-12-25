@@ -17,6 +17,7 @@ import type {
   SupportedAttemptKind,
 } from "@/lib/learning-service/types";
 import { LearningServiceError } from "@/lib/learning-service/types";
+import { loadArtifactContents } from "@/lib/learning-service/artifact-contents";
 import { isReviewedAuthoredActivity } from "@/lib/learning-service/publication-binding";
 import { learningService } from "@/lib/learning-service/runtime";
 import { pool as defaultPool } from "@/lib/db/client";
@@ -38,7 +39,7 @@ interface CandidateRow {
   activity_slug: string;
   activity_type: string;
   specification: JsonRecord;
-  assessment_bank: JsonRecord;
+  artifact_id: string;
   skill_id: string;
   skill_title: string;
   concept_id: string;
@@ -239,7 +240,7 @@ async function candidateRows(client: PoolClient, userId: string, now: Date): Pro
             a.slug as activity_slug,
             a.type as activity_type,
             a.specification,
-            artifact.content as assessment_bank,
+            artifact.id as artifact_id,
             c.slug as skill_id,
             c.title as skill_title,
             c.id as concept_id,
@@ -360,10 +361,9 @@ async function recentEvidence(client: PoolClient, userId: string): Promise<reado
 }
 
 async function eligibleCandidates(client: PoolClient, userId: string, now: Date): Promise<EligibleCandidatePool> {
-  const [rows, evidenceRows] = await Promise.all([
-    candidateRows(client, userId, now),
-    recentEvidence(client, userId),
-  ]);
+  const rows = await candidateRows(client, userId, now);
+  const banks = await loadArtifactContents(client, rows.map((row) => row.artifact_id));
+  const evidenceRows = await recentEvidence(client, userId);
   const evidenceByScope = new Map<string, StoredEvidence[]>();
   for (const evidenceRow of evidenceRows) {
     const key = evidenceKey(evidenceRow.enrollment_id, evidenceRow.concept_id, evidenceRow.language_context);
@@ -374,7 +374,8 @@ async function eligibleCandidates(client: PoolClient, userId: string, now: Date)
 
   const rowsBySkill = new Map<string, CandidateRow[]>();
   for (const row of rows) {
-    if (!isReviewedAuthoredActivity(row.specification, row.assessment_bank)) continue;
+    const bank = banks.get(row.artifact_id);
+    if (!bank || !isReviewedAuthoredActivity(row.specification, bank)) continue;
     const activity = contextFromCandidate(row);
     if (!toLearnerPracticeActivity(activity)) continue;
     const skillRows = rowsBySkill.get(row.skill_id) ?? [];

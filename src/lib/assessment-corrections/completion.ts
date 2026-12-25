@@ -34,16 +34,22 @@ export type CorrectionCompletionReport = Readonly<{
 async function completionCounts(client: PoolClient, correctionId: string): Promise<CompletionCounts> {
   const result = await client.query<CompletionCounts>(
     `select
-       count(distinct j.id) filter (where j.status = 'succeeded')::int as succeeded,
-       count(distinct j.id) filter (where j.status in ('failed','timed_out'))::int as failed,
-       count(distinct j.id) filter (where j.status in ('queued','leased','running'))::int as pending,
-       count(distinct p.id) filter (where p.status = 'pending')::int as repair_pending,
-       count(distinct p.id) filter (where p.status = 'unresolved')::int as repair_unresolved
-     from assessment_correction c
-     left join assessment_regrade_job j on j.correction_id = c.id
-     left join assessment_regrade_outcome o on o.correction_id = c.id
-     left join assessment_mastery_projection_repair p on p.outcome_id = o.id
-     where c.id = $1`,
+       jobs.succeeded, jobs.failed, jobs.pending, repairs.repair_pending, repairs.repair_unresolved
+     from (
+       select
+         count(*) filter (where status = 'succeeded')::int as succeeded,
+         count(*) filter (where status in ('failed','timed_out'))::int as failed,
+         count(*) filter (where status in ('queued','leased','running'))::int as pending
+       from assessment_regrade_job where correction_id = $1
+     ) jobs
+     cross join (
+       select
+         count(*) filter (where p.status = 'pending')::int as repair_pending,
+         count(*) filter (where p.status = 'unresolved')::int as repair_unresolved
+       from assessment_regrade_outcome o
+       join assessment_mastery_projection_repair p on p.outcome_id = o.id
+       where o.correction_id = $1
+     ) repairs`,
     [correctionId],
   );
   return result.rows[0] ?? {

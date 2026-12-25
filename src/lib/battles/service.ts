@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import { hashCurriculumValue } from "@/lib/curriculum-publication/hash";
 import { pool } from "@/lib/db/client";
 import { evaluateAuthoredActivity } from "@/lib/learning-service/evidence-engine";
+import { loadArtifactContents } from "@/lib/learning-service/artifact-contents";
 import { reviewedAuthoredActivitySpecification } from "@/lib/learning-service/publication-binding";
 import { ENROLLMENT_DISCLOSURE_VERSION } from "@/lib/privacy/consent";
 import { userAuthorityLockKey } from "@/lib/security/user-authority-lock";
@@ -634,14 +635,9 @@ async function loadAccessibleBattle(client: PoolClient, actor: Actor, battleId: 
   return row;
 }
 
-async function artifactContents(client: PoolClient, artifactIds: readonly string[]) {
-  const ids = [...new Set(artifactIds)];
-  if (!ids.length) return new Map<string, { content: JsonRecord; hash: string }>();
-  const { rows } = await client.query<{ id: string; content: JsonRecord }>(
-    `select id,content from curriculum_artifact where id=any($1::uuid[])`,
-    [ids],
-  );
-  return new Map(rows.map((row) => [row.id, { content: row.content, hash: hashCurriculumValue(row.content) }]));
+async function hashedArtifactContents(client: PoolClient, artifactIds: readonly string[]) {
+  const contents = await loadArtifactContents(client, artifactIds);
+  return new Map([...contents].map(([id, content]) => [id, { content, hash: hashCurriculumValue(content) }]));
 }
 
 export async function listBattles(input: { actorUserId: string; now?: Date; limit?: number }) {
@@ -704,7 +700,7 @@ export async function listBattles(input: { actorUserId: string; now?: Date; limi
       : null;
     const visibleSources = sources.rows.filter((source) => !eligibleSources || eligibleSources.has(source.id));
     // Many activities share one assessment bank: load and hash each bank once.
-    const banks = await artifactContents(client, visibleSources.map((source) => source.artifact_id));
+    const banks = await hashedArtifactContents(client, visibleSources.map((source) => source.artifact_id));
     return {
       battles: visibleRows.map((row) => publicBattle(row, now, actor.role)),
       sources: visibleSources.flatMap((source) => {

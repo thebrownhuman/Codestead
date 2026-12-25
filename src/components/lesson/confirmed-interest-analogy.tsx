@@ -24,8 +24,8 @@ export function ConfirmedInterestAnalogy({ courseId, skillId }: { courseId: stri
     const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 45_000);
     try {
       const profileResponse = await fetch("/api/onboarding/status", { cache: "no-store", signal: controller.signal });
-      const profileBody = await profileResponse.json();
-      if (!profileResponse.ok) throw new Error(profileBody.error ?? "Your interests could not be loaded.");
+      const profileBody = await profileResponse.json().catch(() => null);
+      if (!profileResponse.ok || !profileBody) throw new Error(profileBody?.error ?? "Your interests could not be loaded.");
       if (controller.signal.aborted) return;
       const profile = profileBody.profile;
       const confirmed = Array.isArray(profile?.analogyInterests)
@@ -45,7 +45,7 @@ export function ConfirmedInterestAnalogy({ courseId, skillId }: { courseId: stri
         method: "POST", headers: { "content-type": "application/json" },
         body: request.current, signal: controller.signal,
       });
-      const body = await response.json();
+      const body = await response.json().catch(() => ({}));
       if (!response.ok) {
         if (body.code === "PLATFORM_AI_QUOTA_EXCEEDED") setNotice("quota");
         if (body.code === "PLATFORM_AI_CONSENT_REQUIRED") setNotice("consent");

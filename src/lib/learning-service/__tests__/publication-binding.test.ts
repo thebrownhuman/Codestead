@@ -111,6 +111,28 @@ describe("reviewed activity publication binding", () => {
     expect(JSON.stringify(bound)).not.toMatch(/forged answer|forged\.tag|forged probe/);
   });
 
+  it("checks a bank once per loaded content, whatever number of activities it holds", () => {
+    const item = draftBank.items[0]!;
+    let reads = 0;
+    const content = { ...approvedBank(item) } as unknown as Record<string, unknown>;
+    const schemaVersion = content.schemaVersion;
+    Object.defineProperty(content, "schemaVersion", { enumerable: true, get: () => { reads += 1; return schemaVersion; } });
+
+    const first = reviewedAuthoredActivitySpecification({ authoredItemId: item.id }, content);
+    const readsForOneCheck = reads;
+    expect(first).toMatchObject({ authoredItemId: item.id });
+    expect(readsForOneCheck).toBeGreaterThan(0);
+    expect(reviewedAuthoredActivitySpecification({ authoredItemId: item.id }, content)).toEqual(first);
+    expect(reviewedAuthoredActivitySpecification({ authoredItemId: "forged-item" }, content)).toBeNull();
+    expect(reads).toBe(readsForOneCheck);
+
+    // The same bank loaded again is a new object, so it is checked again.
+    expect(reviewedAuthoredActivitySpecification(
+      { authoredItemId: item.id },
+      { ...content, schemaVersion: "tampered" },
+    )).toBeNull();
+  });
+
   it("rejects a reviewed item bound to a different concept skill", () => {
     const item = draftBank.items[0]!;
     expect(isReviewedAuthoredActivity(
