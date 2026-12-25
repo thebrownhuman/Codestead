@@ -43,6 +43,14 @@ describe("grading correction provider parity", () => {
     });
   }
 
+  it.each(languages)("%s: a corrected question still scores 0 for an answer that does not compile", async (language) => {
+    transport("piston", "compile_error");
+    const piston = await configuredRegradeExecutor.execute(input("piston", language));
+    expect(piston).toMatchObject({ status: "COMPILE_ERROR", tests: [], testBundleVersion: "v1" });
+    expect(score(piston, language)).toMatchObject({ gradingStatus: "graded", officialScorePercent: 0, infrastructureFailure: false });
+    expect(mocks.settle).toHaveBeenLastCalledWith(expect.objectContaining({ status: "succeeded" }));
+  });
+
   it("rejects unsupported legacy correction pins before admission or execution", async () => {
     const fetch = transport("piston", "accepted");
     await expect(configuredRegradeExecutor.execute(input("legacy", "c")))

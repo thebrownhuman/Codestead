@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   configuredRunnerClient,
+  isCompilerRejection,
+  isTrustedRunnerJob,
   RunnerClient,
   RunnerIndeterminateError,
   RUNNER_HEALTH_TIMEOUT_MS,
@@ -43,6 +45,12 @@ const RUNNER_RESULT = {
   runtimeVersion: runtimeByLanguage.python.version,
   compile: { status: "OK", stdout: "", stderr: "", exitCode: 0 },
   run: { stdout: "1\n", stderr: "", exitCode: 0, wallTimeMs: 3 },
+  tests: [],
+  totals: { passed: 0, failed: 0, total: 0 },
+};
+const COMPILE_REJECTION = {
+  status: "COMPILE_ERROR",
+  compile: { status: "COMPILE_ERROR", stdout: "", stderr: "main.py:1: error", exitCode: 1 as number | null },
   tests: [],
   totals: { passed: 0, failed: 0, total: 0 },
 };
@@ -311,6 +319,47 @@ describe("runner client", () => {
         code: "RUNNER_RESPONSE_UNTRUSTED",
         indeterminate: true,
       });
+  });
+
+  it.each([
+    ["accepts a compile error without tests", {}, true],
+    ["refuses one that lists a test", { tests: [{ id: "visible-1", visibility: "VISIBLE", category: "functional", status: "FAILED", feedbackCode: "X" }], totals: { passed: 0, failed: 1, total: 1 } }, false],
+    ["refuses one whose totals are not zero", { totals: { passed: 0, failed: 2, total: 2 } }, false],
+    ["refuses one that also ran the program", { run: { stdout: "1\n", stderr: "", exitCode: 0, wallTimeMs: 3 } }, false],
+    ["refuses one whose compiler succeeded", { compile: { status: "OK", stdout: "", stderr: "warning", exitCode: 0 } }, false],
+    ["refuses another status without tests", { status: "WRONG_ANSWER" }, false],
+  ] as const)("%s in TEST mode", (_name, change, trusted) => {
+    const job = {
+      jobId: "job-1", submissionId: testRequest.submissionId, correlationId: testRequest.correlationId,
+      requestHash: createHash("sha256").update(serializeRunnerRequest(testRequest)).digest("hex"),
+      state: "COMPLETED", queuePosition: null,
+      result: { ...COMPILE_REJECTION, imageDigest: "sha256:runner-image", runtimeVersion: "v", ...change },
+    };
+    expect(isTrustedRunnerJob(job, testRequest)).toBe(trusted);
+  });
+
+  it.each([
+    ["gcc", "<workspace>/main.c:1:23: error: 'x' undeclared (first use in this function)"],
+    ["the linker", "/usr/bin/ld: undefined reference to `main'\ncollect2: error: ld returned 1 exit status"],
+    ["javac", "Main.java:3: error: ';' expected\n1 error"],
+    ["the Python check", "  File \"main.py\", line 1\n    def f(:\nSyntaxError: invalid syntax"],
+    ["the JavaScript check", "main.js:1\nSyntaxError: Unexpected token '('"],
+  ])("counts an error from %s as the answer's fault", (_name, stderr) => {
+    expect(isCompilerRejection({ ...COMPILE_REJECTION, compile: { ...COMPILE_REJECTION.compile, stderr } })).toBe(true);
+  });
+
+  it.each([
+    ["a full disk", { stderr: "main.c:1: fatal error: error writing to /tmp/ccA.s: No space left on device" }],
+    ["a full disk in the Python check", { stderr: "OSError: [Errno 28] No space left on device" }],
+    ["a killed compiler process", { stderr: "g++-14: fatal error: Killed signal terminated program cc1plus\ncompilation terminated." }],
+    ["a JVM that did not start", { stderr: "Error occurred during initialization of VM\nCould not reserve enough space" }],
+    ["a JVM without memory", { stderr: "# There is insufficient memory for the Java Runtime Environment to continue." }],
+    ["a JVM the launcher could not create", { stderr: "Error: Could not create the Java Virtual Machine." }],
+    ["a silent failure", { stderr: " \n" }],
+    ["a crashed compiler", { exitCode: null }],
+    ["an internal compiler error", { exitCode: 4 }],
+  ])("does not blame the answer for %s", (_name, compile) => {
+    expect(isCompilerRejection({ ...COMPILE_REJECTION, compile: { ...COMPILE_REJECTION.compile, ...compile } })).toBe(false);
   });
 
   it("accepts a complete TEST manifest bound to the submitted cases", async () => {

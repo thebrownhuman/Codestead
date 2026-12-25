@@ -201,12 +201,27 @@ describe("legacy job budget parity", () => {
     expect(isTrustedRunnerJob(job, runnerRequest)).toBe(true);
   });
   it("never grades the run that came with a failed compile in TEST mode", async () => {
-    // Without a result for every test, the exact manifest gate refuses the job.
     const piston = fakePiston(() => ({ compile: { code: 1, stderr: "error: expected ';'\n" }, run: { stdout: "ok" } }));
     const tests = [testCase("HIDDEN"), { ...testCase("HIDDEN"), id: "second" }];
-    await expect(client(piston.fetchImpl).submit(request("cpp", "TEST", { tests }), "id"))
-      .rejects.toMatchObject({ code: "PISTON_RESPONSE_UNTRUSTED" });
+    const runnerRequest = request("cpp", "TEST", { tests });
+    const job = await client(piston.fetchImpl).submit(runnerRequest, "id");
+    expect(job.result).toMatchObject({ status: "COMPILE_ERROR", tests: [], totals: { passed: 0, failed: 0, total: 0 } });
+    expect(job.result).not.toHaveProperty("run");
+    expect(isTrustedRunnerJob(job, runnerRequest)).toBe(true);
     expect(piston.calls).toHaveLength(1);
+  });
+  it.each([
+    ["timed out", { status: "TO", code: null, signal: "SIGKILL" }],
+    ["was killed for memory", { code: 137, stderr: "Killed" }],
+    ["printed too much", { status: "OL", code: null, signal: "SIGKILL", stderr: "error: x" }],
+    ["crashed", { status: "SG", code: null, signal: "SIGSEGV", stderr: "error: x" }],
+    ["reported an internal error", { code: 4, stderr: "internal compiler error" }],
+    ["could not run", { status: "XX", code: null }],
+    ["had no disk space left", { code: 1, stderr: "main.cpp:1: fatal error: error writing to /tmp/a.s: No space left on device" }],
+  ] as const)("does not trust a TEST result when the compiler %s", async (_name, compile) => {
+    const piston = fakePiston(() => ({ compile, run: { code: null } }));
+    await expect(client(piston.fetchImpl).submit(request("cpp", "TEST", { tests: [testCase("HIDDEN")] }), "id"))
+      .rejects.toMatchObject({ code: "PISTON_RESPONSE_UNTRUSTED" });
   });
   it("stops dispatching when reported run time exhausts the budget, ahead of output exhaustion", async () => {
     let now = 1000;

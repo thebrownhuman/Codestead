@@ -257,6 +257,40 @@ function validRunnerResult(value: unknown, outputBytes = MAX_RUNNER_OUTPUT_BYTES
   });
 }
 
+/**
+ * What a compiler prints when it could not do its work: the scratch disk was
+ * full, one of its processes was killed, or the JVM did not start. It exits
+ * with 1 then too, although nothing is known to be wrong with the source.
+ */
+const COMPILER_COULD_NOT_WORK =
+  /No space left on device|signal terminated program|Error occurred during initialization of VM|Could not create the Java Virtual Machine|insufficient memory for the Java Runtime Environment/u;
+
+/**
+ * True when the compiler (or syntax check) read the source and refused it.
+ * Such a result has no tests, and official grading scores the answer 0.
+ * Everything else without tests (timeouts, limits, a crashed compiler) says
+ * nothing about the answer and must stay untrusted, so that a person decides.
+ * All our compilers exit with exactly 1 for bad source and explain it on stderr.
+ */
+export function isCompilerRejection(result: Readonly<{
+  status: string;
+  compile: Readonly<{ status: string; exitCode: number | null; stderr: string }>;
+  run?: unknown;
+  tests: readonly unknown[];
+  totals: Readonly<{ passed: number; failed: number; total: number }>;
+}>) {
+  return result.status === "COMPILE_ERROR"
+    && result.compile.status === "COMPILE_ERROR"
+    && result.compile.exitCode === 1
+    && result.compile.stderr.trim() !== ""
+    && !COMPILER_COULD_NOT_WORK.test(result.compile.stderr)
+    && result.run === undefined
+    && result.tests.length === 0
+    && result.totals.passed === 0
+    && result.totals.failed === 0
+    && result.totals.total === 0;
+}
+
 function validRunnerJob(value: unknown, expected: ExpectedRunnerBinding): value is RunnerJobResponse {
   const job = record(value);
   if (!job) return false;
@@ -280,7 +314,11 @@ function validRunnerJob(value: unknown, expected: ExpectedRunnerBinding): value 
   if ((job.state === "QUEUED" || job.state === "RUNNING")
     && (job.result !== undefined || job.error !== undefined)) return false;
   if (job.state !== "QUEUED" && job.queuePosition !== null) return false;
-  if (job.state === "COMPLETED" && expected.tests !== undefined) {
+  if (
+    job.state === "COMPLETED"
+    && expected.tests !== undefined
+    && !isCompilerRejection(job.result as NonNullable<RunnerJobResponse["result"]>)
+  ) {
     const result = record(job.result)!;
     const actualTests = result.tests as unknown[];
     if (actualTests.length !== expected.tests.length) return false;
