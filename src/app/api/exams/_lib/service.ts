@@ -68,7 +68,7 @@ import {
   RunnerPersistenceAmbiguityError,
   runnerFailureRequiresReconciliation,
 } from "./runner-replay-policy";
-import { normalizedRunnerResult } from "./runner-result";
+import { normalizedRunnerResult } from "@/lib/exams/runner-result";
 
 import {
   buildEquivalentExamForm,

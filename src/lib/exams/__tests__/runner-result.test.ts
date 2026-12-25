@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { RunnerJobResponse } from "@/lib/runner/client";
-import { normalizedRunnerResult } from "./runner-result";
+import { normalizedRunnerResult } from "../runner-result";
 
 const STARTED = new Date("2026-11-01T00:00:00.000Z");
 const FINISHED = new Date("2026-11-01T00:00:02.000Z");
