@@ -44,15 +44,7 @@ jobs:
       - run: npm ci
         working-directory: services/runner
       - name: Set up Docker with containerd image store
-        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
-        with:
-          set-host: true
-          daemon-config: |
-            {
-              "features": {
-                "containerd-snapshotter": true
-              }
-            }
+        run: bash scripts/ci/use-containerd-image-store.sh
       - run: npm run runtime:build
         working-directory: services/runner
       - run: npm run runtime:inspect

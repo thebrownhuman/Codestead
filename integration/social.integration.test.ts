@@ -6,8 +6,8 @@ import { createLearnerExport } from "@/lib/data-lifecycle/export";
 import { ENROLLMENT_DISCLOSURE_VERSION } from "@/lib/privacy/consent";
 import { computeAndPersistLeaderboardScore, loadCohortLeaderboards } from "@/lib/social/leaderboard-service";
 import {
-  listVisibleProfileOwners,
   loadVisibleCohortProfile,
+  loadVisibleCohortProfiles,
   SocialProfileError,
   updateCohortProfile,
   withdrawCohortProfileForConsent,
@@ -105,7 +105,7 @@ describe("real PostgreSQL closed-cohort privacy", () => {
     expect(await updateCohortProfile(draftInput)).toMatchObject({ rowVersion: 1, replayed: true });
     await expect(updateCohortProfile({ ...draftInput, alias: "mismatched-alias" })).rejects.toMatchObject({ code: "IDEMPOTENCY_MISMATCH" });
     await expect(loadVisibleCohortProfile(PUBLIC_A)).rejects.toMatchObject({ code: "NOT_FOUND" });
-    expect(await listVisibleProfileOwners()).toEqual([]);
+    expect(await loadVisibleCohortProfiles(NOW)).toEqual([]);
     const privateSelections = await pool.query<{ badge: string; project: string; selected_badges: string[]; selected_projects: string[] }>(
       `select
         (select visibility::text from user_achievement where id = $1) badge,
@@ -147,6 +147,11 @@ describe("real PostgreSQL closed-cohort privacy", () => {
       selectedAchievementIds: [],
       selectedProjectIds: [],
     }));
+    // The community page reads every visible profile at once, ordered by alias.
+    expect(await loadVisibleCohortProfiles(NOW)).toEqual([
+      projection,
+      { publicId: PUBLIC_B, alias: "learner-beta", badges: [], projects: [] },
+    ]);
     await expect(updateCohortProfile(updateInput({
       requestId: "a3000000-0000-4000-8000-000000000018",
       expectedVersion: 2,
@@ -217,6 +222,12 @@ describe("real PostgreSQL closed-cohort privacy", () => {
         [sessionId, USER_A, `day-${day}`, day === 10 ? "remediation_recovered" : "lesson_completed", `subject-${day}`, new Date(`2026-07-${String(day).padStart(2, "0")}T11:00:00Z`)],
       );
     }
+    // A second event on the same day must not add another consistency day.
+    await pool.query(
+      `insert into learning_session_event (session_id,user_id,client_event_id,type,subject_type,subject_id,metadata,occurred_at)
+       values ($1,$2,'day-8-again','lesson_completed','concept','subject-8-again','{"meaningful":true}'::jsonb,$3)`,
+      [sessionId, USER_A, new Date("2026-07-08T15:00:00Z")],
+    );
     await pool.query(`insert into project_review (project_id,commit_sha,analyzer_version,findings,status,created_at) values ($1,'commit-safe','1','[]'::jsonb,'complete',$2)`, [PROJECT_ID, new Date("2026-07-09T12:00:00Z")]);
     for (let index = 0; index < 5; index += 1) {
       const activityId = `a6000000-0000-4000-8000-00000000000${index}`;
@@ -302,6 +313,23 @@ describe("real PostgreSQL closed-cohort privacy", () => {
     await consent({ id: "a4000000-0000-4000-8000-000000000004", userId: USER_A, purpose: "leaderboard", decision: "withdrawn", at: new Date(NOW.getTime() + 1_000) });
     expect((await loadCohortLeaderboards(NOW)).weekly.entries).toEqual([]);
     expect((await loadVisibleCohortProfile(PUBLIC_A, NOW)).alias).toBe("learner-alpha");
+
+    await pool.query(
+      `insert into concept_mastery (user_id,enrollment_id,concept_id,language_context,score,confidence,status,policy_version,last_evidence_at)
+       values ($1,$2,$3,'Python',0.95,0.9,'mastered','mastery-v1',$4)`,
+      [USER_A, enrollmentId, conceptIds[0], NOW],
+    );
+    await updateCohortProfile(updateInput({
+      requestId: "a4000000-0000-4000-8000-000000000005",
+      expectedVersion: 1,
+      publish: true,
+      showStreak: true,
+      showMasterySummary: true,
+    }));
+    const dayAfterStreak = new Date("2026-07-11T12:00:00Z");
+    const [shown] = await loadVisibleCohortProfiles(dayAfterStreak);
+    expect(shown).toMatchObject({ alias: "learner-alpha", streak: 5, masteredConcepts: 1 });
+    expect(await loadVisibleCohortProfile(PUBLIC_A, dayAfterStreak)).toEqual(shown);
   });
 
   it("exports social evidence to its learner and erases it during administrator account deletion", async () => {

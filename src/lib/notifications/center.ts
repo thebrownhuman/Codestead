@@ -54,13 +54,16 @@ export async function listNotifications(input: {
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
   const last = page.at(-1);
-  const [counter] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(notification)
-    .where(and(eq(notification.userId, input.userId), isNull(notification.readAt)));
+  // Only the first page carries the unread count; it does not change per page.
+  const counters = input.cursor
+    ? null
+    : await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(notification)
+        .where(and(eq(notification.userId, input.userId), isNull(notification.readAt)));
   return {
     notifications: page.map((item) => ({ ...item, readAt: item.readAt?.toISOString() ?? null, createdAt: item.createdAt.toISOString() })),
-    unreadCount: Number(counter?.count ?? 0),
+    unreadCount: counters ? Number(counters[0]?.count ?? 0) : null,
     nextCursor: hasMore && last ? encodeNotificationCursor(last) : null,
   };
 }

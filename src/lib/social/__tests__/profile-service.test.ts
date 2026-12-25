@@ -14,9 +14,9 @@ import { hashSocialEvidence } from "../hash";
 import {
   hasLeaderboardConsent,
   isCurrentSocialConsentAccepted,
-  listVisibleProfileOwners,
   loadOwnCohortSettings,
   loadVisibleCohortProfile,
+  loadVisibleCohortProfiles,
   updateCohortProfile,
   withdrawCohortProfileForConsent,
   type CohortProfileUpdate,
@@ -380,6 +380,9 @@ describe("consent-triggered profile withdrawal", () => {
     })).resolves.toEqual(expected);
     expect(statements(query).some((s) => s.includes("update user_achievement set visibility = 'private'"))).toBe(true);
     expect(statements(query).some((s) => s.includes("update project set visibility = 'private'"))).toBe(true);
+    // Rows that are already private are not written again.
+    expect(statements(query).filter((s) => s.includes("set visibility = 'private'")
+      && !s.includes("visibility is distinct from 'private'"))).toEqual([]);
     expect(statements(query).some((s) => s.includes("insert into cohort_profile_event"))).toBe(writesEvent);
     expect(statements(query).some((s) => s.includes("insert into notification"))).toBe(writesEvent);
     expect(query).toHaveBeenCalledWith("commit");
@@ -514,12 +517,12 @@ describe("own and visible cohort profile projections", () => {
           policy_version: ENROLLMENT_DISCLOSURE_VERSION,
         }] };
       }
-      if (statement.includes("ua.visibility = 'cohort'")) return { rows: [{ id: ACHIEVEMENT_ID, title: "Badge", description: "D", icon: "star" }] };
-      if (statement.includes("visibility = 'cohort'")) return { rows: [{ id: PROJECT_ID, title: "Project", summary: "S", status: "done" }] };
+      if (statement.includes("ua.visibility = 'cohort'")) return { rows: [{ user_id: USER_ID, id: ACHIEVEMENT_ID, title: "Badge", description: "D", icon: "star" }] };
+      if (statement.includes("visibility = 'cohort'")) return { rows: [{ user_id: USER_ID, id: PROJECT_ID, title: "Project", summary: "S", status: "done" }] };
       if (statement.includes("join achievement")) return { rows: [{ id: ACHIEVEMENT_ID, title: "Badge", description: "D", icon: "star", visibility: "cohort" }] };
       if (statement.includes("select id,title,summary,status,visibility from project")) return { rows: [{ id: PROJECT_ID, title: "Project", summary: "S", status: "done", visibility: "cohort" }] };
-      if (statement.includes("from concept_mastery")) return { rows: [{ mastered: "6" }] };
-      if (statement.includes("from learning_session_event")) return { rows: [{ day_key: "2026-07-12" }, { day_key: "2026-07-11" }] };
+      if (statement.includes("from concept_mastery")) return { rows: [{ user_id: USER_ID, mastered: "6" }] };
+      if (statement.includes("from learning_session_event")) return { rows: [{ user_id: USER_ID, day_key: "2026-07-12" }, { user_id: USER_ID, day_key: "2026-07-11" }] };
       throw new Error("Unexpected query: " + statement);
     });
     const settings = await loadOwnCohortSettings(USER_ID, NOW);
@@ -534,6 +537,8 @@ describe("own and visible cohort profile projections", () => {
       bio: "A short bio",
       streak: 2,
       masteredConcepts: 6,
+      badges: [{ id: ACHIEVEMENT_ID, title: "Badge", description: "D", icon: "star" }],
+      projects: [{ id: PROJECT_ID, title: "Project", summary: "S", status: "done" }],
     });
     expect(release).toHaveBeenCalledOnce();
   });
@@ -569,15 +574,59 @@ describe("own and visible cohort profile projections", () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
-  it("lists only service-projected owner identifiers and aliases", async () => {
-    mocks.poolQuery.mockResolvedValue({ rows: [
-      { user_id: "u1", public_id: PUBLIC_ID, alias: "Alpha" },
-      { user_id: "u2", public_id: REQUEST_ID, alias: "Beta" },
-    ] });
-    await expect(listVisibleProfileOwners()).resolves.toEqual([
-      { userId: "u1", publicId: PUBLIC_ID, alias: "Alpha" },
-      { userId: "u2", publicId: REQUEST_ID, alias: "Beta" },
+  it("loads every visible profile with one query per kind of data and never returns user ids", async () => {
+    const rows = [
+      profile({ user_id: "u1", public_id: PUBLIC_ID, alias: "Alpha", show_streak: true, show_mastery_summary: true }),
+      profile({ user_id: "u2", public_id: REQUEST_ID, alias: "Beta", bio: "Hello", show_bio: true }),
+      profile({ user_id: "u3", public_id: PROJECT_ID, alias: "Gamma", show_mastery_summary: true }),
+    ];
+    const { query, release } = mockClient(async (statement) => {
+      if (statement.includes("from cohort_profile cp join")) return { rows };
+      if (statement.includes("ua.visibility = 'cohort'")) return { rows: [
+        { user_id: "u2", id: "badge-2", title: "Second", description: "D", icon: "star" },
+        { user_id: "u1", id: "badge-1", title: "First", description: "D", icon: "medal" },
+      ] };
+      if (statement.includes("visibility = 'cohort'")) return { rows: [
+        { user_id: "u1", id: "project-b", title: "Newest", summary: "S", status: "done" },
+        { user_id: "u1", id: "project-a", title: "Older", summary: "S", status: "idea" },
+      ] };
+      if (statement.includes("from concept_mastery")) return { rows: [{ user_id: "u1", mastered: "4" }] };
+      if (statement.includes("from learning_session_event")) return { rows: [
+        { user_id: "u1", day_key: "2026-07-12" }, { user_id: "u1", day_key: "2026-07-11" },
+      ] };
+      throw new Error("Unexpected query: " + statement);
+    });
+
+    await expect(loadVisibleCohortProfiles(NOW)).resolves.toEqual([
+      {
+        publicId: PUBLIC_ID, alias: "Alpha", streak: 2, masteredConcepts: 4,
+        badges: [{ id: "badge-1", title: "First", description: "D", icon: "medal" }],
+        projects: [
+          { id: "project-b", title: "Newest", summary: "S", status: "done" },
+          { id: "project-a", title: "Older", summary: "S", status: "idea" },
+        ],
+      },
+      {
+        publicId: REQUEST_ID, alias: "Beta", bio: "Hello",
+        badges: [{ id: "badge-2", title: "Second", description: "D", icon: "star" }], projects: [],
+      },
+      { publicId: PROJECT_ID, alias: "Gamma", masteredConcepts: 0, badges: [], projects: [] },
     ]);
-    expect(mocks.poolQuery).toHaveBeenCalledWith(expect.stringContaining("where cp.is_published"), [ENROLLMENT_DISCLOSURE_VERSION]);
+    expect(query).toHaveBeenCalledTimes(5);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("where cp.is_published"), [ENROLLMENT_DISCLOSURE_VERSION, null]);
+    // Only learners who chose to show a number have it read.
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("from concept_mastery"), [["u1", "u3"]]);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("from learning_session_event"),
+      [["u1"], new Date("2025-06-07T00:00:00.000Z")],
+    );
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("asks for nothing more when no profile is visible", async () => {
+    const { query, release } = mockClient(async () => ({ rows: [] }));
+    await expect(loadVisibleCohortProfiles(NOW)).resolves.toEqual([]);
+    expect(query).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledOnce();
   });
 });

@@ -2,12 +2,14 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { getAdminDashboardData } from "@/app/api/admin/dashboard/data";
 import { db, pool } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
 import { DrizzleLearningStore } from "@/lib/learning-service/drizzle-store";
 import { buildDashboardActivityQuery, type DashboardActivitySummary } from "@/lib/dashboard/history";
 import { dashboardLocalDateKey, deriveActivityProjection, type DashboardActivityEvent } from "@/lib/dashboard/learner";
 import { LESSON_COMPLETION_AUTHORITY } from "@/lib/learning-service/types";
+import { enqueueEmail } from "@/lib/notifications/outbox";
 import { resetDisposableIntegrationDatabase } from "./support/reset-disposable-database";
 
 const NOW = new Date("2026-10-01T00:30:00Z");
@@ -153,4 +155,93 @@ describe("dashboard SQL history equivalence", () => {
     },
     120_000,
   );
+});
+
+describe("admin dashboard totals", () => {
+  it("adds up every learner and reads queue ages from the right status", async () => {
+    const empty = await getAdminDashboardData(NOW);
+    expect(empty.summary.runnerBacklog).toBe(0);
+    expect(empty.learning).toMatchObject({
+      masteryRecords: 0, averageMastery: 0, masteredSkills: 0, reviewDue: 0, attempts: 0, passedAttempts: 0,
+      passRate: 0, activeSessions: 0, sessionMinutes: 0, chatThreads: 0, chatMessages: 0,
+    });
+    expect(empty.providers.credentialStatusCounts).toEqual([]);
+    expect(empty.operations.runner).toMatchObject({ statuses: [], oldestQueuedAt: null });
+    expect(empty.operations.email).toMatchObject({ statuses: [], oldestPendingAt: null });
+
+    const past = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000);
+    const concepts = await db.insert(schema.concept).values(["one", "two"].map((slug) => ({
+      slug: `fixture.${slug}`, title: slug, domain: "programming", description: "Fixture",
+    }))).returning({ id: schema.concept.id });
+    const mastery = { policyVersion: "fixture", confidence: 0.5 };
+    await db.insert(schema.conceptMastery).values([
+      { ...mastery, userId: "owner", enrollmentId: OWNER_ENROLLMENT, conceptId: concepts[0].id, score: 1, status: "mastered", nextReviewAt: past(-1) },
+      { ...mastery, userId: "owner", enrollmentId: OWNER_ENROLLMENT, conceptId: concepts[1].id, score: 0.5, status: "practicing", nextReviewAt: NOW },
+      { ...mastery, userId: "other", enrollmentId: OTHER_ENROLLMENT, conceptId: concepts[0].id, score: 0.3, status: "practicing", nextReviewAt: past(1) },
+    ]);
+    await db.insert(schema.attempt).values([
+      { userId: "owner", enrollmentId: OWNER_ENROLLMENT, passed: true },
+      { userId: "owner", enrollmentId: OWNER_ENROLLMENT, passed: false },
+      { userId: "other", enrollmentId: OTHER_ENROLLMENT, passed: false },
+    ].map((row, index) => ({
+      ...row, kind: "practice" as const, status: "graded" as const, policyVersion: "fixture", contentVersion: `1.0.0-totals.${index}`,
+    })));
+    await db.insert(schema.learningSession).values([
+      { userId: "owner", goal: "fixture", plannedMinutes: 30, startedAt: past(1) },
+      { userId: "owner", goal: "fixture", plannedMinutes: 30, status: "completed", startedAt: past(5), endedAt: past(4.5) },
+      { userId: "other", goal: "fixture", plannedMinutes: 30, status: "completed", startedAt: past(3), endedAt: past(2.75) },
+    ]);
+    const threads = await db.insert(schema.chatThread).values([
+      { userId: "owner", title: "Two messages" }, { userId: "other", title: "No messages" },
+    ]).returning({ id: schema.chatThread.id });
+    await db.insert(schema.chatMessage).values([
+      { threadId: threads[0].id, role: "user", content: "Question" },
+      { threadId: threads[0].id, role: "assistant", content: "Answer" },
+    ]);
+    const credential = {
+      provider: "openrouter" as const, ciphertext: "cipher", wrappedDataKey: "wrapped",
+      wrapIv: "wrap", dataIv: "data", authTag: "tag", lastFour: "abcd",
+    };
+    await db.insert(schema.providerCredential).values([
+      { ...credential, userId: "owner", label: "First", status: "active" },
+      { ...credential, userId: "owner", label: "Second", status: "invalid" },
+      { ...credential, userId: "other", label: "Third", status: "active" },
+    ]);
+    const jobs = [
+      { status: "queued" as const, queuedAt: past(1) },
+      { status: "queued" as const, queuedAt: past(2) },
+      { status: "running" as const, queuedAt: past(3) },
+      { status: "failed" as const, queuedAt: past(9) },
+    ];
+    const submissions = await db.insert(schema.codeSubmission).values(jobs.map(({ status }) => ({
+      userId: "owner", language: "python", sourceCode: "pass", sourceHash: "a".repeat(64),
+      submissionType: "practice", runtimeImageDigest: "fixture", status,
+    }))).returning({ id: schema.codeSubmission.id });
+    await db.insert(schema.runnerJob).values(jobs.map((job, index) => ({ ...job, submissionId: submissions[index].id, limits: {} })));
+    for (const seed of ["first", "second"]) {
+      await enqueueEmail({
+        to: "owner@integration.invalid", template: "weekly-summary", userId: "owner",
+        variables: { name: "owner", summary: "Fixture" }, idempotencySeed: `dashboard-totals-${seed}`,
+      });
+    }
+    const oldestEmail = await pool.query<{ created_at: Date }>("select min(created_at) created_at from email_outbox");
+
+    const dashboard = await getAdminDashboardData(NOW);
+    expect(dashboard.summary.runnerBacklog).toBe(3);
+    expect(dashboard.learning).toMatchObject({
+      masteryRecords: 3, averageMastery: 60, masteredSkills: 1, reviewDue: 2, attempts: 3, passedAttempts: 1,
+      activeSessions: 1, sessionMinutes: 45, chatThreads: 2, chatMessages: 2,
+    });
+    expect(dashboard.learning.passRate).toBeCloseTo(33.3, 1);
+    expect(dashboard.providers.credentialStatusCounts).toEqual([
+      { status: "active", count: 2 }, { status: "invalid", count: 1 },
+    ]);
+    expect(dashboard.operations.runner).toMatchObject({
+      statuses: [{ status: "failed", count: 1 }, { status: "queued", count: 2 }, { status: "running", count: 1 }],
+      oldestQueuedAt: past(2).toISOString(),
+    });
+    expect(dashboard.operations.email).toMatchObject({
+      statuses: [{ status: "pending", count: 2 }], oldestPendingAt: oldestEmail.rows[0].created_at.toISOString(),
+    });
+  });
 });

@@ -182,10 +182,18 @@ describe("session control persistence branches", () => {
     })).resolves.toEqual([]);
     expect(fake.tx.insert).not.toHaveBeenCalled();
 
-    const expired = directTransaction({ rows: [] });
-    mocks.transaction.mockImplementationOnce(async (work) => work(expired.tx));
+    mocks.transaction.mockClear();
+    mocks.select.mockReturnValueOnce(selectLimit([]));
     await expect(archiveExpiredSessions("learner", T0)).resolves.toBe(0);
-    expect(expired.tx.insert).not.toHaveBeenCalled();
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("archives nothing when another sign-in archived the expired rows first", async () => {
+    const raced = directTransaction({ rows: [] });
+    mocks.select.mockReturnValueOnce(selectLimit([{ id: "expired" }]));
+    mocks.transaction.mockImplementationOnce(async (work) => work(raced.tx));
+    await expect(archiveExpiredSessions("learner", T0)).resolves.toBe(0);
+    expect(raced.tx.insert).not.toHaveBeenCalled();
   });
 
   it("archives scoped sessions with expired/self-request decisions", async () => {
@@ -217,6 +225,7 @@ describe("session control persistence branches", () => {
 
   it("archives and deletes all expired rows", async () => {
     const fake = directTransaction({ rows: [{ ...activeRow, id: "expired", expiresAt: T0 }] });
+    mocks.select.mockReturnValueOnce(selectLimit([{ id: "expired" }]));
     mocks.transaction.mockImplementation(async (work) => work(fake.tx));
     await expect(archiveExpiredSessions("learner", T0)).resolves.toBe(1);
     const archived = fake.values.mock.calls[0]?.[0] as Array<Record<string, unknown>>;

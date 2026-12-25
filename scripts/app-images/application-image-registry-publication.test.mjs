@@ -66,14 +66,7 @@ test("privileged registry publication job has an exact closed-world executable s
           cache: npm`,
     "      - run: npm ci",
     `      - name: Set up Docker with containerd image store
-        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
-        with:
-          daemon-config: |
-            {
-              "features": {
-                "containerd-snapshotter": true
-              }
-            }`,
+        run: bash scripts/ci/use-containerd-image-store.sh`,
     `      - name: Authenticate to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:

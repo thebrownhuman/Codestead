@@ -57,6 +57,14 @@ describe("authoritative dashboard loading", () => {
     expect(filters.map((filter) => filter.table)).not.toContain(getTableName(schema.attempt));
     expect(filters.map((filter) => filter.table)).not.toContain(getTableName(schema.lesson));
   });
+  it("asks the database only for reviews that can be due on the learner's current day", async () => {
+    await loadAuthoritativeDashboard("owner", "Ada", now);
+    const reviews = filters.filter((filter) => filter.table === getTableName(schema.reviewSchedule));
+    expect(reviews).toHaveLength(1);
+    const query = new PgDialect().sqlToQuery(reviews[0].filter);
+    expect(query.sql).toContain('"review_schedule"."due_at" <');
+    expect(query.params).toContain("2026-10-03T12:00:00.000Z");
+  });
   it("hydrates verified mastery, deduplicated lessons, reviews and the newest plan revision", async () => {
     seed(schema.conceptMastery, [
       { enrollmentId: "e1", conceptId: "loops", skillId: "loops", title: "Loops", score: 1, confidence: 0.9, status: "mastered", lastEvidenceAt: now },

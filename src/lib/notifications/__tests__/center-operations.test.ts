@@ -16,18 +16,21 @@ function query(rows: unknown[]) {
 beforeEach(() => vi.resetAllMocks());
 
 describe("notification timeline and read operations", () => {
-  it("pages by timestamp and id, reports unread counts, and serializes dates", async () => {
+  it("pages by timestamp and id, counts unread only for the first page, and serializes dates", async () => {
     const rows = [{ id, createdAt: now, readAt: null }, { id: "22222222-2222-4222-8222-222222222222", createdAt: now, readAt: now }, { id: "overflow", createdAt: now, readAt: null }];
     const page = query(rows);
-    mocks.select.mockReturnValueOnce(page).mockReturnValueOnce(query([{ count: "4" }]));
+    mocks.select.mockReturnValueOnce(page);
     const result = await listNotifications({ userId: "owner", limit: 2.9, cursor: { id, createdAt: now } });
+    expect(mocks.select).toHaveBeenCalledTimes(1);
     expect(page.limit).toHaveBeenCalledWith(3);
     const filter = dialect.sqlToQuery(page.where.mock.calls[0][0]);
     expect(filter.params).toEqual(["owner", now.toISOString(), now.toISOString(), id]);
     expect(filter.sql).toContain('"notification"."id" <');
     expect(result.notifications).toEqual(rows.slice(0, 2).map((row) => ({ ...row, createdAt: now.toISOString(), readAt: row.readAt?.toISOString() ?? null })));
-    expect(result.unreadCount).toBe(4);
+    expect(result.unreadCount).toBeNull();
     expect(decodeNotificationCursor(result.nextCursor)).toEqual({ createdAt: now, id: rows[1].id });
+    mocks.select.mockReturnValueOnce(query([])).mockReturnValueOnce(query([{ count: "4" }]));
+    expect((await listNotifications({ userId: "owner" })).unreadCount).toBe(4);
   });
   it.each([[undefined, 21], [-20, 2], [1000, 51]])("bounds page size %s", async (limit, requested) => {
     const page = query([]);

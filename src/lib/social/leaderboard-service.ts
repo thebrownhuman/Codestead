@@ -92,12 +92,11 @@ async function deriveEvidence(
 ): Promise<LeaderboardEvidenceInput> {
   const [start, end] = boundedParams(period, now);
   const events = await client.query<{ day_key: string }>(
-      `select
-              to_char(occurred_at at time zone 'UTC','YYYY-MM-DD') day_key
+      `select distinct to_char(occurred_at at time zone 'UTC','YYYY-MM-DD') day_key
          from learning_session_event
         where user_id = $1 and occurred_at >= $2 and occurred_at < $3
           and metadata->>'meaningful' = 'true'
-        order by occurred_at,id`,
+        order by day_key`,
       [userId, start, end],
     );
   const mastery = await client.query<{ evidence_key: string }>(
@@ -311,10 +310,11 @@ async function computeCohortScoreBatch(input: {
             meaningful as (
               select e.user_id, 'meaningful_day'::text category,
                      to_char(e.occurred_at at time zone 'UTC','YYYY-MM-DD') evidence_key,
-                     e.occurred_at evidence_at, null::text kind
+                     min(e.occurred_at) evidence_at, null::text kind
                 from learning_session_event e join selected_owner o on o.user_id = e.user_id
                where e.occurred_at >= $2 and e.occurred_at < $3
                  and e.metadata->>'meaningful' = 'true'
+               group by e.user_id, to_char(e.occurred_at at time zone 'UTC','YYYY-MM-DD')
             ),
             mastery as (
               select m.user_id, 'mastery'::text category,

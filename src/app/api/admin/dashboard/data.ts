@@ -99,6 +99,16 @@ function statusCounts(
     .sort((left, right) => left.status.localeCompare(right.status));
 }
 
+function countByStatus(rows: readonly { readonly status: string }[]): readonly StatusCount[] {
+  const counts = new Map<string, number>();
+  for (const row of rows) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+  return statusCounts([...counts].map(([status, count]) => ({ status, count })));
+}
+
+function sumOf<Row>(rows: readonly Row[], value: (row: Row) => unknown): number {
+  return rows.reduce((total, row) => total + toNumber(value(row)), 0);
+}
+
 function storageQuotaBytes(): number | null {
   const parsed = Number(process.env.STORAGE_QUOTA_BYTES);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
@@ -141,29 +151,23 @@ export async function getAdminDashboardData(now = new Date()): Promise<AdminDash
     sessionsByLearner,
     accessSummaryRows,
     appealSummaryRows,
-    runnerSummaryRows,
     credentialRows,
-    credentialStatusRows,
     policyRows,
     publicationRows,
     moduleCountRows,
     lessonCountRows,
     blockCountRows,
     activityCountRows,
-    globalMasteryRows,
-    globalAttemptRows,
-    globalSessionRows,
-    globalChatRows,
+    chatThreadRows,
+    chatMessageRows,
     globalProjectRows,
     runnerStatusRows,
-    runnerOldestRows,
     runnerFailureRows,
     backgroundStatusRows,
     backgroundFailureRows,
     storageRows,
     ledgerRows,
     emailStatusRows,
-    emailOldestRows,
     emailFailureRows,
     backupRows,
     appealRows,
@@ -191,7 +195,9 @@ export async function getAdminDashboardData(now = new Date()): Promise<AdminDash
         userId: conceptMastery.userId,
         total: sql<number>`count(*)::int`,
         average: sql<number>`coalesce(avg(${conceptMastery.score}), 0)::float8`,
+        scoreSum: sql<number>`coalesce(sum(${conceptMastery.score}::float8), 0)::float8`,
         mastered: sql<number>`count(*) filter (where ${conceptMastery.status} = 'mastered')::int`,
+        reviewDue: sql<number>`count(*) filter (where ${conceptMastery.nextReviewAt} <= ${now})::int`,
       })
       .from(conceptMastery)
       .groupBy(conceptMastery.userId),
@@ -211,6 +217,7 @@ export async function getAdminDashboardData(now = new Date()): Promise<AdminDash
       .select({
         userId: learningSession.userId,
         total: sql<number>`count(*)::int`,
+        active: sql<number>`count(*) filter (where ${learningSession.status} = 'active')::int`,
         minutes: sql<number>`coalesce(sum(extract(epoch from (${learningSession.endedAt} - ${learningSession.startedAt})) / 60) filter (where ${learningSession.endedAt} is not null), 0)::float8`,
       })
       .from(learningSession)
@@ -223,10 +230,6 @@ export async function getAdminDashboardData(now = new Date()): Promise<AdminDash
       .select({ count: sql<number>`count(*)::int` })
       .from(appeal)
       .where(inArray(appeal.status, ["open", "under_review", "needs_learner_input"])),
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(runnerJob)
-      .where(inArray(runnerJob.status, ["queued", "leased", "running"])),
     db
       .select({
         id: providerCredential.id,
@@ -243,10 +246,6 @@ export async function getAdminDashboardData(now = new Date()): Promise<AdminDash
       .from(providerCredential)
       .innerJoin(user, eq(user.id, providerCredential.userId))
       .orderBy(asc(user.name), asc(providerCredential.provider)),
-    db
-      .select({ status: providerCredential.status, count: sql<number>`count(*)::int` })
-      .from(providerCredential)
-      .groupBy(providerCredential.status),
     db
       .select({
         provider: providerPolicy.provider,
@@ -306,46 +305,17 @@ export async function getAdminDashboardData(now = new Date()): Promise<AdminDash
       .innerJoin(lesson, eq(lesson.id, activity.lessonId))
       .innerJoin(courseModule, eq(courseModule.id, lesson.moduleId))
       .groupBy(courseModule.courseVersionId),
-    db
-      .select({
-        total: sql<number>`count(*)::int`,
-        average: sql<number>`coalesce(avg(${conceptMastery.score}), 0)::float8`,
-        mastered: sql<number>`count(*) filter (where ${conceptMastery.status} = 'mastered')::int`,
-        reviewDue: sql<number>`count(*) filter (where ${conceptMastery.nextReviewAt} <= ${now})::int`,
-      })
-      .from(conceptMastery),
-    db
-      .select({
-        total: sql<number>`count(*)::int`,
-        passed: sql<number>`count(*) filter (where ${effectiveAttemptPassed} = true)::int`,
-      })
-      .from(attempt)
-      .leftJoin(
-        assessmentAttemptEffectiveResult,
-        eq(assessmentAttemptEffectiveResult.attemptId, attempt.id),
-      ),
-    db
-      .select({
-        active: sql<number>`count(*) filter (where ${learningSession.status} = 'active')::int`,
-        minutes: sql<number>`coalesce(sum(extract(epoch from (${learningSession.endedAt} - ${learningSession.startedAt})) / 60) filter (where ${learningSession.endedAt} is not null), 0)::float8`,
-      })
-      .from(learningSession),
-    db
-      .select({
-        threads: sql<number>`count(distinct ${chatThread.id})::int`,
-        messages: sql<number>`count(${chatMessage.id})::int`,
-      })
-      .from(chatThread)
-      .leftJoin(chatMessage, eq(chatMessage.threadId, chatThread.id)),
+    db.select({ count: sql<number>`count(*)::int` }).from(chatThread),
+    db.select({ count: sql<number>`count(*)::int` }).from(chatMessage),
     db.select({ count: sql<number>`count(*)::int` }).from(project),
     db
-      .select({ status: runnerJob.status, count: sql<number>`count(*)::int` })
+      .select({
+        status: runnerJob.status,
+        count: sql<number>`count(*)::int`,
+        oldestQueuedAt: sql<Date | string | null>`min(${runnerJob.queuedAt})`,
+      })
       .from(runnerJob)
       .groupBy(runnerJob.status),
-    db
-      .select({ queuedAt: sql<Date | null>`min(${runnerJob.queuedAt})` })
-      .from(runnerJob)
-      .where(eq(runnerJob.status, "queued")),
     db
       .select({
         id: runnerJob.id,
@@ -386,13 +356,13 @@ export async function getAdminDashboardData(now = new Date()): Promise<AdminDash
       .from(quotaLedger)
       .where(gte(quotaLedger.occurredAt, thirtyDaysAgo)),
     db
-      .select({ status: emailOutbox.status, count: sql<number>`count(*)::int` })
+      .select({
+        status: emailOutbox.status,
+        count: sql<number>`count(*)::int`,
+        oldestCreatedAt: sql<Date | string | null>`min(${emailOutbox.createdAt})`,
+      })
       .from(emailOutbox)
       .groupBy(emailOutbox.status),
-    db
-      .select({ createdAt: sql<Date | null>`min(${emailOutbox.createdAt})` })
-      .from(emailOutbox)
-      .where(eq(emailOutbox.status, "pending")),
     db
       .select({
         id: emailOutbox.id,
@@ -504,21 +474,13 @@ export async function getAdminDashboardData(now = new Date()): Promise<AdminDash
   const authoredSkills = authoredCourses.flatMap((authoredCourse) =>
     authoredCourse.modules.flatMap((courseSection) => courseSection.skills),
   );
-  const authoredStatusMap = new Map<string, number>();
-  for (const authoredCourse of authoredCourses) {
-    authoredStatusMap.set(
-      authoredCourse.status,
-      (authoredStatusMap.get(authoredCourse.status) ?? 0) + 1,
-    );
-  }
-  const authoredStatuses = [...authoredStatusMap]
-    .map(([status, count]) => ({ status, count }))
-    .sort((left, right) => left.status.localeCompare(right.status));
 
-  const globalMastery = globalMasteryRows[0];
-  const globalAttempts = globalAttemptRows[0];
-  const globalSessions = globalSessionRows[0];
-  const globalChats = globalChatRows[0];
+  // The per-learner rows cover every record, so the totals come from them
+  // instead of a second scan of the same tables.
+  const masteryRecords = sumOf(masteryByLearner, (row) => row.total);
+  const attempts = sumOf(attemptsByLearner, (row) => row.total);
+  const passedAttempts = sumOf(attemptsByLearner, (row) => row.passed);
+  const runnerBacklogStatuses: readonly string[] = ["queued", "leased", "running"];
   const storage = storageRows[0];
   const quotaBytes = storageQuotaBytes();
   const usedBytes = toNumber(storage?.bytes);
@@ -539,26 +501,31 @@ export async function getAdminDashboardData(now = new Date()): Promise<AdminDash
       activeLast7Days,
       pendingAccessRequests: toNumber(accessSummaryRows[0]?.count),
       openAppeals: toNumber(appealSummaryRows[0]?.count),
-      runnerBacklog: toNumber(runnerSummaryRows[0]?.count),
+      runnerBacklog: sumOf(
+        runnerStatusRows.filter((row) => runnerBacklogStatuses.includes(row.status)),
+        (row) => row.count,
+      ),
     },
     learners,
     learning: {
-      masteryRecords: toNumber(globalMastery?.total),
-      averageMastery: Math.round(toNumber(globalMastery?.average) * 1_000) / 10,
-      masteredSkills: toNumber(globalMastery?.mastered),
-      reviewDue: toNumber(globalMastery?.reviewDue),
-      attempts: toNumber(globalAttempts?.total),
-      passedAttempts: toNumber(globalAttempts?.passed),
-      passRate: percentage(toNumber(globalAttempts?.passed), toNumber(globalAttempts?.total)),
-      activeSessions: toNumber(globalSessions?.active),
-      sessionMinutes: Math.round(toNumber(globalSessions?.minutes)),
-      chatThreads: toNumber(globalChats?.threads),
-      chatMessages: toNumber(globalChats?.messages),
+      masteryRecords,
+      averageMastery: masteryRecords
+        ? Math.round((sumOf(masteryByLearner, (row) => row.scoreSum) / masteryRecords) * 1_000) / 10
+        : 0,
+      masteredSkills: sumOf(masteryByLearner, (row) => row.mastered),
+      reviewDue: sumOf(masteryByLearner, (row) => row.reviewDue),
+      attempts,
+      passedAttempts,
+      passRate: percentage(passedAttempts, attempts),
+      activeSessions: sumOf(sessionsByLearner, (row) => row.active),
+      sessionMinutes: Math.round(sumOf(sessionsByLearner, (row) => row.minutes)),
+      chatThreads: toNumber(chatThreadRows[0]?.count),
+      chatMessages: toNumber(chatMessageRows[0]?.count),
       projects: toNumber(globalProjectRows[0]?.count),
     },
     providers: {
       credentials: credentialRows.map(safeCredential),
-      credentialStatusCounts: statusCounts(credentialStatusRows),
+      credentialStatusCounts: countByStatus(credentialRows),
       policies: policyRows,
     },
     content: {
@@ -569,14 +536,14 @@ export async function getAdminDashboardData(now = new Date()): Promise<AdminDash
         covered: authoredSkills.filter((skill) => skill.coverage_status === "covered").length,
         partial: authoredSkills.filter((skill) => skill.coverage_status === "partial").length,
         planned: authoredSkills.filter((skill) => skill.coverage_status === "planned").length,
-        statuses: authoredStatuses,
+        statuses: countByStatus(authoredCourses),
       },
       publications,
     },
     operations: {
       runner: {
         statuses: statusCounts(runnerStatusRows),
-        oldestQueuedAt: toIso(runnerOldestRows[0]?.queuedAt),
+        oldestQueuedAt: toIso(runnerStatusRows.find((row) => row.status === "queued")?.oldestQueuedAt),
         recentFailures: runnerFailureRows.map((row) => ({
           id: row.id,
           status: row.status,
@@ -604,7 +571,7 @@ export async function getAdminDashboardData(now = new Date()): Promise<AdminDash
       },
       email: {
         statuses: statusCounts(emailStatusRows),
-        oldestPendingAt: toIso(emailOldestRows[0]?.createdAt),
+        oldestPendingAt: toIso(emailStatusRows.find((row) => row.status === "pending")?.oldestCreatedAt),
         recentFailures: emailFailureRows.map((row) => ({
           id: row.id,
           template: safeOperationalCode(row.template) ?? "unknown",
