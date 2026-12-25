@@ -21,6 +21,7 @@ import {
   type LocalRuntimeIdentityEvidence,
 } from "./lib/local-runtime-identity";
 import { verifyOrApplyDeterministicEvidence } from "./lib/deterministic-evidence";
+import { reportFailedCases, runRuntimeCase } from "./lib/runtime-case";
 
 interface RuntimeImageRecord {
   readonly language: string;
@@ -126,7 +127,11 @@ function assertStandardOnly(item: CodeAssessmentItem): void {
   }
 }
 
-async function execute(item: CodeAssessmentItem, stdin: string, imageReference: string): Promise<ExecutionResult> {
+function execute(item: CodeAssessmentItem, stdin: string, imageReference: string): Promise<ExecutionResult> {
+  return runRuntimeCase(item.id, () => executeOnce(item, stdin, imageReference));
+}
+
+async function executeOnce(item: CodeAssessmentItem, stdin: string, imageReference: string): Promise<ExecutionResult> {
   const language = languageOf(item);
   const directory = mkdtempSync(path.join(os.tmpdir(), "lc-c-cpp-" + language + "-"));
   const file = path.join(directory, item.runtime.entrypoint);
@@ -399,7 +404,7 @@ async function main(): Promise<void> {
   }
   if (!structureOnly) await Promise.all(Array.from({ length: workerCount }, () => worker()));
   results.sort((left, right) => left.itemId.localeCompare(right.itemId) || left.testId.localeCompare(right.testId));
-  const failures = results.filter((result) => result.status === "failed");
+  const failures = reportFailedCases(results);
   const fullRuntimeRun = !structureOnly && selected.length === codeItems.length;
   const totalCases = codeItems.reduce((sum, item) => sum + item.tests.length, 0);
   const visibleCases = codeItems.reduce((sum, item) => sum + item.tests.filter((test) => test.visibility === "visible").length, 0);
