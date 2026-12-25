@@ -118,7 +118,7 @@ network and reads `PISTON_URL=http://piston:2000` from `compose.yaml`.
 
 3. Edit `/etc/learncoding/compose.env`: set `PISTON_IMAGE` to that exact
    `codestead-piston@sha256:<64 hex>` value, add the token (`COMPOSE_PROFILES=piston`,
-   or `uploads,piston` when uploads are on), and keep `CODE_RUNNER_PROVIDER=legacy`.
+   or `uploads,piston` when uploads are on), and keep `CODE_RUNNER_PROVIDER=piston`.
    Then redeploy the running commit, which now also starts `piston`:
 
    ```bash
@@ -134,15 +134,13 @@ network and reads `PISTON_URL=http://piston:2000` from `compose.yaml`.
    docker run --rm --network learncoding_piston alpine:3.22@sha256:3e9b4b680bfc9fb5269227cffbd6d42be39fbf7c0b908123913864aa4447e764 wget -qO- --header content-type:application/json --post-data '{"language":"python","version":"3.14.8","files":[{"content":"print(6*7)"}]}' http://piston:2000/api/v2/execute
    ```
 
-5. Flag flip (owner approval): set `CODE_RUNNER_PROVIDER=piston` in
-   `/etc/learncoding/compose.env` and run the same `redeploy-nuc.sh` command
-   again so the app is recreated with it. Practice and newly published formal exam forms
-   select Piston; existing exams and grading corrections select the provider recorded in
-   the attempt's immutable runtime label. The implemented PR4b publication revision uses
+5. `piston` is the only value the app and the runtime validator accept for
+   `CODE_RUNNER_PROVIDER`. Practice and newly published formal exam forms use Piston;
+   existing exams and grading corrections use the runtime recorded in the attempt's
+   immutable runtime label. The implemented PR4b publication revision uses
    the exact labels in `infra/piston/pr4b-runtime-handoff.json` and the deployed
    digest-pinned `PISTON_IMAGE`; the handoff's reference-build digest is a record, not a
-   deployment pin. Keep legacy available for legacy-pinned attempts and their corrections;
-   no fallback or snapshot rewriting is permitted.
+   deployment pin. No fallback or snapshot rewriting is permitted.
    See [the image build and PR4b handoff](../../infra/piston/README.md).
 
 `docker exec` into a Kata container is not supported by this Kata release.
@@ -282,16 +280,16 @@ this PR makes no NUC throughput or four-slot safety claim.
 
 ## Rollback
 
-1. Back to the legacy runner: set `CODE_RUNNER_PROVIDER=legacy` and run
-   `redeploy-nuc.sh` with the deployed SHA. This changes the default provider for
-   practice and newly published forms; Piston must remain available for existing
-   Piston-pinned attempts and their corrections.
-2. Only when no immutable Piston-pinned attempt or correction still needs it, stop Piston: remove the `piston` token from `COMPOSE_PROFILES` (leave
-   `PISTON_IMAGE` or clear it), redeploy as above, then remove the container:
+The legacy runner is retired. The app and the runtime validator refuse
+`CODE_RUNNER_PROVIDER=legacy` and a profile list without `piston`. To go back to an
+earlier release, follow [updates and rollback](updates-and-rollback.md).
 
-   ```bash
-   docker compose -p learncoding --env-file /etc/learncoding/compose.env -f /opt/learncoding/compose.yaml --profile piston rm -sf piston
-   ```
+To stop code execution at once, stop only Piston. The rest of the site keeps
+running, and the health check reports Piston as missing until it runs again:
+
+```bash
+docker compose -p learncoding --env-file /etc/learncoding/compose.env -f /opt/learncoding/compose.yaml stop piston
+```
 
 To remove Kata entirely: delete `/usr/local/bin/containerd-shim-kata-v2`,
 `/etc/kata-containers` and `/opt/kata`.

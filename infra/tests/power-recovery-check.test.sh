@@ -15,7 +15,7 @@ checker_helper="$repo_root/infra/ops/recovery-checker.py"
 checker_baseline_module="$repo_root/infra/ops/existing_container_baseline.py"
 checker_shebang='#!/usr/bin/env bash'
 checker_reviewed_sha256='a686429336e44304b024b75adf3ab42b5a0f95a0a642bda5995e664e6c872668'
-checker_helper_reviewed_sha256='c11eca9f4353c4ab0a1db7bccdab39367eee913fe7ae1944028b26cec0263cc0'
+checker_helper_reviewed_sha256='2d875c1c5210798b0d969c2319d363dbb9af1978baed14b72b753ffc9847202e'
 checker_baseline_module_reviewed_sha256='62be75b9e8be5f2b5baf002eb57133d152135ad95c3c3f952f22af317dc045d2'
 tmp_base="$(cd /tmp && pwd -P)"
 work="$(mktemp -d "$tmp_base/power-recovery-check.XXXXXX")"
@@ -239,6 +239,50 @@ assert configuration.secrets_gid == 2000
 assert configuration.public_url == "https://pilot.example.test/health/ready"
 assert configuration.runner_base == "http://192.168.122.12:4100"
 assert configuration.postgres_data == "/srv/codestead-data/postgres"
+assert configuration.compose_profiles == ""
+for uploads, profiles, optional in (
+    ("false", "", {}),
+    ("true", "uploads", {"clamav": "healthy", "scan-worker": "healthy"}),
+    ("false", "piston", {"piston": ""}),
+    ("true", "uploads,piston", {"clamav": "healthy", "scan-worker": "healthy", "piston": ""}),
+):
+    parsed = helper.parse_runtime_environment((
+        "APP_URL=https://pilot.example.test\nRUNNER_BASE_URL=http://192.168.122.12:4100\n"
+        f"UPLOADS_ENABLED={uploads}\nCOMPOSE_PROFILES={profiles}\nSECRETS_GID=2000\n"
+    ).encode())
+    assert parsed.compose_profiles == profiles
+    services = helper.expected_compose_services(profiles)
+    assert services == {**expected, **optional}, services
+    rendered = ("\n".join(services) + "\n").encode()
+    helper.validate_compose_services(rendered, services)
+    inventory = [compose_line(service, health=health) for service, health in services.items()]
+    assert all(helper.compose_service_health(("\n".join(inventory) + "\n").encode(), services).values())
+    for service in optional:
+        stopped = [
+            compose_line(name, state="exited", health="") if name == service else compose_line(name, health=health)
+            for name, health in services.items()
+        ]
+        health = helper.compose_service_health(("\n".join(stopped) + "\n").encode(), services)
+        assert health == {name: name != service for name in services}, health
+        for check, raw in (
+            (helper.validate_compose_services, rendered.replace(f"{service}\n".encode(), b"")),
+            (helper.compose_service_health, ("\n".join(
+                line for line in inventory if f'"Service":"{service}"' not in line
+            ) + "\n").encode()),
+        ):
+            try:
+                check(raw, services)
+            except helper.ContractError:
+                pass
+            else:
+                raise AssertionError(f"missing {service} was accepted by {check.__name__}")
+for profiles in ("operations", "piston,uploads", "uploads,piston,", "*", " "):
+    try:
+        helper.expected_compose_services(profiles)
+    except helper.ContractError:
+        pass
+    else:
+        raise AssertionError(f"unsupported profiles were accepted: {profiles!r}")
 for candidate in [
     b"RUNNER_BASE_URL=http://192.168.122.12:4100\n",
     b"APP_URL=https://pilot.example.test\n",
@@ -249,6 +293,11 @@ for candidate in [
     b"APP_URL=https://pilot.example.test\nRUNNER_BASE_URL=http://192.168.122.12:4100\nLEARN_DATA_ROOT=relative\n",
     b"APP_URL=https://pilot.example.test\nRUNNER_BASE_URL=http://192.168.122.12:4100\nUPLOADS_ENABLED=true\nCOMPOSE_PROFILES=\n",
     b"APP_URL=https://pilot.example.test\nRUNNER_BASE_URL=http://192.168.122.12:4100\nUPLOADS_ENABLED=false\nCOMPOSE_PROFILES=uploads\n",
+    b"APP_URL=https://pilot.example.test\nRUNNER_BASE_URL=http://192.168.122.12:4100\nUPLOADS_ENABLED=true\nCOMPOSE_PROFILES=piston\n",
+    b"APP_URL=https://pilot.example.test\nRUNNER_BASE_URL=http://192.168.122.12:4100\nUPLOADS_ENABLED=false\nCOMPOSE_PROFILES=uploads,piston\n",
+    b"APP_URL=https://pilot.example.test\nRUNNER_BASE_URL=http://192.168.122.12:4100\nUPLOADS_ENABLED=true\nCOMPOSE_PROFILES=piston,uploads\n",
+    b"APP_URL=https://pilot.example.test\nRUNNER_BASE_URL=http://192.168.122.12:4100\nUPLOADS_ENABLED=true\nCOMPOSE_PROFILES=uploads, piston\n",
+    b"APP_URL=https://pilot.example.test\nRUNNER_BASE_URL=http://192.168.122.12:4100\nUPLOADS_ENABLED=maybe\nCOMPOSE_PROFILES=\n",
     b"APP_URL=https://pilot.example.test\nRUNNER_BASE_URL=http://192.168.122.12:4100\nUPLOADS_ENABLED=false\nCOMPOSE_PROFILES=operations\n",
     b"APP_URL=https://pilot.example.test\nRUNNER_BASE_URL=http://192.168.122.12:4100\nUPLOADS_ENABLED=false\nCOMPOSE_PROFILES=*\n",
     b"APP_URL=https://pilot.example.test\nRUNNER_BASE_URL=http://192.168.122.12:4100\nUPLOADS_ENABLED=false\nCOMPOSE_PROFILES=\nCOMPOSE_PROFILES=\n",
@@ -406,6 +455,7 @@ probe.configuration = helper.RuntimeConfiguration(
     runner_base="http://192.168.122.12:4100",
     postgres_data="/srv/learncoding/postgres",
     secrets_gid=2000,
+    compose_profiles="",
 )
 probe._runner_secret = runner_secret_holder
 probe._last_challenge = ""
@@ -1310,7 +1360,16 @@ clock="$(<"$FAKE_CLOCK_FILE")"
 if [[ "${FAKE_DEADLINE_ACTIVE:-}" != 1 ]]; then
   exit 99
 fi
-[[ "${COMPOSE_PROFILES+x}" == x && -z "$COMPOSE_PROFILES" ]] || exit 99
+expected_profiles=
+optional_services=()
+case "$scenario" in
+  profile-piston*) expected_profiles=piston; optional_services=(piston) ;;
+  profile-uploads*)
+    expected_profiles=uploads,piston
+    optional_services=(clamav scan-worker piston)
+    ;;
+esac
+[[ "${COMPOSE_PROFILES+x}" == x && "$COMPOSE_PROFILES" == "$expected_profiles" ]] || exit 99
 for ambient_name in PGHOST PGPORT PGDATABASE PGUSER PSQLRC CURL_HOME DOCKER_HOST DOCKER_CONTEXT; do
   [[ -z "${!ambient_name:-}" ]] || exit 98
 done
@@ -1374,7 +1433,7 @@ PY
 emit_compose_services() {
   local -a services=(postgres app mail-worker reward-worker regrade-worker \
     exam-finalization-worker practice-runner-recovery-worker project-review-correction-worker \
-    file-erasure-worker cloudflared)
+    file-erasure-worker cloudflared "${optional_services[@]}")
   local service
   for service in "${services[@]}"; do
     [[ "$scenario" != compose-model-missing || "$service" != reward-worker ]] || continue
@@ -1421,12 +1480,13 @@ emit_compose_status() {
   local service state health project name emitted_service ignored compose_object
   local -a services=(postgres app mail-worker reward-worker regrade-worker \
     exam-finalization-worker practice-runner-recovery-worker project-review-correction-worker \
-    file-erasure-worker cloudflared)
+    file-erasure-worker cloudflared "${optional_services[@]}")
   for service in "${services[@]}"; do
     [[ "$scenario" != app-incomplete || "$service" != app ]] || continue
     [[ "$scenario" != file-erasure-incomplete || "$service" != file-erasure-worker ]] || continue
     [[ "$scenario" != worker-incomplete || "$service" != reward-worker ]] || continue
     [[ "$scenario" != cloudflared-incomplete || "$service" != cloudflared ]] || continue
+    [[ "$scenario" != profile-piston-missing || "$service" != piston ]] || continue
     state=running
     health=
     project=learncoding
@@ -1434,7 +1494,7 @@ emit_compose_status() {
     emitted_service="$service"
     ignored=fixture
     case "$service" in
-      postgres|app|mail-worker|reward-worker|regrade-worker|exam-finalization-worker|practice-runner-recovery-worker|project-review-correction-worker|file-erasure-worker|cloudflared) health=healthy ;;
+      postgres|app|mail-worker|reward-worker|regrade-worker|exam-finalization-worker|practice-runner-recovery-worker|project-review-correction-worker|file-erasure-worker|cloudflared|clamav|scan-worker) health=healthy ;;
     esac
     [[ "$scenario" != app-malformed || "$service" != app ]] || state=mystery
     [[ "$scenario" != worker-malformed || "$service" != mail-worker ]] || state=mystery
@@ -1444,6 +1504,8 @@ emit_compose_status() {
     [[ "$scenario" != app-unhealthy || "$service" != app ]] || health=unhealthy
     [[ "$scenario" != cloudflared-unhealthy || "$service" != cloudflared ]] || health=unhealthy
     if [[ "$scenario" == worker-exited && "$service" == reward-worker ]]; then state=exited; health=; fi
+    if [[ "$scenario" == profile-piston-exited && "$service" == piston ]]; then state=exited; fi
+    if [[ "$scenario" == profile-uploads-clamav-unhealthy && "$service" == clamav ]]; then health=unhealthy; fi
     [[ "$scenario" != app-wrong-project || "$service" != app ]] || project=foreign-project
     [[ "$scenario" != compose-wrong-name || "$service" != app ]] || name=learncoding-wrong-app-1
     [[ "$scenario" != compose-wrong-service || "$service" != app ]] || emitted_service=postgres
@@ -2744,6 +2806,33 @@ cp "$work/compose-env.saved" "$compose_env_path"
 cp "$work/compose-env.saved" "$compose_env_reviewed"
 chown 0:0 "$compose_env_path"
 chmod 0640 "$compose_env_path"
+chmod 0400 "$compose_env_reviewed"
+
+for profile_case in profile-piston profile-piston-missing profile-piston-exited \
+  profile-uploads-piston profile-uploads-clamav-unhealthy; do
+  case "$profile_case" in
+    profile-piston*) profile_settings=('UPLOADS_ENABLED=false' 'COMPOSE_PROFILES=piston') ;;
+    *) profile_settings=('UPLOADS_ENABLED=true' 'COMPOSE_PROFILES=uploads,piston') ;;
+  esac
+  printf '%s\n' 'APP_URL=https://pilot.example.test' \
+    'RUNNER_BASE_URL=http://192.168.122.12:4100' "${profile_settings[@]}" \
+    'SECRETS_GID=2000' >"$compose_env_path"
+  chmod 0600 "$compose_env_reviewed"
+  cp "$compose_env_path" "$compose_env_reviewed"
+  chmod 0400 "$compose_env_reviewed"
+  case "$profile_case" in
+    profile-piston|profile-uploads-piston)
+      expect_result "$profile_case" zero true false 0 "$all_true_health_map" 2 2 ;;
+    profile-piston-missing)
+      expect_result "$profile_case" nonzero false true 900 \
+        "$(health_map_with_false "$compose_failure_fields")" 2 2 ;;
+    *)
+      expect_result "$profile_case" nonzero false true 900 "$(health_map_with_false workersHealthy)" 2 2 ;;
+  esac
+done
+cp "$work/compose-env.saved" "$compose_env_path"
+chmod 0600 "$compose_env_reviewed"
+cp "$work/compose-env.saved" "$compose_env_reviewed"
 chmod 0400 "$compose_env_reviewed"
 
 printf '%s\n' 'APP_URL=https://pilot.example.test' \

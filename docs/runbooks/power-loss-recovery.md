@@ -60,10 +60,12 @@ Do not pipe a failure through a command that hides the checker exit status. Do n
 sudo python3.12 /opt/learncoding/infra/ops/ingress-control.py status --now "$(date +%s)"
 ```
 
-- `clear`: nothing to do. A running tunnel whose health probe fails (or times out) is left serving for the first two failures in a row; the journal shows `health probe failed (1 of 3 in a row)`. Only the third failure in a row starts a guarded recovery, which stops the tunnel first. A tunnel that is not running at all is recovered at once.
+- `clear`: nothing to do. A running tunnel whose health probe fails (or times out) is left serving for the first two failures in a row; the journal shows `health probe failed (1 of 3 in a row)`. Only the third failure in a row starts a guarded recovery, which stops the tunnel first. The minute-by-minute probe is read-only (services, app readiness with its database query, tunnel, public address); the guarded start runs the full checks, including one learner run. A tunnel that is not running at all is recovered at once.
 - `release-quarantined`: a release or rollback owns ingress. Recovery never opens the site in this state.
 - `recovery-wait:N` / `recovery-ready:N`: guarded retries after 30, 60, 120 and 240 seconds.
 - `recovery-exhausted`: five attempts failed. The unit failed once and sent one alert. Recovery keeps the tunnel stopped and retries once an hour (`recovery-exhausted-ready` when the retry is due) without further alerts; the first successful retry clears everything.
+
+When Docker itself does not answer, the unit fails and alerts once per outage. Until Docker answers again, each run tries to stop the tunnel and only writes a warning to the journal. During a release quarantine it alerts on every run that cannot stop the tunnel.
 
 To retry at once after fixing the cause, clear the recovery state (this never removes a release quarantine):
 

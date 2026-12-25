@@ -38,45 +38,50 @@ ip netns exec "$namespace" nft --numeric --stateless list table inet codestead_r
 cmp -s -- "$work/first.rules" "$work/second.rules" || fail 'repeat apply changed the canonical host policy bytes'
 
 ip netns exec "$namespace" nft --json list table inet codestead_runner >"$work/host.json"
-HOST_RULESET="$work/host.json" /usr/bin/python3 - <<'PY'
+# The recovery evidence compares the live policy rule by rule, so it must accept
+# what nft really prints, and the recorded copy its unit tests use must be that.
+/usr/bin/python3 -B - "$repo_root" "$work/host.json" <<'PY'
+import importlib.util
 import json
-import os
 from pathlib import Path
+import sys
 
-value = json.loads(Path(os.environ["HOST_RULESET"]).read_text(encoding="utf-8"))
-objects = [entry for entry in value.get("nftables", []) if "metainfo" not in entry]
-tables = [entry["table"] for entry in objects if "table" in entry]
-chains = [entry["chain"] for entry in objects if "chain" in entry]
-rules = [entry["rule"] for entry in objects if "rule" in entry]
-if len(tables) != 1 or {key: tables[0].get(key) for key in ("family", "name")} != {
-    "family": "inet", "name": "codestead_runner"
-}:
-    raise SystemExit("host table identity drifted")
-if len(chains) != 1 or {key: chains[0].get(key) for key in ("family", "table", "name", "type", "hook", "prio", "policy")} != {
-    "family": "inet", "table": "codestead_runner", "name": "forward", "type": "filter",
-    "hook": "forward", "prio": 10, "policy": "accept",
-}:
-    raise SystemExit("host forward chain drifted")
-if len(rules) != 5:
-    raise SystemExit(f"host policy requires exactly four rules, observed {len(rules)}")
-expressions = [rule.get("expr") for rule in rules]
-serialized = [json.dumps(expr, separators=(",", ":"), sort_keys=True) for expr in expressions]
-required = (
-    ('"key":"iifname"', '"right":"cdst-run0"', '"right":"172.29.40.2"', '"right":"192.168.122.12"', '"right":4100', '"accept":null'),
-    ('"key":"iifname"', '"right":"cdst-run0"', '"drop":null'),
-    ('"right":"192.168.122.12"', '"right":4100', '"drop":null'),
-    ('"key":"oifname"', '"right":"virbr0"', '"field":"dport"', '"right":4100', '"drop":null'),
-    ('"key":"state"', '"established"', '"related"', '"accept":null'),
-)
-for index, fragments in enumerate(required):
-    if not all(fragment in serialized[index] for fragment in fragments):
-        raise SystemExit(f"host rule {index + 1} drifted: {serialized[index]}")
+root, live = Path(sys.argv[1]), Path(sys.argv[2]).read_bytes()
+specification = importlib.util.spec_from_file_location("evidence", root / "infra/ops/recovery-evidence.py")
+helper = importlib.util.module_from_spec(specification)
+specification.loader.exec_module(helper)
+helper.validate_firewall_rules(live)
+
+
+def rules(raw):
+    entries = [entry for entry in json.loads(raw)["nftables"] if "metainfo" not in entry]
+    return [
+        {kind: {key: item for key, item in value.items() if key != "handle"} for kind, value in entry.items()}
+        for entry in entries
+    ]
+
+
+if rules(live) != rules((root / "infra/tests/fixtures/host-runner-ruleset.json").read_bytes()):
+    raise SystemExit("infra/tests/fixtures/host-runner-ruleset.json is not the loaded host policy")
 PY
 
 ip netns exec "$namespace" nft --check --file "$guest_policy"
 ip netns exec "$namespace" nft --file "$guest_policy"
 ip netns exec "$namespace" nft --file "$guest_policy"
 ip netns exec "$namespace" nft --numeric --stateless list table inet codestead_runner_guest >"$work/guest.rules"
+ip netns exec "$namespace" nft --json list table inet codestead_runner_guest >"$work/guest.json"
+/usr/bin/python3 -B - "$repo_root" "$work/guest.json" <<'PY'
+import importlib.util
+from pathlib import Path
+import sys
+
+specification = importlib.util.spec_from_file_location(
+    "evidence", Path(sys.argv[1]) / "infra/ops/recovery-evidence.py"
+)
+helper = importlib.util.module_from_spec(specification)
+specification.loader.exec_module(helper)
+helper.validate_guest_firewall_rules(Path(sys.argv[2]).read_bytes())
+PY
 grep -Fq 'policy drop' "$work/guest.rules" || fail 'guest input policy is not default-drop'
 grep -Fq 'ip saddr 192.168.122.1 tcp dport 4100 accept' "$work/guest.rules" || fail 'guest API does not admit the exact host gateway'
 grep -Fq 'ip saddr 172.29.40.2 tcp dport 4100 accept' "$work/guest.rules" || fail 'guest API does not admit the exact runner gateway source'

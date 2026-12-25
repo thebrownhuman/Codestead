@@ -18,7 +18,11 @@ QUARANTINE_NAME = "release-quarantine"
 RECOVERY_STATE_NAME = "recovery-state.env"
 EXHAUSTED_NAME = "recovery-exhausted"
 PROBE_STREAK_NAME = "probe-failures.env"
+DOCKER_OUTAGE_NAME = "docker-outage"
 QUARANTINE_BYTES = b"codestead-release-quarantine-v1\n"
+# Present from the first alert about a Docker that does not answer until recovery
+# next gets a Docker answer, so that one outage sends one alert.
+DOCKER_OUTAGE_BYTES = b"codestead-ingress-docker-outage-v1\n"
 # A v1 marker (written before slow retries existed) carries no time. It is still
 # accepted after an upgrade and treated as due for its next slow retry at once.
 LEGACY_EXHAUSTED_BYTES = b"codestead-ingress-recovery-exhausted-v1\n"
@@ -337,6 +341,10 @@ def _optional_probe_streak(control: Path) -> ProbeStreak | None:
     return ProbeStreak(count, last)
 
 
+def _docker_outage_alerted(control: Path) -> bool:
+    return _validate_exact_marker(control, DOCKER_OUTAGE_NAME, DOCKER_OUTAGE_BYTES)
+
+
 def status(control: Path, now: int) -> str:
     _validate_now(now)
     _validate_path_components(control)
@@ -344,6 +352,7 @@ def status(control: Path, now: int) -> str:
     exhausted = _optional_exhausted_state(control)
     state = _optional_recovery_state(control)
     _optional_probe_streak(control)
+    _docker_outage_alerted(control)
     if quarantined:
         return "release-quarantined"
     if exhausted is not None:
@@ -362,6 +371,13 @@ def _validate_now(now: int) -> None:
         raise ControlError("epoch must be a canonical non-negative integer")
 
 
+def _clear_probe_records(control: Path) -> None:
+    """Forget the failed-probe count and the outage alert: Docker answered again."""
+    _docker_outage_alerted(control)
+    _durable_remove(control, PROBE_STREAK_NAME, required=False)
+    _durable_remove(control, DOCKER_OUTAGE_NAME, required=False)
+
+
 def record_failure(control: Path, now: int) -> str:
     _validate_now(now)
     _validate_path_components(control)
@@ -370,6 +386,7 @@ def record_failure(control: Path, now: int) -> str:
     exhausted = _optional_exhausted_state(control)
     previous = _optional_recovery_state(control)
     _optional_probe_streak(control)
+    _docker_outage_alerted(control)
     if exhausted is not None:
         # A failed slow retry: wait another interval. The caller alerted when
         # recovery first became exhausted, so this outcome must stay quiet.
@@ -377,7 +394,7 @@ def record_failure(control: Path, now: int) -> str:
             raise ControlError("recovery backoff has not elapsed")
         first_exhausted = now if exhausted.legacy else exhausted.exhausted_epoch
         _write_exhausted_state(control, first_exhausted, now)
-        _durable_remove(control, PROBE_STREAK_NAME, required=False)
+        _clear_probe_records(control)
         return f"recovery-exhausted-wait:{EXHAUSTED_RETRY_SECONDS}"
     if previous is not None and now < previous.next_attempt_epoch:
         raise ControlError("recovery backoff has not elapsed")
@@ -385,7 +402,7 @@ def record_failure(control: Path, now: int) -> str:
     incident_started = now if previous is None else previous.incident_started_epoch
     if failure_count >= MAX_ATTEMPTS:
         _write_exhausted_state(control, now, now)
-        _durable_remove(control, PROBE_STREAK_NAME, required=False)
+        _clear_probe_records(control)
         return "recovery-exhausted"
     wait = BACKOFF_SECONDS[failure_count - 1]
     if now > MAX_EPOCH - wait:
@@ -398,7 +415,7 @@ def record_failure(control: Path, now: int) -> str:
         f"next_attempt_epoch={next_attempt}\n"
     ).encode("ascii")
     _atomic_write(control, RECOVERY_STATE_NAME, payload)
-    _durable_remove(control, PROBE_STREAK_NAME, required=False)
+    _clear_probe_records(control)
     return f"recovery-wait:{wait}"
 
 
@@ -410,13 +427,14 @@ def record_success(control: Path) -> None:
     exhausted = _optional_exhausted_state(control)
     state = _optional_recovery_state(control)
     _optional_probe_streak(control)
+    _docker_outage_alerted(control)
     # Remove the counter before the exhaustion marker: a crash in between leaves
     # recovery exhausted (retried slowly), never a state that would alert again.
     if state is not None:
         _durable_remove(control, RECOVERY_STATE_NAME, required=True)
     if exhausted is not None:
         _durable_remove(control, EXHAUSTED_NAME, required=True)
-    _durable_remove(control, PROBE_STREAK_NAME, required=False)
+    _clear_probe_records(control)
 
 
 def record_probe_failure(control: Path, now: int) -> str:
@@ -444,9 +462,27 @@ def record_probe_failure(control: Path, now: int) -> str:
 
 
 def reset_probe_failures(control: Path) -> None:
+    """Record a healthy probe. It proves that Docker answers, so an outage is over too."""
     _validate_path_components(control)
-    if _optional_probe_streak(control) is not None:
-        _durable_remove(control, PROBE_STREAK_NAME, required=True)
+    _optional_probe_streak(control)
+    _clear_probe_records(control)
+
+
+def record_docker_outage(control: Path) -> str:
+    """Tell the first run that finds Docker down (it alerts) from the later ones."""
+    _validate_path_components(control)
+    if _validate_exact_marker(control, QUARANTINE_NAME, QUARANTINE_BYTES):
+        raise ControlError("release quarantine blocks the Docker outage record")
+    if _docker_outage_alerted(control):
+        return "docker-outage:known"
+    _atomic_write(control, DOCKER_OUTAGE_NAME, DOCKER_OUTAGE_BYTES)
+    return "docker-outage:new"
+
+
+def clear_docker_outage(control: Path) -> None:
+    _validate_path_components(control)
+    _docker_outage_alerted(control)
+    _durable_remove(control, DOCKER_OUTAGE_NAME, required=False)
 
 
 def reset_recovery(control: Path) -> None:
@@ -455,9 +491,10 @@ def reset_recovery(control: Path) -> None:
     _optional_exhausted_state(control)
     _optional_recovery_state(control)
     _optional_probe_streak(control)
+    _docker_outage_alerted(control)
     _durable_remove(control, RECOVERY_STATE_NAME, required=False)
     _durable_remove(control, EXHAUSTED_NAME, required=False)
-    _durable_remove(control, PROBE_STREAK_NAME, required=False)
+    _clear_probe_records(control)
 
 
 def resolve_control_directory(test_harness_root: str | None) -> Path:
@@ -510,6 +547,8 @@ def build_parser() -> argparse.ArgumentParser:
     probe_parser = commands.add_parser("record-probe-failure")
     probe_parser.add_argument("--now", required=True, type=_epoch)
     commands.add_parser("reset-probe-failures")
+    commands.add_parser("record-docker-outage")
+    commands.add_parser("clear-docker-outage")
     commands.add_parser("reset-recovery")
     return parser
 
@@ -531,6 +570,10 @@ def main(arguments: list[str] | None = None) -> int:
         print(record_probe_failure(control, options.now))
     elif options.command == "reset-probe-failures":
         reset_probe_failures(control)
+    elif options.command == "record-docker-outage":
+        print(record_docker_outage(control))
+    elif options.command == "clear-docker-outage":
+        clear_docker_outage(control)
     elif options.command == "reset-recovery":
         reset_recovery(control)
     else:  # pragma: no cover - argparse enforces the command set

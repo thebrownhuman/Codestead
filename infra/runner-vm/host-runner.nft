@@ -1,8 +1,25 @@
 destroy table inet codestead_runner
 add table inet codestead_runner
 add chain inet codestead_runner forward { type filter hook forward priority filter + 10; policy accept; }
+add chain inet codestead_runner input { type filter hook input priority filter + 10; policy accept; }
+add chain inet codestead_runner from_runner
 add rule inet codestead_runner forward iifname "cdst-run0" ip saddr 172.29.40.2 ip daddr 192.168.122.12 tcp dport 4100 accept
 add rule inet codestead_runner forward iifname "cdst-run0" drop
 add rule inet codestead_runner forward ip daddr 192.168.122.12 tcp dport 4100 drop
-add rule inet codestead_runner forward oifname "virbr0" meta l4proto tcp tcp dport 4100 drop
+add rule inet codestead_runner forward oifname "virbr0" tcp dport 4100 drop
+# The runner VM must not reach services on this host. A published container port
+# is a DNAT, so it passes the forward hook; everything else passes the input hook.
+# Other VMs on virbr0 are not filtered. The VM is matched by MAC and by address,
+# so changing only one of them does not help it. IPv6 is matched by MAC only;
+# libvirt turns IPv6 off on this bridge.
+add rule inet codestead_runner forward iifname "virbr0" ether saddr 52:54:00:20:00:12 ct direction original ct status dnat drop
+add rule inet codestead_runner forward iifname "virbr0" ip saddr 192.168.122.12 ct direction original ct status dnat drop
 add rule inet codestead_runner forward ct state established,related accept
+add rule inet codestead_runner input iifname "virbr0" ether saddr 52:54:00:20:00:12 jump from_runner
+add rule inet codestead_runner input iifname "virbr0" ip saddr 192.168.122.12 jump from_runner
+# Replies to connections the host opened, then DHCP and DNS from libvirt's dnsmasq.
+add rule inet codestead_runner from_runner ct direction reply ct state established,related accept
+add rule inet codestead_runner from_runner udp sport 68 udp dport 67 accept
+add rule inet codestead_runner from_runner ip daddr 192.168.122.1 udp dport 53 accept
+add rule inet codestead_runner from_runner ip daddr 192.168.122.1 tcp dport 53 accept
+add rule inet codestead_runner from_runner drop

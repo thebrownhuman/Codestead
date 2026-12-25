@@ -15,9 +15,11 @@ sudo journalctl -u learncoding-backup.service -u learncoding-backup-check.servic
 df -h /srv/learncoding /mnt/learncoding-backups
 ```
 
-The pilot inventory contains exactly ten long-running services, all of which must be `running`: `app`, `cloudflared`, `exam-finalization-worker`, `file-erasure-worker`, `mail-worker`, `postgres`, `practice-runner-recovery-worker`, `project-review-correction-worker`, `regrade-worker`, and `reward-worker`. Successful one-shots are removed after the release record captures them. `clamav` and `scan-worker` must not appear in the pilot inventory; their presence means the uploads profile was activated unexpectedly.
+The pilot inventory contains exactly ten long-running services, plus the ones that `COMPOSE_PROFILES` in `compose.env` turns on, all of which must be `running`: `app`, `cloudflared`, `exam-finalization-worker`, `file-erasure-worker`, `mail-worker`, `postgres`, `practice-runner-recovery-worker`, `project-review-correction-worker`, `regrade-worker`, and `reward-worker`. Successful one-shots are removed after the release record captures them. The `piston` profile adds the `piston` service, and the `uploads` profile adds `clamav` and `scan-worker`. `clamav` and `scan-worker` must not appear in the pilot inventory while the `uploads` profile is off.
 
-The bounded smoke command above checks that inventory, migration completion, app readiness, `UPLOADS_ENABLED=false`, PostgreSQL durability, and tunnel health. Success stdout is exactly `production smoke passed`; any other result is a failed startup gate. The timeout is a startup deadline, not permission to continue waiting manually after a failure.
+The bounded smoke command above checks that inventory, migration completion, app readiness, that `UPLOADS_ENABLED` matches the `uploads` profile, PostgreSQL durability, and tunnel health. It also creates a temporary test user and runs a piece of code, so do not run it on a timer. Success stdout is exactly `production smoke passed`; any other result is a failed startup gate. The timeout is a startup deadline, not permission to continue waiting manually after a failure.
+
+For a check that changes nothing, add `--phase probe`. It checks the services, readiness, the tunnel and the public address, and never writes to the database, uploads a file or runs code. `learncoding-ingress-recovery.timer` runs this probe every minute.
 
 ## Health endpoint semantics
 

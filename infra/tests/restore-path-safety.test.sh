@@ -438,6 +438,60 @@ run_verifier "$wrong_mode_destination" --internal-staging-candidate \
 [[ ! -e "$verifier_age_sentinel" ]] \
   || fail "wrong-mode internal destination reached archive decryption"
 
+# The drill's containers bind-mount its work directory, so dockerd must see it.
+for hidden_root in /tmp /tmp/drill /var/tmp /var/tmp/drill /srv/../var/tmp; do
+  if (prepare_restore_drill_work_root "$hidden_root") 2>/dev/null; then
+    fail "restore drill accepted a work root that Docker cannot see: $hidden_root"
+  fi
+done
+drill_root="$repo_root/.restore-drill-test.$$"
+trap 'rm -rf -- "$work" "$drill_root"' EXIT
+prepare_restore_drill_work_root "$drill_root" || fail "restore drill rejected a safe work root"
+[[ "$(stat -c %a "$drill_root")" == 700 ]] || fail "restore drill work root is not private"
+
+# A killed drill leaves decrypted files and containers that still use them.
+mkdir "$work/drill-bin"
+cat >"$work/drill-bin/docker" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$DRILL_DOCKER_LOG"
+stale=codestead_restore_0123456789abcdef
+case "$*" in
+  "ps --all --filter label=com.docker.compose.project --format "* | \
+    "network ls --filter label=com.docker.compose.project --format "*)
+    printf '%s\n' learncoding codestead_restore_short "x$stale" "$stale" "$stale" ;;
+  "ps --all --quiet --filter label=com.docker.compose.project=$stale") printf 'c1\nc2\n' ;;
+  "network ls --quiet --filter label=com.docker.compose.project=$stale") printf 'n1\n' ;;
+  "rm --force --volumes c1 c2" | "network rm n1") exit "${DRILL_DOCKER_RM_STATUS:-0}" ;;
+  *) exit 64 ;;
+esac
+EOF
+chmod 0755 "$work/drill-bin/docker"
+drill_log="$work/drill-docker.log"
+clear_drills() {
+  : >"$drill_log"
+  (PATH="$work/drill-bin:$PATH" DRILL_DOCKER_LOG="$drill_log" DRILL_DOCKER_RM_STATUS="${1:-0}" \
+    clear_restore_drill_leftovers "$drill_root") 2>"$work/drill-error"
+}
+mkdir -p "$drill_root/learncoding-restore-drill.AbC123/recovered-kit" \
+  "$drill_root/learncoding-restore-drill.other-name" "$drill_root/keep" "$work/outside"
+touch "$drill_root/learncoding-restore-drill.AbC123/recovered-kit/credential_master_key" \
+  "$work/outside/file"
+ln -s "$work/outside" "$drill_root/learncoding-restore-drill.LinkAA"
+clear_drills || fail "leftovers of a killed drill were not removed: $(<"$work/drill-error")"
+[[ ! -e "$drill_root/learncoding-restore-drill.AbC123" ]] \
+  || fail "decrypted files of a killed drill were kept"
+[[ -d "$drill_root/learncoding-restore-drill.other-name" && -d "$drill_root/keep" \
+  && -L "$drill_root/learncoding-restore-drill.LinkAA" && -f "$work/outside/file" ]] \
+  || fail "the drill cleanup removed something that is not its own"
+grep -Fxq 'rm --force --volumes c1 c2' "$drill_log" || fail "containers of a killed drill were kept"
+grep -Fxq 'network rm n1' "$drill_log" || fail "the network of a killed drill was kept"
+mkdir "$drill_root/learncoding-restore-drill.AbC123"
+if clear_drills 1; then
+  fail "the drill cleanup hid a container that Docker could not remove"
+fi
+[[ ! -e "$drill_root/learncoding-restore-drill.AbC123" ]] \
+  || fail "decrypted files were kept because Docker failed"
+
 grep -Fq -- '--internal-staging-candidate' "$repo_root/scripts/backup/backup.sh" \
   || fail "full backup does not explicitly request internal candidate verification"
 grep -Fq -- '--internal-staging-candidate' "$repo_root/scripts/backup/emergency-backup.sh" \

@@ -111,44 +111,7 @@ def container_inspection(service: str) -> bytes:
 
 
 def host_firewall() -> bytes:
-    expressions = [
-        [
-            {"match": {"left": {"meta": {"key": "iifname"}}, "op": "==", "right": "cdst-run0"}},
-            {"match": {"left": {"payload": {"field": "saddr", "protocol": "ip"}}, "op": "==", "right": "172.29.40.2"}},
-            {"match": {"left": {"payload": {"field": "daddr", "protocol": "ip"}}, "op": "==", "right": "192.168.122.12"}},
-            {"match": {"left": {"payload": {"field": "dport", "protocol": "tcp"}}, "op": "==", "right": 4100}},
-            {"accept": None},
-        ],
-        [
-            {"match": {"left": {"meta": {"key": "iifname"}}, "op": "==", "right": "cdst-run0"}},
-            {"drop": None},
-        ],
-        [
-            {"match": {"left": {"payload": {"field": "daddr", "protocol": "ip"}}, "op": "==", "right": "192.168.122.12"}},
-            {"match": {"left": {"payload": {"field": "dport", "protocol": "tcp"}}, "op": "==", "right": 4100}},
-            {"drop": None},
-        ],
-        [
-            {"match": {"left": {"meta": {"key": "oifname"}}, "op": "==", "right": "virbr0"}},
-            {"match": {"left": {"meta": {"key": "l4proto"}}, "op": "==", "right": "tcp"}},
-            {"match": {"left": {"payload": {"field": "dport", "protocol": "tcp"}}, "op": "==", "right": 4100}},
-            {"drop": None},
-        ],
-        [
-            {"match": {"left": {"ct": {"key": "state"}}, "op": "in", "right": ["established", "related"]}},
-            {"accept": None},
-        ],
-    ]
-    values = [
-        {"metainfo": {"json_schema_version": 1}},
-        {"table": {"family": "inet", "name": "codestead_runner"}},
-        {"chain": {"family": "inet", "hook": "forward", "name": "forward", "policy": "accept", "prio": 10, "table": "codestead_runner", "type": "filter"}},
-    ]
-    values.extend(
-        {"rule": {"chain": "forward", "expr": expression, "family": "inet", "table": "codestead_runner"}}
-        for expression in expressions
-    )
-    return canonical({"nftables": values})
+    return (Path(__file__).resolve().parent / "fixtures/host-runner-ruleset.json").read_bytes()
 
 
 def guest_firewall() -> bytes:

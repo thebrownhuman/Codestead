@@ -177,6 +177,12 @@ sudo systemctl status learncoding-restore-drill.service
 sudo ls -l /mnt/learncoding-backups/restore-reports/
 ```
 
+The drill keeps its decrypted files in `RESTORE_DRILL_WORK_ROOT` (default `/var/lib/learncoding/restore-drill`, root-only). A path below `/tmp` or `/var/tmp` is refused, because Docker cannot see the private copies that the unit gets. The unit removes the files and containers after every run, also when the drill was killed. After a power loss during a drill, remove them by hand:
+
+```bash
+sudo bash /opt/learncoding/scripts/backup/restore-drill.sh --clean-leftovers
+```
+
 A failed or overdue reminder is a release and operations blocker; complete the supervised drill and confirm `systemctl status learncoding-restore-drill-reminder.service` returns success.
 
 The drill fetches the exact attested offsite point, verifies and decrypts both the backup and the separately encrypted recovery kit, validates archive path safety, restores PostgreSQL in the isolated stack, verifies required schema and application objects, and proves an application-encrypted credential probe can be recovered with the restored master key. It measures the 24-hour RPO from the recorded incident chronology and the four-hour RTO with a monotonic clock. Only after the temporary Compose project, volume, and work directory are gone does it publish a root-only, data-free passing report and checksum. A failure report has no passing checksum. Remove all temporary identity and incident paths from configuration and detach private media afterward.

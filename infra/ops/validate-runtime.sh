@@ -83,7 +83,7 @@ validate_postgres_image_identity() {
   esac
 }
 
-# This branch deliberately runs before the environment is sourced and before
+# This branch deliberately runs before the environment is read and before
 # any repository JavaScript is executed. It may parse the preparer, but cannot
 # execute it. The root-owned one-link file and non-writable ancestry are the
 # trust boundary for the later privileged invocation in the systemd unit.
@@ -137,10 +137,58 @@ if [[ "$pre_privileged" == true ]]; then
   exit 0
 fi
 
-set -a
-# shellcheck disable=SC1090
-source "$compose_env"
-set +a
+# Read compose.env as data; nothing in it is ever run. A value that is accepted
+# means the same to Docker Compose. Anything Compose would change ($, \) or drop
+# is refused, and an error names the key, never the value.
+# As before, the file wins over a variable that is already set.
+load_compose_environment() {
+  local content line key value rest quote
+  local line_number=0
+  local skip_pattern='^[[:space:]]*(#.*)?$'
+  local entry_pattern='^ *(export +)?([A-Za-z_][A-Za-z0-9_]*) *=(.*)$'
+  local tail_pattern='^ *(#.*)?$'
+
+  # This read succeeds only when it meets a NUL byte.
+  if IFS= read -r -d '' content <"$compose_env"; then
+    fatal "compose environment file contains a NUL byte"
+  fi
+  while IFS= read -r line; do
+    line_number=$((line_number + 1))
+    [[ ! "$line" =~ $skip_pattern ]] || continue
+    [[ "$line" =~ $entry_pattern ]] || fatal "compose environment line $line_number is not KEY=value"
+    key="${BASH_REMATCH[2]}"
+    value="${BASH_REMATCH[3]}"
+    case "$key" in
+      COMPOSE_PROFILES) ;;
+      *[[:lower:]]*) fatal "compose environment key must be uppercase: $key" ;;
+      # These steer the shell, Node.js, Docker or Compose instead of the stack.
+      # [P]ATH: the tests forbid this script to name the search path at all.
+      [P]ATH | HOME | TMPDIR | IFS | ENV | UID | EUID | PPID | BASH* | SHELL* | LD_* | NODE_* | DOCKER_* | COMPOSE_*)
+        fatal "compose environment file must not set $key"
+        ;;
+    esac
+    [[ "$value" != *[[:cntrl:]]* ]] || fatal "compose environment value has a control character: $key"
+    value="${value#"${value%%[! ]*}"}"
+    quote="${value:0:1}"
+    if [[ "$quote" == "'" || "$quote" == '"' ]]; then
+      value="${value:1}"
+      [[ "$value" == *"$quote"* ]] || fatal "compose environment value has an unclosed quote: $key"
+      rest="${value#*"$quote"}"
+      value="${value%%"$quote"*}"
+      [[ "$rest" =~ $tail_pattern ]] || fatal "compose environment value has text after its closing quote: $key"
+    else
+      value="${value%%" #"*}"
+      value="${value%"${value##*[! ]}"}"
+      [[ "$value" != *"'"* && "$value" != *'"'* ]] || fatal "compose environment value has a quote inside: $key"
+    fi
+    [[ "$value" != *\\* ]] || fatal "compose environment value must not contain a backslash: $key"
+    [[ "$quote" == "'" || "$value" != *'$'* ]] || {
+      fatal "compose environment value with a dollar sign needs single quotes: $key"
+    }
+    printf -v "$key" '%s' "$value"
+  done <<<"$content"
+}
+load_compose_environment
 
 [[ "$validation_mode" == "pilot" || "$validation_mode" == "operations" ]] || {
   fatal "VALIDATION_MODE must be pilot or operations"

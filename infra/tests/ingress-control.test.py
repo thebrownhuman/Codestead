@@ -230,6 +230,55 @@ class IngressControlTests(unittest.TestCase):
                 with self.assertRaises(self.helper.ControlError):
                     self.helper.reset_probe_failures(self.control)
 
+    def test_docker_outage_is_new_once_until_docker_answers_again(self) -> None:
+        marker = self.control / "docker-outage"
+        self.assertEqual(self.helper.record_docker_outage(self.control), "docker-outage:new")
+        self.assertEqual(self.helper.record_docker_outage(self.control), "docker-outage:known")
+        self.assertEqual(marker.read_bytes(), b"codestead-ingress-docker-outage-v1\n")
+        self.assertEqual(stat.S_IMODE(marker.stat().st_mode), 0o600)
+        # An outage never changes what recovery may do next.
+        self.assertEqual(self.helper.status(self.control, 100), "clear")
+        for clear in (
+            lambda: self.helper.clear_docker_outage(self.control),
+            lambda: self.helper.reset_probe_failures(self.control),
+            lambda: self.helper.record_failure(self.control, 1000),
+            lambda: self.helper.record_success(self.control),
+            lambda: self.helper.reset_recovery(self.control),
+        ):
+            with self.subTest(clear=clear):
+                self.helper.record_docker_outage(self.control)
+                self.assertTrue(marker.exists())
+                clear()
+                self.assertFalse(marker.exists())
+                self.assertEqual(self.helper.record_docker_outage(self.control), "docker-outage:new")
+        self.helper.clear_docker_outage(self.control)
+        self.helper.clear_docker_outage(self.control)
+
+    def test_failed_probe_keeps_the_docker_outage_record(self) -> None:
+        self.helper.record_docker_outage(self.control)
+        self.helper.record_probe_failure(self.control, 100)
+        self.assertEqual(self.helper.record_docker_outage(self.control), "docker-outage:known")
+
+    def test_docker_outage_is_blocked_by_quarantine_and_malformed_markers(self) -> None:
+        self.helper.create_release_quarantine(self.control)
+        with self.assertRaises(self.helper.ControlError):
+            self.helper.record_docker_outage(self.control)
+        self.assertFalse((self.control / "docker-outage").exists())
+        self.helper.clear_release_quarantine(self.control)
+        self.write_state("docker-outage", b"codestead-ingress-docker-outage-v2\n")
+        for operation in (
+            lambda: self.helper.status(self.control, 100),
+            lambda: self.helper.record_docker_outage(self.control),
+            lambda: self.helper.clear_docker_outage(self.control),
+            lambda: self.helper.record_failure(self.control, 100),
+            lambda: self.helper.record_success(self.control),
+            lambda: self.helper.reset_probe_failures(self.control),
+            lambda: self.helper.reset_recovery(self.control),
+        ):
+            with self.subTest(operation=operation), self.assertRaises(self.helper.ControlError):
+                operation()
+        self.assertFalse((self.control / "recovery-state.env").exists())
+
     def test_status_reports_wait_and_ready(self) -> None:
         self.helper.record_failure(self.control, 100)
         self.assertEqual(self.helper.status(self.control, 101), "recovery-wait:29")

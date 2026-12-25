@@ -540,9 +540,9 @@ expect(
     runtimeHarness.includes('verify_compose_env_fixture "$runtime_config_stage"') &&
     runtimeHarness.includes("verify_staged_runtime_config") &&
     runtimeHarness.includes("RUNTIME_CONFIG_VERIFY_SHA256") &&
-    runtimeHarness.includes('source "$compose_env"') &&
+    runtimeHarness.includes("read the Compose environment as data and source nothing") &&
     runtimeHarness.includes('--ro-bind "$runtime_config_stage" "$config"'),
-  "runtime harness must validate and hash the sole sourced Compose environment immediately before execution",
+  "runtime harness must validate and hash the sole Compose environment immediately before execution",
 );
 
 expect(/@sha256:[0-9a-f]{64}/i.test(dockerfile), "Docker base image must be digest-pinned");
@@ -791,7 +791,7 @@ for (const [systemdPath, systemdContent] of [
 const expectedComposeUp =
   "/usr/bin/env PATH=/usr/sbin:/usr/bin:/sbin:/bin /usr/bin/bash /opt/learncoding/infra/ops/start-production-stack.sh --startup-wait 600";
 const expectedComposeStop =
-  "/usr/bin/env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin DOCKER_CONFIG=/nonexistent DOCKER_HOST=unix:///var/run/docker.sock COMPOSE_PROJECT_NAME=learncoding COMPOSE_PROFILES= /usr/bin/docker compose --project-name learncoding --env-file /etc/learncoding/compose.env -f /opt/learncoding/compose.yaml down --remove-orphans";
+  "/usr/bin/env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin DOCKER_CONFIG=/nonexistent DOCKER_HOST=unix:///var/run/docker.sock COMPOSE_PROJECT_NAME=learncoding COMPOSE_PROFILES=uploads,piston /usr/bin/docker compose --project-name learncoding --env-file /etc/learncoding/compose.env -f /opt/learncoding/compose.yaml down --remove-orphans";
 const whitespaceMutationUnit = [
   composeUnit,
   " [Service]",
@@ -1705,6 +1705,18 @@ if (runnerFirewall) {
       !/flush ruleset/.test(runnerFirewall),
     "runner firewall must allow only gateway source 172.29.40.2 on cdst-run0, drop every other runner-egress flow including established ones, then preserve unrelated established traffic",
   );
+  expect(
+    /type filter hook input priority filter \+ 10; policy accept;/.test(runnerFirewall) &&
+      ["ether saddr 52:54:00:20:00:12", "ip saddr 192.168.122.12"].every(
+        (source) =>
+          runnerFirewall.includes(`input iifname "virbr0" ${source} jump from_runner`) &&
+          runnerFirewall.includes(
+            `forward iifname "virbr0" ${source} ct direction original ct status dnat drop`,
+          ),
+      ) &&
+      runnerFirewall.trimEnd().endsWith("add rule inet codestead_runner from_runner drop"),
+    "runner firewall must drop what the runner VM opens to this host or to a published container port",
+  );
 }
 if (runnerGuestFirewall) {
   const guestInputPolicy = runnerGuestFirewall.indexOf(
@@ -2010,6 +2022,10 @@ expect(
 expect(
   /`clamav` and `scan-worker` must not appear[^\n]*pilot/i.test(monitoringRunbook),
   "monitoring must reject upload services in pilot mode",
+);
+expect(
+  /`piston` profile adds the `piston` service/.test(monitoringRunbook) && /--phase probe/.test(monitoringRunbook),
+  "monitoring must describe the Piston profile and the read-only probe",
 );
 expect(
   /\/health\/live/.test(monitoringRunbook) && /\/health\/ready/.test(monitoringRunbook) && /SELECT 1/i.test(monitoringRunbook),

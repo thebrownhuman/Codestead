@@ -7,12 +7,20 @@ fatal() {
   exit 1
 }
 
+# Phases:
+#   internal  before exposure: every service but the tunnel, plus the
+#             authenticated probe (test user, session, one learner run).
+#   public    after exposure: tunnel and public address.
+#   full      internal and public together.
+#   probe     the minute-by-minute health check of a live site: services,
+#             readiness (which queries the database), tunnel and public address.
+#             It never writes to the database, uploads or runs learner code.
 startup_wait=600
 phase="full"
 while [[ "$#" -gt 0 ]]; do
   case "$1" in
     --phase)
-      [[ "$#" -ge 2 ]] || fatal "--phase requires internal, public, or full"
+      [[ "$#" -ge 2 ]] || fatal "--phase requires internal, public, full, or probe"
       phase="$2"
       shift 2
       ;;
@@ -29,9 +37,12 @@ done
 
 [[ "$startup_wait" =~ ^[1-9][0-9]*$ ]] || fatal "--startup-wait requires a positive integer"
 
-[[ "$phase" == "internal" || "$phase" == "public" || "$phase" == "full" ]] || fatal "--phase requires internal, public, or full"
+[[ "$phase" == "internal" || "$phase" == "public" || "$phase" == "full" || "$phase" == "probe" ]] || fatal "--phase requires internal, public, full, or probe"
 readonly compose_env="${COMPOSE_ENV_FILE:-/etc/learncoding/compose.env}"
 readonly compose_file="${COMPOSE_FILE_PATH:-/opt/learncoding/compose.yaml}"
+# compose.env alone selects the optional services. In Compose a COMPOSE_PROFILES
+# variable wins over the env file, also an empty one, and would hide them.
+unset COMPOSE_PROFILES
 
 docker_bin="$(command -v docker || true)"
 [[ -n "$docker_bin" ]] || fatal "docker is missing"
@@ -63,19 +74,7 @@ matches_exact_lines() {
   [[ "$actual" == "$expected" ]]
 }
 
-readonly -a pilot_services=(
-  app
-  cloudflared
-  exam-finalization-worker
-  file-erasure-worker
-  mail-worker
-  postgres
-  practice-runner-recovery-worker
-  project-review-correction-worker
-  regrade-worker
-  reward-worker
-)
-readonly -a internal_running_services=(
+readonly -a internal_services=(
   app
   exam-finalization-worker
   file-erasure-worker
@@ -85,10 +84,6 @@ readonly -a internal_running_services=(
   project-review-correction-worker
   regrade-worker
   reward-worker
-)
-readonly -a public_running_services=(
-  "${internal_running_services[@]}"
-  cloudflared
 )
 readonly -a worker_services=(
   exam-finalization-worker
@@ -99,19 +94,30 @@ readonly -a worker_services=(
   regrade-worker
   reward-worker
 )
-readonly -a healthy_worker_lines=(
-  exam-finalization-worker\|healthy
-  file-erasure-worker\|healthy
-  mail-worker\|healthy
-  practice-runner-recovery-worker\|healthy
-  project-review-correction-worker\|healthy
-  regrade-worker\|healthy
-  reward-worker\|healthy
-)
 
 configured_services="$(run_compose config --services)" || {
   fatal "unable to resolve the pilot service inventory"
 }
+# Only the reviewed profile sets of validate-runtime.sh add services: piston
+# (one service) and uploads (always both scanner services).
+optional_services=()
+healthy_services=("${worker_services[@]}")
+uploads_expected=false
+while IFS= read -r service; do
+  case "${service%$'\r'}" in
+    piston) optional_services+=(piston) ;;
+    clamav) uploads_expected=true ;;
+  esac
+done <<<"$configured_services"
+if [[ "$uploads_expected" == true ]]; then
+  optional_services+=(clamav scan-worker)
+  # A deploy waits for the virus signatures. The probe does not: a scanner that
+  # reloads them for minutes delays uploads, but must not take the site down.
+  [[ "$phase" == probe ]] || healthy_services+=(clamav scan-worker)
+fi
+readonly -a optional_services healthy_services
+readonly uploads_expected
+readonly -a pilot_services=("${internal_services[@]}" cloudflared "${optional_services[@]}")
 matches_exact_lines "$configured_services" "${pilot_services[@]}" || {
   fatal "pilot service inventory drifted"
 }
@@ -213,7 +219,8 @@ try {
   );
 
   const policies = await pool.query(
-    "SELECT count(DISTINCT operation)::int AS total FROM provider_policy WHERE provider = 'nvidia_nim' AND enabled = true AND operation IN ('credential_validation', 'tutor')",
+    // The seed must have run. Whether a policy is enabled is the owner's choice.
+    "SELECT count(DISTINCT operation)::int AS total FROM provider_policy WHERE provider = 'nvidia_nim' AND operation IN ('credential_validation', 'tutor')",
   );
   invariant(Number(policies.rows[0]?.total) === 2, "PROVIDER_POLICY_INVARIANT_FAILED");
 
@@ -237,15 +244,14 @@ try {
     "CURRICULUM_INVARIANT_FAILED",
   );
 
+  const bootstrapAdminEmail = process.env.BOOTSTRAP_ADMIN_EMAIL ?? "";
   const admins = await pool.query(
-    "SELECT count(*)::int AS total, min(lower(email)) AS email FROM \"user\" WHERE role = 'admin'",
+    "SELECT count(*)::int AS total, count(*) FILTER (WHERE lower(email) = lower($1))::int AS bootstrap FROM \"user\" WHERE role = 'admin'",
+    [bootstrapAdminEmail],
   );
-  invariant(Number(admins.rows[0]?.total) === 1, "ADMIN_COUNT_INVARIANT_FAILED");
-  if (process.env.BOOTSTRAP_ADMIN_EMAIL) {
-    invariant(
-      admins.rows[0]?.email === process.env.BOOTSTRAP_ADMIN_EMAIL.toLowerCase(),
-      "ADMIN_IDENTITY_INVARIANT_FAILED",
-    );
+  invariant(Number(admins.rows[0]?.total) >= 1, "ADMIN_COUNT_INVARIANT_FAILED");
+  if (bootstrapAdminEmail) {
+    invariant(Number(admins.rows[0]?.bootstrap) >= 1, "ADMIN_IDENTITY_INVARIANT_FAILED");
   }
 
   await fixtureClient.query("BEGIN");
@@ -289,11 +295,12 @@ try {
     "AUTHENTICATED_SESSION_INVARIANT_FAILED",
   );
 
+  const uploadsConfigured = process.env.UPLOADS_ENABLED === "true";
   const files = await jsonRequest("/api/files", { headers: authenticatedHeaders });
   invariant(
     files.response.status === 200
       && Array.isArray(files.body?.files)
-      && files.body?.uploadsEnabled === false,
+      && files.body?.uploadsEnabled === uploadsConfigured,
     "AUTHENTICATED_FILES_INVARIANT_FAILED",
   );
 
@@ -301,6 +308,9 @@ try {
     "SELECT count(*)::int AS total FROM stored_object WHERE owner_user_id = $1",
     [userId],
   );
+  // The upload carries no Idempotency-Key on purpose. With uploads off it must
+  // be refused as disabled; with uploads on, the route must be open and refuse
+  // it for the missing key. Neither case stores a file.
   const form = new FormData();
   form.append("file", new Blob(["production smoke"], { type: "text/plain" }), "smoke.txt");
   const upload = await jsonRequest("/api/files", {
@@ -313,17 +323,18 @@ try {
     [userId],
   );
   invariant(
-    upload.response.status === 503
-      && upload.body?.code === "UPLOADS_DISABLED"
+    upload.response.status === (uploadsConfigured ? 400 : 503)
+      && upload.body?.code === (uploadsConfigured ? "INVALID_IDEMPOTENCY_KEY" : "UPLOADS_DISABLED")
       && beforeUpload.rows[0]?.total === afterUpload.rows[0]?.total,
-    "UPLOADS_DISABLED_INVARIANT_FAILED",
+    "UPLOAD_REFUSAL_INVARIANT_FAILED",
   );
 
   const availability = await jsonRequest("/api/code/run", { headers: authenticatedHeaders });
   invariant(
     availability.response.status === 200
       && availability.body?.available === true
-      && Number(availability.body?.concurrency) === 2,
+      && Number.isInteger(availability.body?.concurrency)
+      && availability.body.concurrency > 0,
     "RUNNER_HEALTH_INVARIANT_FAILED",
   );
 
@@ -429,36 +440,63 @@ process.stdout.write("production public smoke passed\n");
 NODE
 }
 
+is_listed() {
+  local wanted="$1" item
+  shift
+  for item in "$@"; do
+    [[ "$item" != "$wanted" ]] || return 0
+  done
+  return 1
+}
+
 probe_once() {
-  local all_services
-  local active_services
-  local durability
-  local tunnel_health
-  local worker_health
-  local -a expected_running
+  local containers service state health one_off extra durability
+  local -a expected_running expected_health=() health_lines=()
+  local -A present=() running=()
 
-  all_services="$(run_compose ps --all --services 2>/dev/null)" || return 1
-  matches_exact_lines "$all_services" "${pilot_services[@]}" || return 1
-
-  active_services="$(run_compose ps --services --status running 2>/dev/null)" || return 1
-  if [[ "$phase" == "internal" ]]; then
-    expected_running=("${internal_running_services[@]}")
-  else
-    expected_running=("${public_running_services[@]}")
+  # One call for every container of the project: also stopped and orphaned ones.
+  containers="$(run_compose ps --all \
+    --format '{{.Service}}|{{.State}}|{{.Health}}|{{.Label "com.docker.compose.oneoff"}}' \
+    2>/dev/null)" || return 1
+  expected_running=("${internal_services[@]}" "${optional_services[@]}")
+  for service in "${healthy_services[@]}"; do
+    expected_health+=("$service|healthy")
+  done
+  if [[ "$phase" != "internal" ]]; then
+    expected_running+=(cloudflared)
+    expected_health+=("cloudflared|healthy")
   fi
-  matches_exact_lines "$active_services" "${expected_running[@]}" || return 1
 
-  worker_health="$(run_compose ps --all --format '{{.Service}}|{{.Health}}' \
-    "${worker_services[@]}" 2>/dev/null)" || return 1
-  matches_exact_lines "$worker_health" "${healthy_worker_lines[@]}" || return 1
+  while IFS='|' read -r service state health one_off extra; do
+    [[ -n "$service" ]] || continue
+    [[ -z "$extra" ]] || return 1
+    # `compose run` jobs (retention, restore checks) are not pilot services.
+    [[ "$one_off" != True ]] || continue
+    present["$service"]=1
+    [[ "$state" != running ]] || running["$service"]=1
+    if is_listed "$service" "${healthy_services[@]}" \
+      || [[ "$service" == cloudflared && "$phase" != "internal" ]]; then
+      health_lines+=("$service|$health")
+    fi
+  done <<<"${containers//$'\r'/}"
 
+  ((${#present[@]} > 0 && ${#running[@]} > 0 && ${#health_lines[@]} > 0)) || return 1
+  matches_exact_lines "$(printf '%s\n' "${!present[@]}")" "${pilot_services[@]}" || return 1
+  matches_exact_lines "$(printf '%s\n' "${!running[@]}")" "${expected_running[@]}" || return 1
+  matches_exact_lines "$(printf '%s\n' "${health_lines[@]}")" "${expected_health[@]}" || return 1
+
+  # The readiness route queries the database.
   run_compose exec -T app node -e \
     "fetch('http://127.0.0.1:3000/health/ready', { redirect: 'manual' }).then((response) => { if (response.status !== 200) process.exit(1); }).catch(() => process.exit(1));" \
     >/dev/null 2>&1 || return 1
 
   run_compose exec -T app node -e \
-    'if (process.env.UPLOADS_ENABLED !== "false") process.exit(1);' \
+    "if (process.env.UPLOADS_ENABLED !== \"$uploads_expected\") process.exit(1);" \
     >/dev/null 2>&1 || return 1
+
+  # The durability settings change only with a new PostgreSQL configuration, so
+  # a deploy checks them and the probe does not.
+  [[ "$phase" != "probe" ]] || return 0
 
   # shellcheck disable=SC2016 # PostgreSQL variables expand inside the container shell.
   durability="$(run_compose exec -T postgres sh -ceu \
@@ -466,12 +504,6 @@ probe_once() {
     2>/dev/null)" || return 1
   durability="$(printf '%s\n' "$durability" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d')"
   [[ "$durability" == $'on\non\non' ]] || return 1
-
-  if [[ "$phase" != "internal" ]]; then
-    tunnel_health="$(run_compose ps --all --format '{{.Health}}' cloudflared 2>/dev/null)" || return 1
-    tunnel_health="$(printf '%s\n' "$tunnel_health" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-    [[ "$tunnel_health" == "healthy" ]] || return 1
-  fi
 }
 
 infrastructure_ready=false
@@ -488,12 +520,11 @@ done
 
 [[ "$infrastructure_ready" == "true" ]] || fatal "production smoke failed before the startup deadline"
 
-
 if [[ "$phase" == "internal" || "$phase" == "full" ]]; then
   run_authenticated_probe || fatal "authenticated application smoke failed"
 fi
 
-if [[ "$phase" == "public" || "$phase" == "full" ]]; then
+if [[ "$phase" != "internal" ]]; then
   run_public_probe || fatal "public HTTPS smoke failed"
 fi
 

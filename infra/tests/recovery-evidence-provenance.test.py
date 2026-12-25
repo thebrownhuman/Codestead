@@ -127,73 +127,9 @@ def container_inspection(service: str) -> bytes:
 
 
 def firewall_json() -> bytes:
-    return json.dumps(
-        {
-            "nftables": [
-                {"metainfo": {"json_schema_version": 1, "version": "1.0.9"}},
-                {"table": {"family": "inet", "handle": 1, "name": "codestead_runner"}},
-                {
-                    "chain": {
-                        "family": "inet", "handle": 1, "hook": "forward", "name": "forward",
-                        "policy": "accept", "prio": 10, "table": "codestead_runner", "type": "filter",
-                    }
-                },
-                {
-                    "rule": {
-                        "chain": "forward", "family": "inet", "handle": 2, "table": "codestead_runner",
-                        "expr": [
-                            {"match": {"left": {"meta": {"key": "iifname"}}, "op": "==", "right": "cdst-run0"}},
-                            {"match": {"left": {"payload": {"field": "saddr", "protocol": "ip"}}, "op": "==", "right": "172.29.40.2"}},
-                            {"match": {"left": {"payload": {"field": "daddr", "protocol": "ip"}}, "op": "==", "right": "192.168.122.12"}},
-                            {"match": {"left": {"payload": {"field": "dport", "protocol": "tcp"}}, "op": "==", "right": 4100}},
-                            {"accept": None},
-                        ],
-                    }
-                },
-                {
-                    "rule": {
-                        "chain": "forward", "family": "inet", "handle": 3, "table": "codestead_runner",
-                        "expr": [
-                            {"match": {"left": {"meta": {"key": "iifname"}}, "op": "==", "right": "cdst-run0"}},
-                            {"drop": None},
-                        ],
-                    }
-                },
-                {
-                    "rule": {
-                        "chain": "forward", "family": "inet", "handle": 4, "table": "codestead_runner",
-                        "expr": [
-                            {"match": {"left": {"payload": {"field": "daddr", "protocol": "ip"}}, "op": "==", "right": "192.168.122.12"}},
-                            {"match": {"left": {"payload": {"field": "dport", "protocol": "tcp"}}, "op": "==", "right": 4100}},
-                            {"drop": None},
-                        ],
-                    }
-                },
-                {
-                    "rule": {
-                        "chain": "forward", "family": "inet", "handle": 5, "table": "codestead_runner",
-                        "expr": [
-                            {"match": {"left": {"meta": {"key": "oifname"}}, "op": "==", "right": "virbr0"}},
-                            {"match": {"left": {"meta": {"key": "l4proto"}}, "op": "==", "right": "tcp"}},
-                            {"match": {"left": {"payload": {"field": "dport", "protocol": "tcp"}}, "op": "==", "right": 4100}},
-                            {"drop": None},
-                        ],
-                    }
-                },
-                {
-                    "rule": {
-                        "chain": "forward", "family": "inet", "handle": 6, "table": "codestead_runner",
-                        "expr": [
-                            {"match": {"left": {"ct": {"key": "state"}}, "op": "in", "right": ["established", "related"]}},
-                            {"accept": None},
-                        ],
-                    }
-                },
-            ]
-        },
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode("ascii") + b"\n"
+    # Recorded from `nft --json list table inet codestead_runner` (nftables 1.0.9);
+    # runner-firewall.test.sh checks the live output with the same function.
+    return (Path(__file__).resolve().parent / "fixtures/host-runner-ruleset.json").read_bytes()
 
 
 class ActiveReleaseTests(unittest.TestCase):
@@ -264,7 +200,7 @@ class ManagedInventoryTests(unittest.TestCase):
 class FirewallEvidenceTests(unittest.TestCase):
     def test_exact_active_host_policy_is_accepted(self) -> None:
         canonical = helper.validate_firewall_rules(firewall_json())
-        self.assertEqual(canonical["ruleCount"], 5)
+        self.assertEqual(canonical["ruleCount"], 14)
 
     def assert_firewall_rejected(self, value: dict[str, object]) -> None:
         with self.assertRaises(helper.ContractError):
@@ -274,17 +210,17 @@ class FirewallEvidenceTests(unittest.TestCase):
 
     def test_missing_exact_source_allow_is_rejected(self) -> None:
         value = json.loads(firewall_json())
-        del value["nftables"][3]
+        del value["nftables"][5]
         self.assert_firewall_rejected(value)
 
     def test_missing_same_interface_drop_is_rejected(self) -> None:
         value = json.loads(firewall_json())
-        del value["nftables"][4]
+        del value["nftables"][6]
         self.assert_firewall_rejected(value)
 
     def test_broad_runner_egress_source_is_rejected(self) -> None:
         value = json.loads(firewall_json())
-        value["nftables"][3]["rule"]["expr"][1]["match"]["right"] = {
+        value["nftables"][5]["rule"]["expr"][1]["match"]["right"] = {
             "prefix": {"addr": "172.29.40.0", "len": 24}
         }
         self.assert_firewall_rejected(value)
@@ -292,6 +228,18 @@ class FirewallEvidenceTests(unittest.TestCase):
     def test_reordered_rules_are_rejected(self) -> None:
         value = json.loads(firewall_json())
         value["nftables"][-1], value["nftables"][-2] = value["nftables"][-2], value["nftables"][-1]
+        self.assert_firewall_rejected(value)
+
+    def test_open_or_missing_runner_input_is_rejected(self) -> None:
+        for index, entry in enumerate(json.loads(firewall_json())["nftables"]):
+            if entry.get("rule", {}).get("chain") not in {"input", "from_runner"}:
+                continue
+            with self.subTest(rule=entry["rule"]["handle"]):
+                value = json.loads(firewall_json())
+                del value["nftables"][index]
+                self.assert_firewall_rejected(value)
+        value = json.loads(firewall_json())
+        value["nftables"][-1]["rule"]["expr"] = [{"accept": None}]
         self.assert_firewall_rejected(value)
 
     def test_extra_rule_is_rejected(self) -> None:

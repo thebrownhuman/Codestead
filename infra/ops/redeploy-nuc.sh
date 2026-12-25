@@ -353,6 +353,8 @@ fi
 [[ -f "$compose_env_file" ]] || fatal "compose env file not found: $compose_env_file"
 backup_file="${compose_env_file}.bak-$(date -u +%Y%m%dT%H%M%SZ)"
 run cp -a "$compose_env_file" "$backup_file"
+# validate-runtime.sh accepts only 0640, also for the file a rollback restores.
+run chmod 0640 "$backup_file"
 echo "compose env backed up to: $backup_file"
 
 if [[ "$dry_run" == true ]]; then
@@ -397,7 +399,7 @@ else
     fatal "refusing to apply compose.env: an unexpected (non-image) line would change"
   fi
 
-  install -m 0600 "$new_env" "$compose_env_file"
+  install -m 0640 "$new_env" "$compose_env_file"
   rm -f "$new_env" "$extraction_temp"
   trap - EXIT
   echo "compose.env updated: 7 APP_*_IMAGE lines replaced, all other lines unchanged"

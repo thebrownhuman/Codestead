@@ -624,7 +624,7 @@ expect_directive \
   "$compose_unit" \
   Service \
   ExecStop \
-  '/usr/bin/env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin DOCKER_CONFIG=/nonexistent DOCKER_HOST=unix:///var/run/docker.sock COMPOSE_PROJECT_NAME=learncoding COMPOSE_PROFILES= /usr/bin/docker compose --project-name learncoding --env-file /etc/learncoding/compose.env -f /opt/learncoding/compose.yaml down --remove-orphans' \
+  '/usr/bin/env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin DOCKER_CONFIG=/nonexistent DOCKER_HOST=unix:///var/run/docker.sock COMPOSE_PROJECT_NAME=learncoding COMPOSE_PROFILES=uploads,piston /usr/bin/docker compose --project-name learncoding --env-file /etc/learncoding/compose.env -f /opt/learncoding/compose.yaml down --remove-orphans' \
   'Compose stop must preserve durable volumes and ignore hostile inherited Docker or Compose authority'
 expect_directive "$compose_unit" Service Type oneshot 'Compose unit must remain Type=oneshot'
 expect_directive "$compose_unit" Service RemainAfterExit yes 'Compose unit must remain active after startup'

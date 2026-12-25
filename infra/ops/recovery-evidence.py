@@ -395,56 +395,76 @@ def validate_firewall_rules(raw: bytes) -> dict[str, object]:
     tables = [entry["table"] for entry in objects if set(entry) == {"table"} and isinstance(entry["table"], dict)]
     chains = [entry["chain"] for entry in objects if set(entry) == {"chain"} and isinstance(entry["chain"], dict)]
     rules = [entry["rule"] for entry in objects if set(entry) == {"rule"} and isinstance(entry["rule"], dict)]
-    if len(tables) != 1 or len(chains) != 1 or len(rules) != 5 or len(objects) != 7:
+    if len(tables) != 1 or len(chains) != 3 or len(rules) != 14 or len(objects) != 18:
         raise ContractError("active firewall object inventory drifted")
+    identity = {"family": "inet", "table": "codestead_runner"}
     table = {key: value for key, value in tables[0].items() if key != "handle"}
-    chain = {key: value for key, value in chains[0].items() if key != "handle"}
     if table != {"family": "inet", "name": "codestead_runner"}:
         raise ContractError("active firewall table identity drifted")
-    if chain != {
-        "family": "inet",
-        "hook": "forward",
-        "name": "forward",
-        "policy": "accept",
-        "prio": 10,
-        "table": "codestead_runner",
-        "type": "filter",
-    }:
+    hook = {**identity, "policy": "accept", "prio": 10, "type": "filter"}
+    if [{key: value for key, value in chain.items() if key != "handle"} for chain in chains] != [
+        {**hook, "hook": "forward", "name": "forward"},
+        {**hook, "hook": "input", "name": "input"},
+        {**identity, "name": "from_runner"},
+    ]:
         raise ContractError("active firewall chain identity drifted")
-    expected_expressions = [
-        [
-            _match(_meta("iifname"), "cdst-run0"),
-            _match(_payload("ip", "saddr"), "172.29.40.2"),
-            _match(_payload("ip", "daddr"), "192.168.122.12"),
-            _match(_payload("tcp", "dport"), 4100),
-            {"accept": None},
-        ],
-        [
-            _match(_meta("iifname"), "cdst-run0"),
-            {"drop": None},
-        ],
-        [
-            _match(_payload("ip", "daddr"), "192.168.122.12"),
-            _match(_payload("tcp", "dport"), 4100),
-            {"drop": None},
-        ],
-        [
-            _match(_meta("oifname"), "virbr0"),
-            _match(_meta("l4proto"), "tcp"),
-            _match(_payload("tcp", "dport"), 4100),
-            {"drop": None},
-        ],
-        [
-            _match({"ct": {"key": "state"}}, ["established", "related"], operation="in"),
-            {"accept": None},
-        ],
+    from_virbr0 = _match(_meta("iifname"), "virbr0")
+    from_runner_mac = _match(_payload("ether", "saddr"), RUNNER_MAC)
+    from_runner_address = _match(_payload("ip", "saddr"), "192.168.122.12")
+    published_port = [
+        _match({"ct": {"key": "direction"}}, "original"),
+        _match({"ct": {"key": "status"}}, "dnat", operation="in"),
+        {"drop": None},
     ]
-    for rule, expected in zip(rules, expected_expressions, strict=True):
-        identity = {key: value for key, value in rule.items() if key != "handle" and key != "expr"}
-        if identity != {"chain": "forward", "family": "inet", "table": "codestead_runner"} or rule.get("expr") != expected:
+    established = _match({"ct": {"key": "state"}}, ["established", "related"], operation="in")
+    to_bridge_address = _match(_payload("ip", "daddr"), "192.168.122.1")
+    expected_rules = [
+        (
+            "forward",
+            [
+                _match(_meta("iifname"), "cdst-run0"),
+                _match(_payload("ip", "saddr"), "172.29.40.2"),
+                _match(_payload("ip", "daddr"), "192.168.122.12"),
+                _match(_payload("tcp", "dport"), 4100),
+                {"accept": None},
+            ],
+        ),
+        ("forward", [_match(_meta("iifname"), "cdst-run0"), {"drop": None}]),
+        (
+            "forward",
+            [
+                _match(_payload("ip", "daddr"), "192.168.122.12"),
+                _match(_payload("tcp", "dport"), 4100),
+                {"drop": None},
+            ],
+        ),
+        (
+            "forward",
+            [_match(_meta("oifname"), "virbr0"), _match(_payload("tcp", "dport"), 4100), {"drop": None}],
+        ),
+        ("forward", [from_virbr0, from_runner_mac, *published_port]),
+        ("forward", [from_virbr0, from_runner_address, *published_port]),
+        ("forward", [established, {"accept": None}]),
+        ("input", [from_virbr0, from_runner_mac, {"jump": {"target": "from_runner"}}]),
+        ("input", [from_virbr0, from_runner_address, {"jump": {"target": "from_runner"}}]),
+        ("from_runner", [_match({"ct": {"key": "direction"}}, "reply"), established, {"accept": None}]),
+        (
+            "from_runner",
+            [_match(_payload("udp", "sport"), 68), _match(_payload("udp", "dport"), 67), {"accept": None}],
+        ),
+        ("from_runner", [to_bridge_address, _match(_payload("udp", "dport"), 53), {"accept": None}]),
+        ("from_runner", [to_bridge_address, _match(_payload("tcp", "dport"), 53), {"accept": None}]),
+        ("from_runner", [{"drop": None}]),
+    ]
+    for rule, (chain_name, expression) in zip(rules, expected_rules, strict=True):
+        if {key: value for key, value in rule.items() if key != "handle"} != {
+            **identity,
+            "chain": chain_name,
+            "expr": expression,
+        }:
             raise ContractError("active firewall rule identity or ordering drifted")
-    canonical = json.dumps(expected_expressions, separators=(",", ":"), sort_keys=True).encode("ascii")
-    return {"policySha256": hashlib.sha256(canonical).hexdigest(), "ruleCount": 5}
+    canonical = json.dumps(expected_rules, separators=(",", ":"), sort_keys=True).encode("ascii")
+    return {"policySha256": hashlib.sha256(canonical).hexdigest(), "ruleCount": len(expected_rules)}
 
 
 def validate_pre_pair(
