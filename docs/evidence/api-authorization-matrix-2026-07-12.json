@@ -59,7 +59,7 @@
       "file": "src/app/api/exams/_lib/service.ts",
       "purpose": "exam sessions and answers",
       "anchors": 4,
-      "sourceSha256": "7daa748e5729efd71ffd2ccf7d776444bf203a4e9b560e8ef39965342e4aa646"
+      "sourceSha256": "87c865375cd8b023d0315d9471cad54b6649da8b4eee61dfde929ec044bea8a4"
     },
     {
       "file": "src/lib/learning-service/drizzle-store.ts",

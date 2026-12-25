@@ -30,3 +30,37 @@ grep -qx 'ExecStart=/usr/bin/bash /opt/learncoding/infra/ops/check-postgres.sh' 
 grep -qx 'Unit=learncoding-postgres-check.service' "$timer" || fail "timer unit wrong"
 grep -qx 'WantedBy=timers.target' "$timer" || fail "timer not installable"
 grep -q 'learncoding-postgres-check.timer' "$repo_root/docs/runbooks/logs-and-monitoring.md" || fail "runbook missing postgres alert"
+
+# The check runs every two minutes, so a long outage must not send an alert each time.
+alert_unit="$repo_root/infra/systemd/learncoding-alert@.service"
+grep -qx 'RuntimeDirectory=learncoding-alert' "$alert_unit" || fail "alert unit has no place to remember sent alerts"
+grep -qx 'RuntimeDirectoryPreserve=yes' "$alert_unit" || fail "alert unit forgets sent alerts when it stops"
+cat >"$work/hook" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$3" >>"$HOOK_CALLS"
+exit "${HOOK_EXIT:-0}"
+STUB
+cat >"$work/logger" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$LOGGER_CALLS"
+STUB
+chmod 0755 "$work/hook" "$work/logger"
+printf 'ALERT_HOOK=%s\n' "$work/hook" >"$work/backup.env"
+mkdir "$work/run"
+export HOOK_CALLS="$work/hook-calls" LOGGER_CALLS="$work/logger-calls" ALERT_BACKUP_ENV="$work/backup.env"
+raise() { PATH="$work:$PATH" RUNTIME_DIRECTORY="$work/run" bash "$repo_root/infra/ops/alert.sh" "$1" 2>/dev/null; }
+hook_calls() { [[ "$(wc -l <"$HOOK_CALLS")" -eq "$1" ]] || fail "$2"; }
+
+HOOK_EXIT=1 raise learncoding-postgres-check.service
+raise learncoding-postgres-check.service
+hook_calls 2 "an alert the hook could not send was not tried again"
+raise learncoding-postgres-check.service
+hook_calls 2 "the same failing unit alerted twice within an hour"
+[[ "$(grep -c 'systemd unit failed: learncoding-postgres-check.service' "$LOGGER_CALLS")" -eq 3 ]] || fail "a failure is missing from the journal"
+raise learncoding-compose.service
+hook_calls 3 "one failing unit hid another"
+touch -d '61 minutes ago' "$work/run/learncoding-postgres-check.service"
+raise learncoding-postgres-check.service
+hook_calls 4 "a unit that still fails after an hour did not alert again"
+PATH="$work:$PATH" bash "$repo_root/infra/ops/alert.sh" learncoding-compose.service 2>/dev/null
+hook_calls 5 "an older installed unit without the directory lost its alert"

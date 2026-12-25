@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 
 import { pool } from "@/lib/db/client";
+import { retryOnConflict } from "@/lib/db/postgres-errors";
 import { userAuthorityLockKey } from "@/lib/security/user-authority-lock";
 
 import {
@@ -276,7 +277,11 @@ async function reconcileDecision(
   return { ...result, replayed: false };
 }
 
-async function inSerializableTransaction<T>(work: (client: PoolClient) => Promise<T>) {
+function inSerializableTransaction<T>(work: (client: PoolClient) => Promise<T>) {
+  return retryOnConflict(() => serializableTransaction(work));
+}
+
+async function serializableTransaction<T>(work: (client: PoolClient) => Promise<T>) {
   const client = await pool.connect();
   try {
     await client.query("begin isolation level serializable");

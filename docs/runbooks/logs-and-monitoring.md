@@ -50,7 +50,7 @@ On the runner VM, query only its unit and Docker daemon logs. The runner should 
 
 ## PostgreSQL down alert
 
-`learncoding-postgres-check.timer` runs `infra/ops/check-postgres.sh` every two minutes (first run five minutes after boot). The script runs `pg_isready` inside the `postgres` Compose container with a 20-second deadline. When PostgreSQL does not accept connections, or the container is missing or stopped, the unit fails, logs `postgres_down` to journald (tag `learncoding-postgres-check`), and its `OnFailure=` hook runs `learncoding-alert@learncoding-postgres-check.service.service`. That uses the normal alert path below: journald tag `learncoding-alert` plus `/etc/learncoding/alert-hook` (`critical service_failed ...`) when installed. It fires every two minutes while the database stays down. It reads no secrets and prints no database values.
+`learncoding-postgres-check.timer` runs `infra/ops/check-postgres.sh` every two minutes (first run five minutes after boot). The script runs `pg_isready` inside the `postgres` Compose container with a 20-second deadline. When PostgreSQL does not accept connections, or the container is missing or stopped, the unit fails, logs `postgres_down` to journald (tag `learncoding-postgres-check`), and its `OnFailure=` hook runs `learncoding-alert@learncoding-postgres-check.service.service`. That uses the normal alert path below: journald tag `learncoding-alert` plus `/etc/learncoding/alert-hook` (`critical service_failed ...`) when installed. The hook is called at once and then at most once an hour while the database stays down; the journal gets a line every two minutes. It reads no secrets and prints no database values.
 
 NUC install (after the release tree containing these files is at `/opt/learncoding`):
 
@@ -83,7 +83,7 @@ sudo sed -n '1,15p' /mnt/learncoding-backups/state/offsite-retention-last-report
 
 After each quarterly isolated restore, run the recovery-evidence verifier documented in the backup runbook. Alert on a missing or non-passing `recovery-evidence-verification.txt`; do not infer recovery readiness from archive presence alone.
 
-The default alert destination is journald. A root-owned executable `/etc/learncoding/alert-hook` may deliver a notification. Its contract is three arguments: severity, stable event name, and a short message containing no secrets or learner data. The hook must set its own timeouts and must not attach logs, databases, mail files, or backup archives.
+The default alert destination is journald. A root-owned executable `/etc/learncoding/alert-hook` may deliver a notification. Its contract is three arguments: severity, stable event name, and a short message containing no secrets or learner data. While one unit keeps failing, the hook is called at once and then at most once an hour; if a call fails, the next failure tries again. The hook must set its own timeouts and must not attach logs, databases, mail files, or backup archives.
 
 Test it without creating an outage:
 

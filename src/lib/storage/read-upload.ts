@@ -23,7 +23,11 @@ export async function readUpload(request: Request): Promise<{ name: string; byte
     limits: { fileSize: MAX_UPLOAD_BYTES + 1, fieldSize: 64 * 1024 },
   });
   const reader = request.body.getReader();
-  const chunks: Buffer[] = [];
+  // One buffer, sized from the request, so a large file is held once and not
+  // twice while its pieces are joined. It grows if the header was no help.
+  const announced = length !== null && /^\d+$/.test(length) ? Number(length) : 0;
+  let held = Buffer.allocUnsafeSlow(Math.min(Math.max(announced, 64 * 1024), MAX_UPLOAD_BYTES));
+  let kept = false;
   let name: string | undefined;
   let selected = false;
   let failure: Error | undefined;
@@ -40,9 +44,18 @@ export async function readUpload(request: Request): Promise<{ name: string; byte
     file.on("limit", () => { failure ??= new UploadTooLargeError(); });
     file.on("data", (chunk: Buffer) => {
       if (!retain || failure) return;
+      if (size + chunk.length > MAX_UPLOAD_BYTES) {
+        failure = new UploadTooLargeError();
+        return;
+      }
+      if (size + chunk.length > held.length) {
+        const larger = Buffer.allocUnsafeSlow(Math.min(Math.max(held.length * 2, size + chunk.length), MAX_UPLOAD_BYTES));
+        held.copy(larger, 0, 0, size);
+        held.fill(0, 0, size);
+        held = larger;
+      }
+      chunk.copy(held, size);
       size += chunk.length;
-      if (size > MAX_UPLOAD_BYTES) failure = new UploadTooLargeError();
-      else chunks.push(Buffer.from(chunk));
     });
   });
 
@@ -65,13 +78,14 @@ export async function readUpload(request: Request): Promise<{ name: string; byte
     if (failure) throw failure;
     if (name === undefined) return null;
     if (size === 0) throw new UploadTooLargeError();
-    return { name, bytes: Buffer.concat(chunks, size) };
+    kept = true;
+    return { name, bytes: held.subarray(0, size) };
   } catch (error) {
     await reader.cancel().catch(() => {});
     throw error;
   } finally {
     parser.destroy();
     reader.releaseLock();
-    for (const chunk of chunks) chunk.fill(0);
+    if (!kept) held.fill(0, 0, size);
   }
 }

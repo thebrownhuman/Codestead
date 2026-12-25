@@ -195,6 +195,34 @@ describe("lesson workspace interactions", () => {
     expect(screen.getByText(/before-and-after state/i)).toBeInTheDocument();
   });
 
+  it.each(["authored", "blueprint"] as const)("keeps started work when a learner looks at another tab (%s lesson)", async (kind) => {
+    const user = userEvent.setup();
+    render(kind === "authored"
+      ? <LessonWorkspace {...baseProps()} authoredLesson={authoredLesson} />
+      : <LessonWorkspace {...baseProps()} blueprint={blueprint} />);
+    const open = (name: string) => user.click(screen.getByRole("tab", { name }));
+
+    const checkpoint = screen.getByRole("button", { name: "Start checkpoint" });
+    expect(screen.queryByPlaceholderText(/reasoning or code fragment/i)).not.toBeInTheDocument();
+    await open("Quest");
+    expect(checkpoint).toBeInTheDocument();
+    expect(checkpoint).not.toBeVisible();
+    await user.type(screen.getByPlaceholderText(/reasoning or code fragment/i), "Half an answer");
+    await open("Practice");
+    const practice = within(screen.getByRole("tabpanel")).getAllByRole("button")[0]!;
+    await open("Code");
+    const editor = await screen.findByRole("textbox", { name: "Mock code editor" });
+    await open("Lesson");
+    expect(checkpoint).toBeVisible();
+    expect(editor).toBeInTheDocument();
+    expect(editor).not.toBeVisible();
+
+    await open("Practice");
+    expect(practice).toBeVisible();
+    await open("Quest");
+    expect(screen.getByPlaceholderText(/reasoning or code fragment/i)).toHaveValue("Half an answer");
+  });
+
   it("implements the keyboard tab pattern for learning modes", async () => {
     const user = userEvent.setup();
     render(<LessonWorkspace {...baseProps()} authoredLesson={authoredLesson} />);

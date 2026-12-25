@@ -20,6 +20,8 @@ import {
   reconcileMasteryEvidenceReward,
 } from "@/lib/rewards/service";
 import { processRewardReconciliationBatch } from "@/lib/rewards/worker";
+import { userAuthorityLockKey } from "@/lib/security/user-authority-lock";
+import { waitForAdvisoryWaiters } from "./support/advisory-waiters";
 import { resetDisposableIntegrationDatabase } from "./support/reset-disposable-database";
 
 const LEARNER = "reward-ledger-integration-learner";
@@ -250,6 +252,29 @@ describe("append-only reward ledger PostgreSQL contract", () => {
         (select coalesce(sum(xp_delta),0)::text from reward_ledger where user_id = $1) xp
     `, [LEARNER]);
     expect(state.rows[0]).toEqual({ grants: "1", receipts: "2", xp: "20" });
+  });
+
+  it("grants on the first try when grading held the learner lock and changed the attempt meanwhile", async () => {
+    const grading = await pool.connect();
+    let reward: ReturnType<typeof reconcileAttemptReward> | undefined;
+    try {
+      await grading.query("begin");
+      await grading.query("select pg_advisory_xact_lock(hashtext($1))", [userAuthorityLockKey(LEARNER)]);
+      reward = reconcileAttemptReward({
+        userId: LEARNER,
+        attemptId: ATTEMPT_ONE,
+        requestId: "73000000-0000-4000-8000-000000000021",
+        now: new Date("2026-07-06T05:00:00.000Z"),
+      });
+      await waitForAdvisoryWaiters(grading, 1);
+      await grading.query("update attempt set updated_at = now() where id = $1", [ATTEMPT_ONE]);
+      await grading.query("commit");
+      await expect(reward).resolves.toMatchObject({ status: "granted", xpDelta: 20, replayed: false });
+    } finally {
+      await grading.query("rollback").catch(() => undefined);
+      grading.release();
+      await reward?.catch(() => undefined);
+    }
   });
 
   it("appends an exact correction reversal and permits one later replacement grant", async () => {

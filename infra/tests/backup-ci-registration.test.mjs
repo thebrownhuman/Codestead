@@ -1183,15 +1183,35 @@ const setupNodeProjection = [
   "          cache: npm",
 ];
 const dockerSetupProjection = [
-  "      - uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0",
-  "        with:",
-  "          set-host: true",
-  "          daemon-config: |",
-  "            {",
-  '              "features": {',
-  '                "containerd-snapshotter": true',
-  "              }",
+  "      - uses: ./.github/actions/setup-docker",
+];
+const dockerSetupAction = [
+  "name: Set up Docker with containerd image store",
+  "description: Installs Docker and tries once more when the download or start fails.",
+  "runs:",
+  "  using: composite",
+  "  steps:",
+  "    - id: first",
+  "      continue-on-error: true",
+  "      uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0",
+  "      with:",
+  "        set-host: true",
+  "        daemon-config: |",
+  "          {",
+  '            "features": {',
+  '              "containerd-snapshotter": true',
   "            }",
+  "          }",
+  "    - if: steps.first.outcome == 'failure'",
+  "      uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0",
+  "      with:",
+  "        set-host: true",
+  "        daemon-config: |",
+  "          {",
+  '            "features": {',
+  '              "containerd-snapshotter": true',
+  "            }",
+  "          }",
 ];
 // Jobs that only execute the runtime images may reuse archives. curriculum-runtime
 // scans and records the images, so its projection keeps the uncached build.
@@ -1572,6 +1592,7 @@ const reviewedJobContracts = new Map([
       "              - tsconfig.json",
       "            curriculum-paths:",
       "              - .github/workflows/ci.yml",
+      "              - .github/actions/**",
       "              - package.json",
       "              - package-lock.json",
       "              - services/runner/**",
@@ -1581,6 +1602,7 @@ const reviewedJobContracts = new Map([
       "              - docs/evidence/**",
       "            images-paths:",
       "              - .github/workflows/ci.yml",
+      "              - .github/actions/**",
       "              - package.json",
       "              - package-lock.json",
       "              - Dockerfile",
@@ -3414,6 +3436,13 @@ function verifyRegistration(document) {
   runAdversarialSelfTests(normalized);
 }
 
+const dockerSetupActionSource = readFileSync(
+  resolve(repoRoot, ".github", "actions", "setup-docker", "action.yml"),
+  "utf8",
+).replaceAll("\r\n", "\n");
+if (dockerSetupActionSource !== `${dockerSetupAction.join("\n")}\n`) {
+  fail("the shared Docker setup action changed without review");
+}
 verifyRegistration(workflow);
 verifyRegistration(normalizeWorkflow(workflow).replaceAll("\n", "\r\n"));
 validateHarnessHostedRunnerContract(productionE2eHarness);

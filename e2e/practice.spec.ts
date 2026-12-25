@@ -100,8 +100,14 @@ test("reviewed practice persists assistance and renders deterministic remediatio
 
   await page.goto("/courses/git-tooling/skills/git.branches.merge");
   await page.getByRole("tab", { name: "Practice" }).click();
-  await expect(page.getByText(/draft preview items? (?:is|are) intentionally excluded/i)).toBeVisible();
+  await expect(page.getByText(/draft preview items? (?:is|are) intentionally excluded/i).filter({ visible: true })).toHaveCount(1);
   await page.getByRole("button", { name: "Start practice" }).click();
+  await expect(page.getByRole("heading", { name: "Choose the merge direction" })).toBeVisible();
+
+  // A look back at the lesson must not throw away the open question.
+  await page.getByRole("tab", { name: "Lesson" }).click();
+  await expect(page.getByRole("heading", { name: "Choose the merge direction" })).toBeHidden();
+  await page.getByRole("tab", { name: "Practice" }).click();
   await expect(page.getByRole("heading", { name: "Choose the merge direction" })).toBeVisible();
 
   await expect(page.getByText("Start with the branch that is currently checked out.")).toHaveCount(0);

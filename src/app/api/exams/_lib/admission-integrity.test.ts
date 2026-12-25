@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SQL } from "drizzle-orm";
+import { DrizzleQueryError, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import { BLUEPRINT_RESPONSE_KEY } from "@/app/api/exams/_lib/contracts";
@@ -444,5 +444,25 @@ describe("N03: formal attempts bind the learner's enrollment for the assessed ve
     }, now)).rejects.toMatchObject({ code: "EXAM_NOT_FOUND" });
     expect(writes("attempt")[0]?.values).toMatchObject({ kind: "mastery_check", enrollmentId });
     expect(mocks.cancelInteractive).toHaveBeenCalledOnce();
+  });
+
+  it("starts a recheck again when a second click lost the race, and then names the open session", async () => {
+    let locks = 0;
+    state.route = (operation) => {
+      if (operation.kind !== "select") return [];
+      if (operation.table === "exam_session") return [{ sessionId }];
+      if (operation.table !== "exam_mastery_recheck") return [];
+      locks += 1;
+      // 1: read before the transaction, 2: stale snapshot, 3: the retry sees the winner.
+      if (locks === 2) throw new DrizzleQueryError("select for update", [], Object.assign(new Error("concurrent update"), { code: "40001" }));
+      return [{
+        id: recheckId, userId, moduleId, status: locks === 1 ? "available" : "active",
+        dueAt: new Date(now.getTime() - 1), recheckAttemptId: locks === 1 ? null : attemptId, sourceAttemptId,
+      }];
+    };
+    await expect(startMasteryRecheck(userId, recheckId, {
+      moduleId, integrityDisclosureAccepted: true, readinessAcknowledged: true, device,
+    }, now)).rejects.toMatchObject({ code: "MASTERY_RECHECK_ALREADY_STARTED", details: { sessionId } });
+    expect(locks).toBe(3);
   });
 });

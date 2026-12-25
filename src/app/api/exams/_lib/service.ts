@@ -4,7 +4,7 @@ import { and, asc, desc, eq, gt, inArray, lte, notInArray, sql } from "drizzle-o
 
 import { createContentRepository, type CourseModule } from "@/lib/content";
 import { db, type Database } from "@/lib/db/client";
-import { hasPostgresErrorCode } from "@/lib/db/postgres-errors";
+import { retryOnConflict } from "@/lib/db/postgres-errors";
 import {
   appeal,
   appealEvent,
@@ -955,14 +955,7 @@ export async function startExam(
         .where(and(eq(examReexamGrant.id, grantUsed.id), eq(examReexamGrant.status, "available")));
     }
   });
-  for (let serializableAttempt = 0; ; serializableAttempt += 1) {
-    try {
-      await admit();
-      break;
-    } catch (error) {
-      if (!hasPostgresErrorCode(error, "40001") || serializableAttempt >= 2) throw error;
-    }
-  }
+  await retryOnConflict(admit);
   return getExamSession(userId, createdSessionId, now);
 }
 
@@ -1018,7 +1011,7 @@ export async function startMasteryRecheck(
       "MASTERY_RECHECK_PUBLICATION_MISSING",
     );
   }
-  let candidate = buildEquivalentExamForm({
+  const currentForm = buildEquivalentExamForm({
     course: published.course,
     module: published.module,
     catalogVersion: `published:${published.courseVersionId}`,
@@ -1027,7 +1020,7 @@ export async function startMasteryRecheck(
     runtimePinRevision: publishedExamPinRevision(),
   });
   let createdSessionId = "";
-  await db.transaction(async (tx) => {
+  const admit = () => db.transaction(async (tx) => {
     await tx.execute(sql`set transaction isolation level serializable`);
     await lockUserAuthority(tx, userId);
     await cancelPracticeBeforeExam(userId);
@@ -1108,9 +1101,10 @@ export async function startMasteryRecheck(
         "MASTERY_RECHECK_SOURCE_INVALID",
       );
     }
+    let candidate: ExamFormSnapshot;
     let form: ExamFormSnapshot;
     try {
-      candidate = retainEquivalentExamRuntimePins(sourceForm, candidate);
+      candidate = retainEquivalentExamRuntimePins(sourceForm, currentForm);
       form = buildTargetedMasteryRecheckForm({ sourceForm, sourceResult, candidateForm: candidate, now });
     } catch (error) {
       throw new ExamServiceError(
@@ -1189,6 +1183,7 @@ export async function startMasteryRecheck(
       .set({ status: "active", recheckAttemptId: createdAttempt.id, updatedAt: now })
       .where(eq(examMasteryRecheck.id, recheckId));
   });
+  await retryOnConflict(admit);
   return getExamSession(userId, createdSessionId, now);
 }
 
