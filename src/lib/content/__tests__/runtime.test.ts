@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ContentFileError, FileSystemContentLoader } from "../loader";
 import { ContentRepository, createContentRepository } from "../repository";
@@ -82,6 +82,41 @@ describe("content repository", () => {
     expect(createContentRepository({ contentRoot })).not.toBe(
       createContentRepository({ contentRoot }),
     );
+  });
+
+  it("finds every lesson and assessment bank by its skill", async () => {
+    const repository = new ContentRepository({ contentRoot });
+    const { lessons, assessmentBanks } = await repository.getAuthoredContentSet();
+
+    for (const lesson of lessons) {
+      expect(await repository.getAuthoredLesson(lesson.skillId)).toBe(lesson);
+    }
+    expect(await repository.getAuthoredLesson("no.such.skill")).toBeUndefined();
+
+    const skillIds = new Set(assessmentBanks.map((bank) => bank.skillId));
+    for (const skillId of skillIds) {
+      expect(await repository.listAssessmentBanks({ skillId, includeRetired: true })).toEqual(
+        assessmentBanks.filter((bank) => bank.skillId === skillId),
+      );
+    }
+    const [bank] = assessmentBanks;
+    expect(await repository.listAssessmentBanks({ skillId: bank!.skillId, moduleId: "no.such.module" })).toEqual([]);
+    expect(await repository.listAssessmentBanks({ skillId: "no.such.skill" })).toEqual([]);
+    expect(await repository.listAssessmentBanks({ includeRetired: true })).toEqual(assessmentBanks);
+  });
+
+  it("prepares the search text once instead of again for every query", async () => {
+    const repository = new ContentRepository({ contentRoot });
+    const first = await repository.search("recursion", { limit: 5 });
+    expect(first.length).toBeGreaterThan(0);
+    const normalize = vi.spyOn(String.prototype, "normalize");
+    try {
+      expect(await repository.search("recursion", { limit: 5 })).toEqual(first);
+      // Only the query itself still needs preparing.
+      expect(normalize.mock.calls.length).toBeLessThanOrEqual(2);
+    } finally {
+      normalize.mockRestore();
+    }
   });
 
   it("provides catalog-ordered list and lookup APIs", async () => {

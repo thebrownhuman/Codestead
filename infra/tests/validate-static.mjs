@@ -600,9 +600,9 @@ expect(
     /CMD \["node", "--import", "tsx", "\/app\/scripts\/seed-platform\.ts"\]/.test(operationsStage),
   "operations image must include curriculum content plus the bootstrap, verifier import closure, and seed scripts",
 );
-expect(/FROM worker AS scanner-worker/.test(dockerfile) && /scripts\/scan-uploads\.ts/.test(dockerfile), "scanner worker image target is required");
-expect(/scripts\/process-file-erasures\.ts/.test(dockerfile), "generic worker image must ship the dedicated file-erasure worker");
-expect(/FROM worker AS regrade-worker/.test(dockerfile) && /scripts\/process-assessment-regrades\.ts/.test(dockerfile), "assessment regrade worker image target is required");
+expect(/FROM worker AS scanner-worker/.test(dockerfile) && /dist\/workers\/scan-uploads\.mjs/.test(dockerfile), "scanner worker image target is required");
+expect(/dist\/workers\/process-file-erasures\.mjs/.test(dockerfile), "generic worker image must ship the dedicated file-erasure worker");
+expect(/FROM worker AS regrade-worker/.test(dockerfile) && /dist\/workers\/process-assessment-regrades\.mjs/.test(dockerfile), "assessment regrade worker image target is required");
 expect(/FROM final-base AS worker[\s\S]*?scripts\/data-lifecycle\.ts/.test(dockerfile), "worker image must retain the lifecycle operations entrypoint");
 expect(
   /lifecycle:[\s\S]*?image: \$\{APP_OPERATIONS_IMAGE:\?[^}\n]+\}[\s\S]*?target: operations[\s\S]*?data-lifecycle\.ts/.test(compose),
@@ -736,7 +736,7 @@ expect(
 const fileErasureWorkerService = composeService("file-erasure-worker");
 expect(
   /target: worker/.test(fileErasureWorkerService) &&
-    /process-file-erasures\.ts/.test(fileErasureWorkerService) &&
+    /dist\/workers\/process-file-erasures\.mjs/.test(fileErasureWorkerService) &&
     /WORKER_HEALTH_ID: file-erasure-worker/.test(fileErasureWorkerService),
   "dedicated always-on file-erasure worker and health identity are required",
 );
@@ -750,7 +750,7 @@ expect(/^  regrade-worker:/m.test(compose), "dedicated assessment regrade worker
 expect(/regrade-worker:[\s\S]*?target: regrade-worker[\s\S]*?PISTON_URL: http:\/\/piston:2000[\s\S]*?REGRADE_BATCH_SIZE: \$\{REGRADE_BATCH_SIZE:-2\}/.test(compose), "regrade worker must use the dedicated target, Piston, and two-job batch cap");
 expect(/regrade-worker:[\s\S]*?networks:[\s\S]*?data:[\s\S]*?piston:/.test(compose), "regrade worker must have only database and piston network paths");
 expect(/^  practice-runner-recovery-worker:/m.test(compose), "dedicated stale practice runner recovery is required");
-expect(/practice-runner-recovery-worker:[\s\S]*?process-practice-runner-recoveries\.ts[\s\S]*?PISTON_URL: http:\/\/piston:2000[\s\S]*?PRACTICE_RECOVERY_BATCH_SIZE: \$\{PRACTICE_RECOVERY_BATCH_SIZE:-2\}/.test(compose), "practice recovery must use the exact-request worker, Piston, and bounded batch");
+expect(/practice-runner-recovery-worker:[\s\S]*?process-practice-runner-recoveries\.mjs[\s\S]*?PISTON_URL: http:\/\/piston:2000[\s\S]*?PRACTICE_RECOVERY_BATCH_SIZE: \$\{PRACTICE_RECOVERY_BATCH_SIZE:-2\}/.test(compose), "practice recovery must use the exact-request worker, Piston, and bounded batch");
 expect(/scanner:\s*\n\s*driver: bridge\s*\n\s*internal: true/.test(compose), "scanner transport network must be internal");
 expect(/clamav-signatures:\s*$/m.test(compose), "ClamAV signatures need a persistent cache volume");
 expect((compose.match(/read_only: true/g) ?? []).length >= 1, "hardened services must use read-only roots");

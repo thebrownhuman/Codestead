@@ -3,7 +3,7 @@ import { hostname } from "node:os";
 
 import { pool } from "../src/lib/db/client";
 import { processProjectReviewCorrectionBatch } from "../src/lib/projects/review-correction-service";
-import { runWorkerLoop } from "../src/lib/worker-loop";
+import { logWorkerBatch, runWorkerLoop } from "../src/lib/worker-loop";
 import { createWorkerHealthReporter } from "./lib/worker-health";
 
 let healthReporter: ReturnType<typeof createWorkerHealthReporter> | undefined;
@@ -33,7 +33,7 @@ async function main() {
     pollMs: pollSeconds * 1_000,
     runBatch: async () => {
       const report = await processProjectReviewCorrectionBatch({ workerId, limit: batchSize });
-      console.info(JSON.stringify({ event: "project_review_correction.batch", ...report }));
+      logWorkerBatch("project_review_correction.batch", report, { always: once });
       reporter.success();
       return report;
     },

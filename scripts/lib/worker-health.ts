@@ -112,6 +112,7 @@ export function createWorkerHealthReporter(options: ReporterOptions) {
   let sequence = 0;
   let lastSuccessAt: string | null = null;
   let consecutiveFailures = 0;
+  let healthyLogged = false;
 
   const publish = (state: WorkerHealthState, observedAt: string) => {
     const record: WorkerHealthRecord = {
@@ -143,14 +144,18 @@ export function createWorkerHealthReporter(options: ReporterOptions) {
       lastSuccessAt = observedAt;
       consecutiveFailures = 0;
       const record = publish("healthy", observedAt);
-      log(JSON.stringify({ event: "worker.success", worker: options.worker, pid, sequence }));
-      log(JSON.stringify({ event: "worker.heartbeat", worker: options.worker, pid, sequence }));
+      // The record carries every heartbeat; the log only says when health changed.
+      if (!healthyLogged) {
+        log(JSON.stringify({ event: "worker.success", worker: options.worker, pid, sequence }));
+      }
+      healthyLogged = true;
       return record;
     },
     retry(error: unknown) {
       const observedAt = now().toISOString();
       sequence += 1;
       consecutiveFailures += 1;
+      healthyLogged = false;
       const record = publish("retrying", observedAt);
       log(JSON.stringify({
         event: "worker.retry",

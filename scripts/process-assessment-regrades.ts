@@ -3,7 +3,7 @@ import { hostname } from "node:os";
 import { processAssessmentMasteryProjectionRepairBatch } from "../src/lib/assessment-corrections/mastery-repair";
 import { processAssessmentRegradeBatch } from "../src/lib/assessment-corrections/worker";
 import { pool } from "../src/lib/db/client";
-import { runWorkerLoop } from "../src/lib/worker-loop";
+import { logWorkerBatch, runWorkerLoop } from "../src/lib/worker-loop";
 import { createWorkerHealthReporter } from "./lib/worker-health";
 
 let healthReporter: ReturnType<typeof createWorkerHealthReporter> | undefined;
@@ -27,8 +27,7 @@ async function main() {
     runBatch: async () => {
       const report = await processAssessmentRegradeBatch({ workerId, limit: batchSize });
       const masteryRepairs = await processAssessmentMasteryProjectionRepairBatch({ limit: 20 });
-      console.info(JSON.stringify({
-        event: "assessment_regrade.batch",
+      logWorkerBatch("assessment_regrade.batch", {
         processed: report.processed,
         succeeded: report.succeeded,
         failed: report.failed,
@@ -37,7 +36,7 @@ async function main() {
           applied: masteryRepairs.applied,
           unresolved: masteryRepairs.unresolved,
         },
-      }));
+      }, { always: once });
       reporter.success();
       return report;
     },

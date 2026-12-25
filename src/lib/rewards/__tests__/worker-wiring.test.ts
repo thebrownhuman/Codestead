@@ -11,8 +11,8 @@ describe("reward worker production wiring", () => {
   it("ships the reconciliation poller in the non-application worker image", () => {
     const dockerfile = source("Dockerfile");
     expect(dockerfile).toContain("FROM final-base AS worker");
-    expect(dockerfile).toContain("scripts/process-rewards.ts ./scripts/process-rewards.ts");
-    expect(dockerfile.indexOf("scripts/process-rewards.ts")).toBeLessThan(
+    expect(dockerfile).toContain("/app/dist/workers/process-rewards.mjs");
+    expect(dockerfile.indexOf("/app/dist/workers/process-rewards.mjs")).toBeLessThan(
       dockerfile.indexOf("FROM final-base AS runtime"),
     );
   });
@@ -25,7 +25,7 @@ describe("reward worker production wiring", () => {
     expect(end).toBeGreaterThan(start);
     const service = compose.slice(start, end);
     for (const required of [
-      'command: ["node", "--import", "tsx", "/app/scripts/process-rewards.ts"]',
+      'command: ["node", "--enable-source-maps", "/app/dist/workers/process-rewards.mjs"]',
       "restart: unless-stopped",
       "REWARD_POLL_SECONDS: ${REWARD_POLL_SECONDS:-5}",
       "REWARD_BATCH_SIZE: ${REWARD_BATCH_SIZE:-20}",

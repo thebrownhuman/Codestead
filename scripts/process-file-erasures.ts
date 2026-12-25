@@ -2,6 +2,7 @@ import path from "node:path";
 
 import { pool } from "../src/lib/db/client";
 import { processUserFileErasures } from "../src/lib/data-lifecycle/file-erasure";
+import { logWorkerBatch } from "../src/lib/worker-loop";
 import { createWorkerHealthReporter } from "./lib/worker-health";
 
 let healthReporter: ReturnType<typeof createWorkerHealthReporter> | undefined;
@@ -57,11 +58,10 @@ async function main() {
         limit: batchSize,
         leaseMs,
       });
-      console.info(JSON.stringify({
-        event: "storage.user_file_erasure_batch",
-        ...summary,
-        durationMs: Date.now() - startedAt,
-      }));
+      logWorkerBatch("storage.user_file_erasure_batch", summary, {
+        always: once,
+        details: { durationMs: Date.now() - startedAt },
+      });
       if (summary.exhausted > 0) {
         console.error(JSON.stringify({
           event: "storage.user_file_erasure_backlog_exhausted",

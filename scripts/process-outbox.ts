@@ -57,6 +57,7 @@ import {
 import {
   allowlistedOperationalErrorCode,
 } from "../src/lib/security/operational-code";
+import { logWorkerBatch } from "../src/lib/worker-loop";
 import { createWorkerHealthReporter } from "./lib/worker-health";
 
 const BATCH_SIZE = 10;
@@ -487,9 +488,8 @@ function outcomeCounts(outcomes: readonly ItemOutcome[]): OutcomeCounts {
   return counts;
 }
 
-function batchLog(result: ProcessOutboxBatchResult) {
+function batchCounts(result: ProcessOutboxBatchResult) {
   return {
-    event: "email.outbox_batch",
     claimed: result.claimed,
     swept: result.swept,
     ...outcomeCounts(result.outcomes),
@@ -597,7 +597,7 @@ async function main() {
       preparedRuntimePlan,
       watchdog,
     });
-    console.info(JSON.stringify(batchLog(result)));
+    logWorkerBatch("email.outbox_batch", batchCounts(result), { always: once });
     healthReporter.success();
     if (once || stopping) break;
     await waitForNextPoll(

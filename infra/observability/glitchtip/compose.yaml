@@ -119,9 +119,10 @@ services:
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/_health/', timeout=4)"]
-      interval: 15s
+      # Each check starts a Python process; once a minute is enough to notice a stop.
+      interval: 60s
       timeout: 6s
-      retries: 10
+      retries: 3
       start_period: 60s
 
   worker:
@@ -139,9 +140,9 @@ services:
     healthcheck:
       # The worker has no HTTP port; healthy means its process is running.
       test: ["CMD", "python", "-c", "import os,sys; sys.exit(0 if any(b'runworker' in open(f'/proc/{p}/cmdline','rb').read() for p in os.listdir('/proc') if p.isdigit()) else 1)"]
-      interval: 30s
+      interval: 60s
       timeout: 6s
-      retries: 5
+      retries: 3
       start_period: 60s
 
 networks:

@@ -49,7 +49,7 @@ describe("production worker health contract", () => {
   it("publishes startup and advances the durable heartbeat only after a successful cycle", async () => {
     const directory = await testDirectory();
     const messages: string[] = [];
-    const clock = vi.fn()
+    const clock = vi.fn(() => new Date("2026-07-19T09:59:59.000Z"))
       .mockReturnValueOnce(new Date("2026-07-19T09:59:00.000Z"))
       .mockReturnValueOnce(new Date("2026-07-19T09:59:55.000Z"));
     const reporter = createWorkerHealthReporter({
@@ -83,7 +83,19 @@ describe("production worker health contract", () => {
     expect(messages.map((message) => JSON.parse(message).event)).toEqual([
       "worker.startup",
       "worker.success",
-      "worker.heartbeat",
+    ]);
+
+    // Every poll refreshes the record the health check reads, but only a change
+    // is worth a log line: idle workers poll several times a minute.
+    reporter.success();
+    expect(JSON.parse(await readFile(reporter.path, "utf8"))).toMatchObject({ sequence: 2, state: "healthy" });
+    expect(messages).toHaveLength(2);
+    reporter.retry(new Error("WORKER_CYCLE_FAILED"));
+    reporter.success();
+    reporter.success();
+    expect(messages.slice(2).map((message) => JSON.parse(message).event)).toEqual([
+      "worker.retry",
+      "worker.success",
     ]);
     expect(messages.join("\n")).not.toMatch(/source|secret|credential|api.?key/i);
   });
