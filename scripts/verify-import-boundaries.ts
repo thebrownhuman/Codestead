@@ -17,7 +17,6 @@ const exactExceptions = new Map<string, string>([
   ["src/app/api/admin/access-requests/route.ts\0@/components/admin/types", "Existing admin API DTO contract awaits extraction to src/lib/admin."],
   ["src/app/api/admin/dashboard/data.ts\0@/components/admin/admin-utils", "Existing pure dashboard formatter awaits extraction to src/lib/admin."],
   ["src/app/api/admin/dashboard/data.ts\0@/components/admin/types", "Existing admin dashboard DTO contract awaits extraction to src/lib/admin."],
-  ["src/components/exams/timed-exam-client.tsx\0@/app/api/exams/_lib/policy", "Existing deterministic browser-safe exam policy awaits extraction to src/lib/exams."],
   ["src/lib/assessment-corrections/worker.ts\0@/app/api/exams/_lib/policy", "Existing deterministic exam policy awaits extraction to src/lib/exams."],
   ["src/lib/content/__tests__/authored-c-cpp.test.ts\0@/app/api/exams/_lib/blueprint", "Content gate currently exercises the shared deterministic form builder pending extraction."],
   ["src/lib/content/__tests__/authored-dsa.test.ts\0@/app/api/exams/_lib/blueprint", "Content gate currently exercises the shared deterministic form builder pending extraction."],
