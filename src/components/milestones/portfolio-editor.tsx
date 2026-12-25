@@ -4,6 +4,7 @@ import { BadgeCheck, ExternalLink, GitBranch as Github, RefreshCw, ShieldCheck, 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { errorText } from "@/lib/http/error-text";
 import { readJsonBody } from "@/lib/http/json-body";
 import styles from "./milestones.module.css";
 
@@ -19,14 +20,19 @@ type MutationResponse = {
   error?: string;
 };
 
-function errorMessage(code: string) {
-  const messages: Record<string, string> = {
-    DISCLOSURE_CONFIRMATION_REQUIRED: "Confirm the public disclosure before publishing.",
-    INVALID_SELECTION: "One selected item is not yours, is revoked, or lacks a valid public GitHub repository link.",
-    VERSION_CONFLICT: "This portfolio changed in another tab. Refresh before saving again.",
-    SLUG_TAKEN: "That public URL is already in use. Choose another slug.",
-  };
-  return messages[code] ?? code;
+const LOAD_FAILED = "Your portfolio could not be loaded. Try again.";
+const SAVE_ERRORS = {
+  DISCLOSURE_CONFIRMATION_REQUIRED: "Confirm the public disclosure before publishing.",
+  INVALID_SELECTION: "One selected item is not yours, is revoked, or lacks a valid public GitHub repository link.",
+  VERSION_CONFLICT: "This portfolio changed in another tab. Refresh before saving again.",
+  SLUG_TAKEN: "That public URL is already in use. Choose another slug.",
+};
+
+async function fetchSettings() {
+  const response = await fetch("/api/portfolio", { cache: "no-store" });
+  const body = await readJsonBody<{ settings: Settings; error: string }>(response);
+  if (!response.ok || !body?.settings) throw new Error(body?.error);
+  return body.settings;
 }
 
 export function PortfolioEditor() {
@@ -57,27 +63,22 @@ export function PortfolioEditor() {
     setConfirmed(false);
   }, []);
 
-  const load = useCallback(async () => {
-    setError(null);
-    const response = await fetch("/api/portfolio", { cache: "no-store" });
-    const body = await readJsonBody<{ settings: Settings; error: string }>(response);
-    if (!response.ok || !body?.settings) throw new Error(body?.error ?? "PORTFOLIO_LOAD_FAILED");
-    apply(body.settings);
-    setRefreshPending(false);
-    setWarning(null);
-  }, [apply]);
-
   useEffect(() => {
     let active = true;
-    void fetch("/api/portfolio", { cache: "no-store" })
-      .then(async (response) => {
-        const body = await readJsonBody<{ settings: Settings; error: string }>(response);
-        if (!response.ok || !body?.settings) throw new Error(body?.error ?? "PORTFOLIO_LOAD_FAILED");
-        if (active) apply(body.settings);
-      })
-      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "PORTFOLIO_LOAD_FAILED"); });
+    void fetchSettings()
+      .then((next) => { if (active) apply(next); })
+      .catch((cause: unknown) => { if (active) setError(errorText(cause, LOAD_FAILED)); });
     return () => { active = false; };
   }, [apply]);
+
+  async function refresh() {
+    setError(null);
+    try {
+      apply(await fetchSettings());
+      setRefreshPending(false);
+      setWarning(null);
+    } catch (cause) { setError(errorText(cause, LOAD_FAILED)); }
+  }
 
   function toggle(values: string[], id: string, setter: (next: string[]) => void) {
     setter(values.includes(id) ? values.filter((value) => value !== id) : [...values, id]);
@@ -101,7 +102,7 @@ export function PortfolioEditor() {
         }),
       });
       const body = await readJsonBody<MutationResponse>(response);
-      if (!response.ok || !body?.result) throw new Error(body?.error ?? "PORTFOLIO_UPDATE_FAILED");
+      if (!response.ok || !body?.result) throw new Error(body?.error);
       if (body.settings) {
         if (withdraw) setSettings({ ...settings, profile: body.settings.profile });
         else apply(body.settings);
@@ -116,7 +117,7 @@ export function PortfolioEditor() {
       setWarning(body.warning ?? (!body.settings ? "The change completed, but private settings could not be refreshed. Refresh before saving again." : null));
       setMessage(publish ? "Portfolio published. Only the selected projection is public." : settings.profile.isPublished ? "Portfolio withdrawn immediately." : "Private portfolio draft saved.");
     } catch (cause) {
-      setError(errorMessage(cause instanceof Error ? cause.message : "PORTFOLIO_UPDATE_FAILED"));
+      setError(errorText(cause, "It is not certain that the change went through. Try again.", SAVE_ERRORS));
     } finally { setBusy(false); }
   }
 
@@ -126,7 +127,7 @@ export function PortfolioEditor() {
         <div><span className={styles.eyebrow}>Opt-in public portfolio</span><h1>Share the proof you choose. Nothing else.</h1><p>Build a resume-ready public page from owner-bound projects, achievements, and verified certificates. Withdraw it at any time.</p></div>
         <div className={styles.heroActions}>
           {settings?.profile.isPublished && !refreshPending ? <Link className="button button-secondary" href={`/p/${settings.profile.slug}`} target="_blank">View public page <ExternalLink aria-hidden="true" size={15} /></Link> : null}
-          <button className="button button-secondary" disabled={busy} onClick={() => void load().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "PORTFOLIO_LOAD_FAILED"))} type="button"><RefreshCw aria-hidden="true" size={15} /> Refresh</button>
+          <button className="button button-secondary" disabled={busy} onClick={() => void refresh()} type="button"><RefreshCw aria-hidden="true" size={15} /> Refresh</button>
         </div>
       </header>
       <aside className={styles.notice}><ShieldCheck aria-hidden="true" size={19} /><span><strong>Public allowlist:</strong> {settings?.disclosure ?? "Loading the exact disclosure…"}</span></aside>

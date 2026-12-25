@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { buildLinkedInCertificateUrl } from "@/lib/certificates/linkedin";
+import { errorText } from "@/lib/http/error-text";
 import { readJsonBody } from "@/lib/http/json-body";
 import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 
@@ -20,6 +21,15 @@ type Candidate = {
   masteredConcepts: number; totalConcepts: number; eligible: boolean; alreadyIssued: boolean; reason: string;
 };
 
+const LOAD_FAILED = "Your certificates could not be loaded. Try again.";
+
+async function fetchEvidence() {
+  const response = await fetch("/api/certificates", { cache: "no-store" });
+  const body = await readJsonBody<{ certificates: Certificate[]; candidates: Candidate[]; error: string }>(response);
+  if (!response.ok || !body) throw new Error(body?.error);
+  return { certificates: body.certificates ?? [], candidates: body.candidates ?? [] };
+}
+
 export function CertificateManager({ organizationName }: { organizationName: string }) {
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
@@ -28,36 +38,27 @@ export function CertificateManager({ organizationName }: { organizationName: str
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/certificates", { cache: "no-store" });
-      const body = await readJsonBody<{ certificates: Certificate[]; candidates: Candidate[]; error: string }>(response);
-      if (!response.ok || !body) throw new Error(body?.error ?? "CERTIFICATE_LOAD_FAILED");
-      setCertificates(body.certificates ?? []);
-      setCandidates(body.candidates ?? []);
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "CERTIFICATE_LOAD_FAILED");
-    } finally { setLoading(false); }
+  const show = useCallback((evidence: Awaited<ReturnType<typeof fetchEvidence>>) => {
+    setCertificates(evidence.certificates);
+    setCandidates(evidence.candidates);
   }, []);
 
   useEffect(() => {
     let active = true;
-    void fetch("/api/certificates", { cache: "no-store" })
-      .then(async (response) => {
-        const body = await readJsonBody<{ certificates: Certificate[]; candidates: Candidate[]; error: string }>(response);
-        if (!response.ok || !body) throw new Error(body?.error ?? "CERTIFICATE_LOAD_FAILED");
-        if (!active) return;
-        setCertificates(body.certificates ?? []);
-        setCandidates(body.candidates ?? []);
-      })
-      .catch((loadError: unknown) => {
-        if (active) setError(loadError instanceof Error ? loadError.message : "CERTIFICATE_LOAD_FAILED");
-      })
+    void fetchEvidence()
+      .then((evidence) => { if (active) show(evidence); })
+      .catch((cause: unknown) => { if (active) setError(errorText(cause, LOAD_FAILED)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [show]);
+
+  async function refresh() {
+    setLoading(true);
+    setError(null);
+    try { show(await fetchEvidence()); }
+    catch (cause) { setError(errorText(cause, LOAD_FAILED)); }
+    finally { setLoading(false); }
+  }
 
   async function issue(enrollmentId: string) {
     setIssuing(enrollmentId);
@@ -70,11 +71,13 @@ export function CertificateManager({ organizationName }: { organizationName: str
         body: JSON.stringify({ requestId: crypto.randomUUID(), enrollmentId }),
       });
       const body = await readJsonBody<{ error: string }>(response);
-      if (!response.ok || !body) throw new Error(body?.error ?? "CERTIFICATE_ISSUE_FAILED");
-      const refreshNote = await refreshAfterChange(load);
+      if (!response.ok || !body) throw new Error(body?.error);
+      const refreshNote = await refreshAfterChange(async () => show(await fetchEvidence()));
       setMessage(`Verified certificate issued. Its evidence snapshot is now immutable.${refreshNote}`);
-    } catch (issueError) {
-      setError(issueError instanceof Error ? issueError.message : "CERTIFICATE_ISSUE_FAILED");
+    } catch (cause) {
+      setError(errorText(cause, "It is not certain that the certificate was issued. Refresh to check before you try again.", {
+        NOT_ELIGIBLE: "This course no longer meets every requirement for a certificate. Refresh to see what is missing.",
+      }));
     } finally { setIssuing(null); }
   }
 
@@ -87,7 +90,7 @@ export function CertificateManager({ organizationName }: { organizationName: str
           <p>Certificates can be issued only for the current verified course version after completion and mastery evidence pass every gate.</p>
         </div>
         <div className={styles.heroActions}>
-          <button className="button button-secondary" disabled={loading} onClick={() => void load()} type="button">
+          <button className="button button-secondary" disabled={loading} onClick={() => void refresh()} type="button">
             <RefreshCw aria-hidden="true" size={16} /> Refresh evidence
           </button>
         </div>

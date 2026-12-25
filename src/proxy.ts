@@ -4,14 +4,19 @@ import { randomBytes } from "node:crypto";
 import { evaluateRequestOrigin } from "@/lib/security/request-origin-policy";
 import { rateLimitIp, withRateLimit } from "@/lib/security/rate-limit";
 
+/** Pages that anyone can open without signing in and that read the database. */
+const PUBLIC_PAGE_LIMITS = [
+  ["/verify/", "certificate_verify_ip"],
+  ["/p/", "public_portfolio_ip"],
+] as const;
+
 export function proxy(request: NextRequest) {
-  if (request.nextUrl.pathname.startsWith("/verify/")) {
-    return withRateLimit(
-      { policy: "certificate_verify_ip", identity: { kind: "ip", value: rateLimitIp(request) } },
-      async () => proxyResponse(request),
-    );
-  }
-  return proxyResponse(request);
+  const limit = PUBLIC_PAGE_LIMITS.find(([prefix]) => request.nextUrl.pathname.startsWith(prefix));
+  if (!limit) return proxyResponse(request);
+  return withRateLimit(
+    { policy: limit[1], identity: { kind: "ip", value: rateLimitIp(request) } },
+    async () => proxyResponse(request),
+  );
 }
 
 function proxyResponse(request: NextRequest) {
