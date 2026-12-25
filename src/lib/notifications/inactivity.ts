@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from "pg";
 
 import { pool } from "@/lib/db/client";
 import { accountMailEventIdempotencyKey } from "@/lib/notifications/idempotency-authority";
+import { REMINDER_TRANSACTION_LIMITS_SQL } from "@/lib/notifications/reminder-transaction-limits";
 import { ENROLLMENT_DISCLOSURE_VERSION } from "@/lib/privacy/consent";
 import {
   assertEmailOutboxDeliveryRelease,
@@ -303,6 +304,7 @@ export async function scheduleInactivityReminders(
     for (const { user_id: userId } of candidateIds) {
       await client.query("begin");
       try {
+        await client.query(REMINDER_TRANSACTION_LIMITS_SQL);
         // READ COMMITTED gives this statement a fresh snapshot after the row
         // lock is acquired. Activity committed while we were waiting is
         // therefore observed before eligibility or outbox decisions.

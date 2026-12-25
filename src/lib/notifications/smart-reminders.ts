@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { db, type Database } from "@/lib/db/client";
 import { notification, smartReminderDispatch } from "@/lib/db/schema";
 import { enqueueEmailInTransaction } from "@/lib/notifications/outbox";
+import { REMINDER_TRANSACTION_LIMITS_SQL } from "@/lib/notifications/reminder-transaction-limits";
 import {
   createSmartReminderSourceVariables,
   SMART_REMINDER_POLICY_VERSION,
@@ -27,6 +28,7 @@ type SmartReminderEmailTemplate =
 const SMART_REMINDER_SQLSTATE_CODE_MAP = new Map([
   ["40001", "SMART_REMINDER_SERIALIZATION_FAILURE"],
   ["40P01", "SMART_REMINDER_DEADLOCK"],
+  ["55P03", "SMART_REMINDER_LOCK_TIMEOUT"],
   ["57014", "SMART_REMINDER_QUERY_CANCELLED"],
 ] as const);
 const SMART_REMINDER_SQLSTATE_CODES = new Set(
@@ -227,6 +229,7 @@ async function loadCandidates(
 async function dispatch(database: SmartReminderDatabase, candidate: Candidate, kind: SmartReminderKind, periodKey: string, now: Date) {
   return database.transaction(async (tx) => {
     inheritMailWorkerRole(database, tx);
+    await tx.execute(sql.raw(REMINDER_TRANSACTION_LIMITS_SQL));
     // The scan is only a hint. Lock account and preference in canonical order,
     // then re-read the complete due decision. Account/preference writers using
     // the same order serialize here; source evidence is re-evaluated at this
