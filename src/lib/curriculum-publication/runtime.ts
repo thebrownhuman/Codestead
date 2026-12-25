@@ -155,9 +155,17 @@ function materializePublishedCourse(rows: readonly RuntimeArtifactRow[]): Publis
  *
  * The key covers everything the checks look at except the content itself, which
  * a database trigger keeps immutable and which the covered content hashes pin.
- * Failures are never kept.
+ * Failures are never kept. Kept courses are frozen, because requests share them.
  */
 const verifiedPublications = new Map<string, { stateHash: string; publication: PublishedExamCourse }>();
+
+function deepFreeze<T>(value: T): T {
+  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    Object.values(value).forEach(deepFreeze);
+  }
+  return value;
+}
 
 function publicationStateHash(rows: readonly PublicationStateRow[]): string {
   return createHash("sha256").update(JSON.stringify(rows)).digest("hex");
@@ -255,10 +263,10 @@ export async function listPublishedExamCourseAvailability(): Promise<readonly {
       continue;
     }
     try {
-      const publication = verified ?? materializePublishedCourse(rows.map((row) => ({
+      const publication = verified ?? deepFreeze(materializePublishedCourse(rows.map((row) => ({
         ...row,
         content: contents.get(artifactIdentity(row)) ?? null,
-      })));
+      }))));
       verifiedPublications.set(courseVersionId, { stateHash, publication });
       availability.push({ courseVersionId, open: true, reason: null, publication });
     } catch (error) {

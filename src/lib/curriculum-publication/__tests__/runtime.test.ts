@@ -219,6 +219,14 @@ describe("published curriculum runtime fail-closed boundary", () => {
       await expect(listPublishedExamCourses()).resolves.toHaveLength(1);
     });
 
+    it("lets no caller change the content that later requests share", async () => {
+      serve(await reviewedRows("frozen"));
+      const [publication] = await listPublishedExamCourses();
+      const item = publication!.assessmentBanks[0]!.items[0]!;
+      expect(() => { (item as { prompt: string }).prompt = "changed"; }).toThrow(TypeError);
+      expect(() => { (publication!.course.modules as unknown[]).pop(); }).toThrow(TypeError);
+    });
+
     it("never remembers a failed check", async () => {
       const rows = await reviewedRows("damaged");
       serve(rows.map((row) => ({ ...row, content: { ...(row.content as object | null), damaged: true } })) as unknown as Row[]);
