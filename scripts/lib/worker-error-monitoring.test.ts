@@ -18,7 +18,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("reportWorkerTerminalFailure", () => {
-  it("never loads the SDK at module load (worker healthchecks import this module)", async () => {
+  it("never loads the SDK at module load (every worker imports this module)", async () => {
     vi.resetModules();
     sdkLoaded.mockClear();
     await import("./worker-health");

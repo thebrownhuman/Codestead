@@ -159,7 +159,7 @@ fi
 # workers in their existing startup health grace until their own DB role can
 # connect; migrations remain release-only operations.
 if [ "${NODE_ENV:-}" = production ] && [ -n "${WORKER_HEALTH_ID:-}" ]; then
-  node --import tsx /app/scripts/lib/worker-database-startup.ts &
+  node /app/scripts/lib/worker-database-startup.mjs &
   worker_database_startup_pid=$!
   trap 'kill -TERM "$worker_database_startup_pid" 2>/dev/null || :; exit 143' TERM
   trap 'kill -INT "$worker_database_startup_pid" 2>/dev/null || :; exit 130' INT

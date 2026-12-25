@@ -46,7 +46,7 @@ describe("durable user-file erasure production wiring", () => {
     expect(erasureWorker).toMatch(/source: \$\{LEARN_DATA_ROOT:-\/srv\/learncoding\}\/app-data\/objects\s+target: \/var\/lib\/learncoding\/objects\s+read_only: false/u);
     expect(erasureWorker).toContain("database_worker_url");
     expect(erasureWorker).toContain("WORKER_HEALTH_ID: file-erasure-worker");
-    expect(erasureWorker).toContain("/app/scripts/check-worker-health.ts");
+    expect(erasureWorker).toContain("/app/scripts/check-worker-health.mjs");
   });
 
   it("ships the bounded processor in the reviewed generic worker image", () => {

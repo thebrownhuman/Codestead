@@ -2,14 +2,14 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const client = vi.hoisted(() => ({ connect: vi.fn(), query: vi.fn(), end: vi.fn(), on: vi.fn() }));
-vi.mock("pg", () => ({ Client: class {
+vi.mock("pg", () => ({ default: { Client: class {
   connect = client.connect;
   query = client.query;
   end = client.end;
   on = client.on;
-} }));
+} } }));
 
-import { probeWorkerDatabase, waitForWorkerDatabase } from "./worker-database-startup";
+import { probeWorkerDatabase, waitForWorkerDatabase } from "./worker-database-startup.mjs";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -88,11 +88,11 @@ describe("worker database startup", () => {
 
   it("checks database readiness after file secrets, before exec, for workers only", () => {
     const entrypoint = readFileSync("infra/docker/entrypoint.sh", "utf8");
-    const check = entrypoint.indexOf("node --import tsx /app/scripts/lib/worker-database-startup.ts");
+    const check = entrypoint.indexOf("node /app/scripts/lib/worker-database-startup.mjs");
     expect(check).toBeGreaterThan(entrypoint.indexOf('unset restore_credential_master_key_path'));
     expect(check).toBeLessThan(entrypoint.indexOf('exec "$@"'));
     expect(entrypoint).toContain('[ -n "${WORKER_HEALTH_ID:-}" ]');
     const workerStage = readFileSync("Dockerfile", "utf8").split("FROM final-base AS worker")[1]!.split("FROM worker AS operations")[0]!;
-    expect(workerStage).toContain("COPY --chown=node:node scripts/lib/worker-database-startup.ts ./scripts/lib/worker-database-startup.ts");
+    expect(workerStage).toContain("COPY --chown=node:node scripts/lib/worker-database-startup.mjs ./scripts/lib/worker-database-startup.mjs");
   });
 });
