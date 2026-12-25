@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 import { callProvider } from "./providers";
 import { AUTHORED_TUTOR_FALLBACK_MESSAGE } from "./context";
 import { fallbackCostPaise } from "./fallback-budget";
+import { TUTOR_ROUTING_BUDGET_MS } from "./tutor-request";
 import { isProviderError, ProviderError, type ProviderResult, type SupportedProvider, type TutorMessage } from "./types";
+
+const DEFAULT_TRY_MS = 30_000;
+/** With less time than this left, another provider could hardly answer. */
+const MIN_TRY_MS = 5_000;
 
 export interface ProviderCandidate {
   ownerUserId: string;
@@ -102,8 +107,15 @@ export async function routeTutorRequest(input: {
     .map(({ candidate }) => candidate);
   const inputTokenUpperBound = conservativeMessageTokenUpperBound(input.messages);
   let platformQuotaConsumed = false;
+  const deadline = performance.now() + TUTOR_ROUTING_BUDGET_MS;
 
   for (const candidate of candidates) {
+    // Checked before anything is charged: the learner stops waiting soon after
+    // the deadline, so a later answer would be paid for and never seen.
+    const timeLeftMs = Math.floor(deadline - performance.now());
+    if (timeLeftMs < MIN_TRY_MS) break;
+    const ownLimitMs = candidate.timeoutMs ?? DEFAULT_TRY_MS;
+    const timeoutMs = Math.min(ownLimitMs, timeLeftMs);
     if (candidate.source === "platform" && !platformQuotaConsumed) {
       await input.consumePlatformQuota!(input.learnerId);
       platformQuotaConsumed = true;
@@ -161,7 +173,7 @@ export async function routeTutorRequest(input: {
         model: candidate.model,
         messages: input.messages,
         maxOutputTokens,
-        timeoutMs: candidate.timeoutMs,
+        timeoutMs,
         ...(candidate.baseUrl ? { baseUrl: candidate.baseUrl } : {}),
       });
       const requestedModel = canonicalProviderModelAlias(candidate.provider, candidate.model);
@@ -185,6 +197,8 @@ export async function routeTutorRequest(input: {
           actualCostPaise: fallbackReservation.reservationCostPaise,
         });
       }
+      // Running out of our time says nothing about the provider's health.
+      if (normalized.code === "TIMEOUT" && timeoutMs < ownLimitMs) continue;
       await input.onFailure?.({
         credentialId: candidate.credentialId,
         provider: candidate.provider,

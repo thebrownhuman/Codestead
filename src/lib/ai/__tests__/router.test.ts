@@ -1,5 +1,5 @@
 import { runInNewContext } from "node:vm";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ callProvider: vi.fn() }));
 vi.mock("../providers", () => ({ callProvider: mocks.callProvider }));
@@ -15,6 +15,7 @@ import {
 import { fallbackCostPaise } from "../fallback-budget";
 import { ProviderError, type ProviderResult } from "../types";
 import { prioritizeLearnerModel } from "../learner-model-choice";
+import { TUTOR_REQUEST_TIMEOUT_MS, TUTOR_ROUTING_BUDGET_MS } from "../tutor-request";
 
 const NOW = new Date("2026-07-12T00:00:00.000Z");
 const messages = [{ role: "user" as const, content: "Explain loops." }];
@@ -47,6 +48,75 @@ function result(overrides: Partial<ProviderResult> = {}): ProviderResult {
     ...overrides,
   };
 }
+
+describe("time limit over all providers", () => {
+  /** Fails after the time limit it was given, or after `ms`, whichever is first. */
+  const hang = (ms = Infinity) => async (request: { timeoutMs: number }) => {
+    await new Promise((resolve) => setTimeout(resolve, Math.min(request.timeoutMs, ms)));
+    throw new ProviderError("Provider request timed out.", ms < request.timeoutMs ? "UNAVAILABLE" : "TIMEOUT");
+  };
+  const three = [
+    candidate({ timeoutMs: 40_000 }),
+    candidate({ credentialId: "credential-2", provider: "openrouter", timeoutMs: 40_000 }),
+    candidate({ credentialId: "platform", provider: "deepseek", ownerUserId: "platform", source: "platform", timeoutMs: 40_000 }),
+  ];
+
+  beforeEach(() => { vi.useFakeTimers(); mocks.callProvider.mockReset(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("answers before the browser stops waiting, and the browser before the proxy does", () => {
+    expect(TUTOR_ROUTING_BUDGET_MS).toBeLessThan(TUTOR_REQUEST_TIMEOUT_MS);
+    expect(TUTOR_REQUEST_TIMEOUT_MS).toBeLessThan(100_000);
+  });
+
+  it("gives a later provider only the time that is left", async () => {
+    mocks.callProvider.mockImplementation(hang());
+    const onFailure = vi.fn();
+    const consumePlatformQuota = vi.fn(async () => {});
+    let settledAt = 0;
+    const startedAt = Date.now();
+    const routed = routeTutorRequest({ learnerId: "learner-1", candidates: three, allowedProviders, messages, onFailure, consumePlatformQuota })
+      .catch((error: unknown) => { settledAt = Date.now(); return error; });
+    await vi.runAllTimersAsync();
+
+    expect(await routed).toMatchObject({ code: "UNAVAILABLE" });
+    expect(settledAt - startedAt).toBe(TUTOR_ROUTING_BUDGET_MS);
+    expect(mocks.callProvider.mock.calls.map(([request]) => request.timeoutMs)).toEqual([40_000, 20_000]);
+    // The third provider had no time left, so its request is not charged.
+    expect(consumePlatformQuota).not.toHaveBeenCalled();
+    // Only the first one used up its own limit; the second was cut off early.
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ credentialId: "credential-1", code: "TIMEOUT" }));
+  });
+
+  it("does not reserve fallback budget when too little time is left for an answer", async () => {
+    mocks.callProvider.mockImplementation(hang(58_000));
+    const reserveFallback = vi.fn(async () => true);
+    const routed = routeTutorRequest({
+      learnerId: "learner-1", allowedProviders, messages, now: NOW, reserveFallback, reconcileFallback: vi.fn(async () => {}),
+      candidates: [candidate({ timeoutMs: 120_000 }), candidate({
+        credentialId: "granted", provider: "openrouter", ownerUserId: "admin-1", source: "admin_fallback", fallbackGrantId: "grant-1",
+        fallbackStartsAt: new Date(NOW.getTime() - 1_000), fallbackExpiresAt: new Date(NOW.getTime() + 1_000),
+        fallbackTokensRemaining: 1_000, fallbackCostRemainingPaise: 1_000,
+        fallbackInputPaisePerMillionTokens: 1_000, fallbackOutputPaisePerMillionTokens: 1_000,
+      })],
+    }).catch((error: unknown) => error);
+    await vi.runAllTimersAsync();
+
+    expect(await routed).toMatchObject({ code: "UNAVAILABLE" });
+    expect(mocks.callProvider).toHaveBeenCalledOnce();
+    expect(reserveFallback).not.toHaveBeenCalled();
+  });
+
+  it("still reports a real failure of a provider that had less time", async () => {
+    mocks.callProvider.mockImplementationOnce(hang()).mockRejectedValueOnce(new ProviderError("Invalid key", "AUTHENTICATION", 401));
+    const onFailure = vi.fn();
+    const routed = routeTutorRequest({ learnerId: "learner-1", candidates: three.slice(0, 2), allowedProviders, messages, onFailure })
+      .catch((error: unknown) => error);
+    await vi.runAllTimersAsync();
+    await routed;
+    expect(onFailure.mock.calls.map(([failure]) => failure.code)).toEqual(["TIMEOUT", "AUTHENTICATION"]);
+  });
+});
 
 describe("AI provider isolation and fallback policy", () => {
   beforeEach(() => { mocks.callProvider.mockReset(); });

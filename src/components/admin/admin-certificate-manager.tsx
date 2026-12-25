@@ -1,8 +1,9 @@
 "use client";
 
 import { Award, RefreshCw, ShieldAlert } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
+import { errorText } from "@/lib/http/error-text";
 import { readJsonBody } from "@/lib/http/json-body";
 import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 import { serverWarning } from "@/lib/http/server-warning";
@@ -24,6 +25,15 @@ type Certificate = {
   verificationPath: string;
 };
 
+const LOAD_FAILED = "The certificates could not be loaded. Try again.";
+
+async function fetchCertificates() {
+  const response = await fetch("/api/admin/certificates", { cache: "no-store" });
+  const body = await readJsonBody<{ certificates: Certificate[]; error: string }>(response);
+  if (!response.ok || !body?.certificates) throw new Error(body?.error);
+  return body.certificates;
+}
+
 export function AdminCertificateManager() {
   const [certificates, setCertificates] = useState<Certificate[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -32,26 +42,19 @@ export function AdminCertificateManager() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    const response = await fetch("/api/admin/certificates", { cache: "no-store" });
-    const body = await readJsonBody<{ certificates: Certificate[]; error: string }>(response);
-    if (!response.ok || !body?.certificates) throw new Error(body?.error ?? "CERTIFICATE_LOAD_FAILED");
-    setCertificates(body.certificates);
-  }, []);
-
   useEffect(() => {
     let active = true;
-    void fetch("/api/admin/certificates", { cache: "no-store" })
-      .then(async (response) => {
-        const body = await readJsonBody<{ certificates: Certificate[]; error: string }>(response);
-        if (!response.ok || !body?.certificates) throw new Error(body?.error ?? "CERTIFICATE_LOAD_FAILED");
-        if (active) setCertificates(body.certificates);
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : "CERTIFICATE_LOAD_FAILED");
-      });
+    void fetchCertificates()
+      .then((next) => { if (active) setCertificates(next); })
+      .catch((cause: unknown) => { if (active) setError(errorText(cause, LOAD_FAILED)); });
     return () => { active = false; };
   }, []);
+
+  async function refresh() {
+    setError(null);
+    try { setCertificates(await fetchCertificates()); }
+    catch (cause) { setError(errorText(cause, LOAD_FAILED)); }
+  }
 
   async function revoke() {
     if (!selectedId || reason.trim().length < 8) {
@@ -68,13 +71,15 @@ export function AdminCertificateManager() {
         body: JSON.stringify({ requestId: crypto.randomUUID(), reason: reason.trim() }),
       }));
       const body = await readJsonBody<{ error: string }>(response);
-      if (!response.ok || !body) throw new Error(body?.error ?? "CERTIFICATE_REVOCATION_FAILED");
+      if (!response.ok || !body) throw new Error(body?.error);
       setSelectedId(null);
       setReason("");
-      const refreshNote = await refreshAfterChange(load);
+      const refreshNote = await refreshAfterChange(async () => setCertificates(await fetchCertificates()));
       setMessage(`Certificate revoked. Its public verifier now shows only the revoked state; the reason stays private.${serverWarning(body)}${refreshNote}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "CERTIFICATE_REVOCATION_FAILED");
+      setError(errorText(cause, "It is not certain that the certificate was revoked. Refresh to check before you try again.", {
+        ALREADY_REVOKED: "This certificate was already revoked. Refresh to see it.",
+      }));
     } finally {
       setBusy(false);
     }
@@ -89,7 +94,7 @@ export function AdminCertificateManager() {
         <p>Certificates are immutable completion evidence. Revocation is a separate, reasoned administrator event; public verification never exposes the private reason.</p>
       </div>
       <div className={styles.heroActions}>
-        <button className="button button-secondary" onClick={() => void load().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "CERTIFICATE_LOAD_FAILED"))} type="button">
+        <button className="button button-secondary" onClick={() => void refresh()} type="button">
           <RefreshCw size={15} /> Refresh
         </button>
       </div>

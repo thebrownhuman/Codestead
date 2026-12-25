@@ -4,12 +4,14 @@ import Link from "next/link";
 import { ArrowUp, Check, Minus, PanelRightClose, PanelRightOpen, PenLine, Sparkles, SquarePen } from "lucide-react";
 import { type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+
+import { TUTOR_REQUEST_TIMEOUT_MS } from "@/lib/ai/tutor-request";
+import { errorText } from "@/lib/http/error-text";
 import { PlatformQuotaDialog } from "./platform-quota-dialog";
 
 import { useTutorLesson } from "./tutor-context";
 import styles from "./tutor-panel.module.css";
 
-const TUTOR_REQUEST_TIMEOUT_MS = 45_000;
 const REVEAL_STEPS = 20;
 const REVEAL_STEP_MS = 50;
 
@@ -491,9 +493,7 @@ export function TutorLauncher() {
         error: true,
         content: timedOut
           ? "Codestead took too long to answer, so the request timed out. Please retry."
-          : cause instanceof Error
-          ? cause.message
-          : "Codestead is offline right now. Keep going with the authored lesson, visualizer, or practice.",
+          : errorText(cause, "Codestead is offline right now. Keep going with the authored lesson, visualizer, or practice."),
       }]);
     } finally {
       window.clearTimeout(timeout);

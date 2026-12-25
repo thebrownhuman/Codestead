@@ -25,11 +25,11 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("a proxy page instead of the API's JSON", () => {
   it.each<[string, ReactElement, string | RegExp]>([
-    ["career guidance", <AdminCareerGuidance key="career" />, "CAREER_LOAD_FAILED"],
-    ["issued certificates (admin)", <AdminCertificateManager key="admin" />, "CERTIFICATE_LOAD_FAILED"],
+    ["career guidance", <AdminCareerGuidance key="career" />, "The career cards could not be loaded. Try again."],
+    ["issued certificates (admin)", <AdminCertificateManager key="admin" />, "The certificates could not be loaded. Try again."],
     ["exam catalog", <ExamCatalog key="exams" />, "Could not load exams."],
-    ["certificates", <CertificateManager key="certificates" organizationName="Codestead" />, "CERTIFICATE_LOAD_FAILED"],
-    ["portfolio", <PortfolioEditor key="portfolio" />, "PORTFOLIO_LOAD_FAILED"],
+    ["certificates", <CertificateManager key="certificates" organizationName="Codestead" />, "Your certificates could not be loaded. Try again."],
+    ["portfolio", <PortfolioEditor key="portfolio" />, "Your portfolio could not be loaded. Try again."],
     ["trophies", <TrophyCabinet key="trophies" />, "Trophies could not be loaded."],
     ["files", <FileLibrary key="files" />, "Stored files are temporarily unavailable."],
     ["module projects", <ModuleProjectStudio key="projects" />, "Module projects could not be loaded."],
@@ -59,7 +59,7 @@ describe("a proxy page instead of the API's JSON", () => {
     await user.type(screen.getByLabelText("Private administrative reason"), "Issued on wrong evidence");
     await user.click(screen.getByRole("button", { name: "Confirm permanent revocation" }));
 
-    await waitFor(() => expect(screen.getByText("CERTIFICATE_REVOCATION_FAILED")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/^It is not certain that the certificate was revoked\./u)).toBeInTheDocument());
     expect(screen.queryByText(/^Certificate revoked\./u)).not.toBeInTheDocument();
   });
 });
