@@ -108,9 +108,10 @@ export function LoginForm({ googleEnabled = true }: { googleEnabled?: boolean } 
     });
 
     // Back/forward cache restores do not remount React, so check again when a
-    // signed-in user returns to this page with the browser Back button.
-    const handlePageShow = () => {
-      void decideLoginGate();
+    // signed-in user returns to this page with the browser Back button. The
+    // event also fires on a normal load, which the check above covers.
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) void decideLoginGate();
     };
     window.addEventListener("pageshow", handlePageShow);
     return () => {

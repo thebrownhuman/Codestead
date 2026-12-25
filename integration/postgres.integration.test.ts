@@ -33,7 +33,8 @@ import {
   type CourseManifest,
 } from "@/lib/content";
 import { aggregateArtifactHash, hashCurriculumValue } from "@/lib/curriculum-publication/hash";
-import { curriculumReviewChecklistSchema, REVIEW_DIMENSIONS } from "@/lib/curriculum-publication/contracts";
+import { curriculumReviewChecklistSchema } from "@/lib/curriculum-publication/contracts";
+import { REVIEW_DIMENSIONS } from "@/lib/curriculum-publication/review-dimensions";
 import { loadPublishedExamModule } from "@/lib/curriculum-publication/runtime";
 import { db, pool } from "@/lib/db/client";
 import { auth } from "@/lib/auth";

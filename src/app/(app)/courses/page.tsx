@@ -9,7 +9,15 @@ export default async function CoursesPage() {
   ]);
   return (
     <CourseCatalog
-      courses={courses.map((course) => ({ ...course, status: publishedStages.get(course.id) ?? course.status }))}
+      courses={courses.map((course) => ({
+        id: course.id,
+        title: course.title,
+        summary: course.summary,
+        status: publishedStages.get(course.id) ?? course.status,
+        level: course.audience.level,
+        modules: course.modules.length,
+        skills: course.coverage_summary.total_skills,
+      }))}
     />
   );
 }

@@ -46,21 +46,22 @@ it.each([
   expect(mocks.listCourses).not.toHaveBeenCalled();
 });
 
-it("waits for successful authorization before loading catalog metadata", async () => {
+it("leaves the course list out of the page for a signed-in learner; the search box asks for it", async () => {
   let resolveAuth!: (value: typeof active) => void;
   mocks.requireAuth.mockReturnValue(new Promise((resolve) => { resolveAuth = resolve; }));
   const pending = LearnerLayout({ children: null });
   expect(mocks.requireAuth).toHaveBeenCalledWith({ allowPending: true });
-  expect(mocks.createRepository).not.toHaveBeenCalled();
   resolveAuth(active);
   const layout = await pending;
-  expect(layout.props.catalog).toHaveLength(2);
-  expect(layout.props.catalog[1].href).toBe("/courses/python/skills/python.assignment");
+  expect(layout.props.catalog).toBeUndefined();
+  expect(mocks.createRepository).not.toHaveBeenCalled();
 });
 
 it("still supplies the catalog in demo mode without calling authentication", async () => {
   mocks.authRequired.mockReturnValue(false);
   const layout = await LearnerLayout({ children: null });
   expect(mocks.requireAuth).not.toHaveBeenCalled();
-  expect(layout.props.catalog).toHaveLength(2);
+  expect(layout.props.catalog).toEqual([
+    { id: "python", title: "Python", skills: [{ id: "python.assignment", title: "Assignment" }] },
+  ]);
 });

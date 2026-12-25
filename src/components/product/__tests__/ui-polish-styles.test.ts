@@ -34,6 +34,18 @@ describe("UI polish layout and accessibility", () => {
     expect(declarations(product, ".deviceSession")["grid-template-columns"]).toBe("42px minmax(0, 1fr) auto auto");
     expect(declarations(product, ".deviceSession > button")).toMatchObject({ "white-space": "nowrap", "min-height": "44px" });
   });
+  it("lets the idle animation of the tutor bubble rest, and plays it again on hover", () => {
+    const tutor = "src/components/lesson/tutor-panel.module.css";
+    expect(declarations(tutor, ".bubble .petLeaf, .bubble .petEyes")["animation-iteration-count"]).toBe("3");
+    expect(declarations(tutor, ".bubble:hover .petLeaf, .bubble:hover .petEyes")["animation-iteration-count"]).toBe("infinite");
+  });
+  it("moves the page for the open rail without making every change in the page re-check the shell", () => {
+    const css = readFileSync(resolve(shell), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).not.toMatch(/\.shellDrawer:has\(/);
+    for (const state of [".sidebar:not(.railSuppressed):hover", ".sidebar:not(.railSuppressed):has(:focus-visible)", ".sidebar.railMenuOpen"]) {
+      expect(css).toContain(`.shellDrawer ${state} ~ .contentColumn`);
+    }
+  });
   it("replaces oversized exam cards with a compact information strip", () => {
     expect(declarations("src/components/exams/exams.module.css", ".heroPrinciples > span")["min-height"]).toBe("0");
     expect(declarations("src/components/exams/exams.module.css", ".catalogToolbar").padding).toBe("8px 12px");

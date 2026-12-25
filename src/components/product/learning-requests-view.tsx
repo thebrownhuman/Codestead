@@ -6,7 +6,8 @@ import { Lightbulb, LoaderCircle, Send } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import styles from "./product-pages.module.css";
-import { decodeSupportDetails, isSupportKind } from "@/lib/learning-requests/support-contract";
+import { decodeSupportDetails } from "@/lib/learning-requests/support-contract";
+import { isSupportKind } from "@/lib/learning-requests/support-values";
 import { ContactAdminButton } from "./contact-admin";
 
 const REQUEST_KINDS = new Set(["new-subject", "topic-extension", "content-defect", "support-ai", "support-other"]);

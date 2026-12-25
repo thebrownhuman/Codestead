@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
 import { useConfirm } from "@/components/ui/use-confirm";
-import { REVIEW_DIMENSIONS, type CurriculumReviewChecklist } from "@/lib/curriculum-publication/contracts";
+import type { CurriculumReviewChecklist } from "@/lib/curriculum-publication/contracts";
+import { REVIEW_DIMENSIONS } from "@/lib/curriculum-publication/review-dimensions";
 import { approvedLabel } from "@/lib/curriculum-publication/review-approval-labels";
 
 import { AdminApiError, humanize, requestAdminJson } from "./admin-utils";

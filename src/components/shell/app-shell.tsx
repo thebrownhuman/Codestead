@@ -37,8 +37,9 @@ import {
   withBrowserRecoveryRepository,
 } from "@/lib/browser-durability/lifecycle";
 import { signOutWithBrowserDurabilityCleanup } from "@/lib/drafts/logout";
+import type { CatalogCourse } from "@/lib/content/catalog-index";
 import styles from "./app-shell.module.css";
-import { CatalogSearch, type CatalogSearchItem } from "./catalog-search";
+import { CatalogSearch } from "./catalog-search";
 import { ExamLockdownOverlay } from "./exam-lockdown-overlay";
 import { InterfaceThemeOptions } from "./interface-theme-menu";
 import { NotificationMenu } from "./notification-menu";
@@ -74,7 +75,7 @@ function isLessonPath(pathname: string) {
 export function AppShell({
   children,
   admin = false,
-  catalog = [],
+  catalog,
   viewer = { name: "Aarav Rao", role: "Learner" },
   browserDurabilityNamespace = null,
   authenticatedSessionMonitoring = browserDurabilityNamespace !== null,
@@ -82,7 +83,8 @@ export function AppShell({
 }: {
   children: React.ReactNode;
   admin?: boolean;
-  catalog?: readonly CatalogSearchItem[];
+  /** Leave out to let the search box request the list when it is used. */
+  catalog?: readonly CatalogCourse[];
   viewer?: { name: string; role: string; image?: string | null };
   browserDurabilityNamespace?: string | null;
   authenticatedSessionMonitoring?: boolean;

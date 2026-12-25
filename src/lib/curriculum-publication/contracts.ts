@@ -1,14 +1,6 @@
 import { z } from "zod";
 
-export const REVIEW_DIMENSIONS = [
-  "technical",
-  "source",
-  "pedagogy",
-  "accessibility",
-  "security",
-  "answerOracle",
-  "exampleExecution",
-] as const;
+import { REVIEW_DIMENSIONS } from "./review-dimensions";
 
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
 const evidenceRef = z.string().trim().min(12).max(500);

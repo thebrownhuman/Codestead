@@ -11,7 +11,7 @@ import { writeAuditEventInTransaction } from "@/lib/security/audit-writer";
 import { authorizePrivilegedAction } from "@/lib/security/privileged-access";
 import { evaluateRequestOrigin } from "@/lib/security/request-origin-policy";
 import { containsCredentialOrHiddenEvidence } from "@/lib/security/sensitive-text";
-import { supportKinds } from "@/lib/learning-requests/support-contract";
+import { supportKinds } from "@/lib/learning-requests/support-values";
 import { fixSupportRequest } from "@/lib/learning-requests/support-service";
 
 const bodySchema = z.object({

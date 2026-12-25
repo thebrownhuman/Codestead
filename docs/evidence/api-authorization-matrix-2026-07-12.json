@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "files": 135,
-  "operations": 174,
-  "matrixRows": 174,
+  "files": 136,
+  "operations": 175,
+  "matrixRows": 175,
   "boundaryCounts": {
     "public": 6,
     "auth-handler": 2,
-    "authenticated": 101,
+    "authenticated": 102,
     "admin": 65
   },
   "objectAuthorizationCounts": {
@@ -14,7 +14,7 @@
     "administrator-scope": 65,
     "session-user": 95,
     "auth-provider": 2,
-    "no-user-object": 4,
+    "no-user-object": 5,
     "consent-projected-cohort": 2
   },
   "identifierOwnershipContracts": 39,
@@ -35,7 +35,7 @@
       "file": "src/lib/learning-requests/support-service.ts",
       "purpose": "session-owned support receipts and open-request dedupe",
       "anchors": 3,
-      "sourceSha256": "1609bf43fb9c5f491454d7bd99f3d1739f6dc9afddd8017027f7b8a2a39096c0"
+      "sourceSha256": "0a3da7b0a3e372225a9affcc3d61dca11d20cb9b10af6bb36dc603fcd781c6d7"
     },
     {
       "file": "src/lib/battles/service.ts",
@@ -1167,6 +1167,19 @@
       "objectAuthorization": "session-user",
       "ownershipProof": "all user context is derived from authz.session.user.id",
       "operationSourceSha256": "53a4d9cfec3a930272a5c343c5c456c0ae69b62564f780422f710427e4479d91"
+    },
+    {
+      "operation": "GET /api/catalog",
+      "file": "src/app/api/catalog/route.ts",
+      "route": "/api/catalog",
+      "method": "GET",
+      "boundary": "authenticated",
+      "anonymous": "authenticated",
+      "learner": "allowed",
+      "admin": "allowed",
+      "objectAuthorization": "no-user-object",
+      "ownershipProof": "published course and skill titles, the same for every learner",
+      "operationSourceSha256": "81e2915c55b2d746eabea371137b4951326d229810e72995181d9d19bc3a3d40"
     },
     {
       "operation": "GET /api/certificates/[certificateId]/pdf",
@@ -2423,7 +2436,7 @@
     "guardDecisionTest": "src/lib/http/__tests__/authz.test.ts",
     "representativeObjectAuthorizationTest": "integration/runtime-authorization.integration.test.ts",
     "protectedOperationInvocations": {
-      "anonymousAuthenticated": 101,
+      "anonymousAuthenticated": 102,
       "anonymousAdmin": 65,
       "learnerAdmin": 65
     },

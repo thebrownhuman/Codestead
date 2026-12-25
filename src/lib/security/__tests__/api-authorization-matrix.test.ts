@@ -67,6 +67,7 @@ describe("API authorization and IDOR contract matrix", () => {
       .map((row) => row.operation)
       .sort())
       .toEqual([
+        "GET /api/catalog",
         "GET /api/code/run",
         "GET /api/monitoring/envelope",
         "POST /api/monitoring/envelope",

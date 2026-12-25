@@ -4,8 +4,17 @@ import Link from "next/link";
 import { ArrowRight, BookOpen, Layers3 } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import type { CourseManifest } from "@/lib/content";
 import styles from "./courses.module.css";
+
+export interface CourseSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly status: string;
+  readonly level: string;
+  readonly modules: number;
+  readonly skills: number;
+}
 
 const colors: Record<string, string> = {
   "programming-foundations": "#225e3d", c: "#4a67a1", cpp: "#7555a7", java: "#b45231",
@@ -28,7 +37,7 @@ const courseFilters = [
 
 type CourseFilterId = (typeof courseFilters)[number]["id"];
 
-export function CourseCatalog({ courses }: { courses: readonly CourseManifest[] }) {
+export function CourseCatalog({ courses }: { courses: readonly CourseSummary[] }) {
   const [activeFilter, setActiveFilter] = useState<CourseFilterId>("all");
   const visibleCourses = useMemo(() => {
     const filter = courseFilters.find((item) => item.id === activeFilter);
@@ -40,7 +49,7 @@ export function CourseCatalog({ courses }: { courses: readonly CourseManifest[] 
     <div className={styles.page}>
       <section className={styles.hero}>
         <div><span className={styles.eyebrow}>Launch 1 · Beta curriculum</span><h1>Choose what you want to understand.</h1><p>Every track has an explicit scope, prerequisite graph, evidence plan, and authoritative sources. Select broadly; your roadmap will unlock the right order.</p></div>
-        <div className={styles.heroStats}><span><strong>{courses.length}</strong><small>complete track scopes</small></span><span><strong>{courses.reduce((sum, course) => sum + course.modules.length, 0)}</strong><small>learning modules</small></span><span><strong>{courses.reduce((sum, course) => sum + course.coverage_summary.total_skills, 0)}</strong><small>atomic skills</small></span></div>
+        <div className={styles.heroStats}><span><strong>{courses.length}</strong><small>complete track scopes</small></span><span><strong>{courses.reduce((sum, course) => sum + course.modules, 0)}</strong><small>learning modules</small></span><span><strong>{courses.reduce((sum, course) => sum + course.skills, 0)}</strong><small>atomic skills</small></span></div>
       </section>
       <div className={styles.filterBar}>
         <div className={styles.filterRow} aria-label="Course filters" role="group">
@@ -53,7 +62,7 @@ export function CourseCatalog({ courses }: { courses: readonly CourseManifest[] 
           <article className={`${styles.courseCard} card`} key={course.id} style={{ "--course-color": colors[course.id] ?? "#225e3d", "--course-ink": "#ffffff" } as React.CSSProperties}>
             <div className={styles.cardTop}><span className={styles.courseCode}>{shortCode[course.id] ?? course.id.slice(0,2).toUpperCase()}</span><span className={styles.status}>{course.status}</span></div>
             <h2>{course.title}</h2><p>{course.summary}</p>
-            <div className={styles.courseMeta}><span><Layers3 size={13} /> {course.modules.length} modules</span><span><BookOpen size={13} /> {course.coverage_summary.total_skills} skills</span><span>{course.audience.level}</span></div>
+            <div className={styles.courseMeta}><span><Layers3 size={13} /> {course.modules} modules</span><span><BookOpen size={13} /> {course.skills} skills</span><span>{course.level}</span></div>
             <Link className={styles.cardAction} href={`/courses/${course.id}`}>Explore roadmap <ArrowRight size={16} /></Link>
           </article>
         ))}

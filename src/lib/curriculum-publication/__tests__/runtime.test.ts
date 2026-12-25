@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContentRepository, type CourseManifest } from "@/lib/content";
-import { REVIEW_DIMENSIONS } from "../contracts";
+import { REVIEW_DIMENSIONS } from "../review-dimensions";
 import * as curriculumHash from "../hash";
 
 const mocks = vi.hoisted(() => ({ query: vi.fn() }));

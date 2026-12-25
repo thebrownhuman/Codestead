@@ -1,16 +1,17 @@
 "use client";
-import { ContactAdminButton } from "@/components/product/contact-admin";
 
+import Link from "next/link";
 import { ArrowUp, Check, Minus, PanelRightClose, PanelRightOpen, PenLine, Sparkles, SquarePen } from "lucide-react";
 import { type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { PlatformQuotaDialog } from "./platform-quota-dialog";
 
 import { useTutorLesson } from "./tutor-context";
-import { TutorMarkdown } from "./tutor-markdown";
 import styles from "./tutor-panel.module.css";
 
 const TUTOR_REQUEST_TIMEOUT_MS = 45_000;
+const REVEAL_STEPS = 20;
+const REVEAL_STEP_MS = 50;
 
 export type PetState = "ready" | "thinking" | "writing" | "error";
 
@@ -274,6 +275,38 @@ function starterPromptsFor(title: string) {
   ];
 }
 
+type TutorParts = typeof import("./tutor-parts");
+
+// Loads the reply renderer when the chat first opens. Until then, or when the
+// download fails, the chat shows replies as plain text; the next open retries.
+function useTutorParts(open: boolean): TutorParts | null {
+  const [parts, setParts] = useState<TutorParts | null>(null);
+  useEffect(() => {
+    if (!open || parts) return;
+    let active = true;
+    void import("./tutor-parts").then(
+      (loaded) => { if (active) setParts(loaded); },
+      () => undefined,
+    );
+    return () => { active = false; };
+  }, [open, parts]);
+  return parts;
+}
+
+// Follows the pointer until it is released, or until the browser takes it over
+// (for example for a system gesture), which ends with `null`.
+function followPointer(onMove: (event: PointerEvent) => void, onEnd: (released: PointerEvent | null) => void) {
+  const end = (event: PointerEvent) => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+    onEnd(event.type === "pointerup" ? event : null);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+}
+
 const noSubscribe = () => () => undefined;
 
 // Patch reads window size and storage when he first renders, so he only mounts in the browser.
@@ -297,6 +330,7 @@ export function TutorLauncher() {
   const [initial] = useState(loadSaved);
   const [mode, setMode] = useState<Mode>("min");
   const [rect, setRect] = useState<Rect>(initial.rect);
+  const [moving, setMoving] = useState(false);
   const [dockHint, setDockHint] = useState(false);
   const [phone, setPhone] = useState(() => mediaMatches(PHONE_QUERY));
   const [bubble, setBubble] = useState<BubblePos>(loadBubble);
@@ -312,11 +346,12 @@ export function TutorLauncher() {
   const bubbleRef = useRef<HTMLButtonElement>(null);
   const messageListRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const parts = useTutorParts(mode !== "min");
 
   useEffect(() => {
     const list = messageListRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [messages, busy, reveal, mode]);
+  }, [messages, busy, reveal, mode, parts]);
 
   useEffect(() => {
     const onResize = () => {
@@ -328,14 +363,15 @@ export function TutorLauncher() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  // Storage writes block the page, so a drag is saved once, when it ends.
   useEffect(() => {
-    if (mode === "min") return;
+    if (mode === "min" || moving) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ mode, rect }));
     } catch {
       // Position memory is a convenience only.
     }
-  }, [mode, rect]);
+  }, [mode, rect, moving]);
 
   // A docked panel reserves room on the right so the page reflows beside it.
   const docked = mode === "dock" && !phone;
@@ -359,8 +395,8 @@ export function TutorLauncher() {
       setReveal(null);
       return;
     }
-    const step = Math.max(4, Math.ceil(target.content.length / 45));
-    const timer = window.setTimeout(() => setReveal({ id: reveal.id, shown: reveal.shown + step }), 24);
+    const step = Math.max(8, Math.ceil(target.content.length / REVEAL_STEPS));
+    const timer = window.setTimeout(() => setReveal({ id: reveal.id, shown: reveal.shown + step }), REVEAL_STEP_MS);
     return () => window.clearTimeout(timer);
   }, [reveal, messages]);
 
@@ -492,18 +528,15 @@ export function TutorLauncher() {
       setMode("float");
       setRect(base);
     }
-    const move = (moveEvent: PointerEvent) => {
+    setMoving(true);
+    followPointer((moveEvent) => {
       setRect(clampRect({ ...base, x: base.x + moveEvent.clientX - startX, y: base.y + moveEvent.clientY - startY }));
       setDockHint(moveEvent.clientX >= window.innerWidth - DOCK_SNAP);
-    };
-    const up = (upEvent: PointerEvent) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+    }, (released) => {
+      setMoving(false);
       setDockHint(false);
-      if (upEvent.clientX >= window.innerWidth - DOCK_SNAP) setMode("dock");
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+      if (released && released.clientX >= window.innerWidth - DOCK_SNAP) setMode("dock");
+    });
   }
 
   function startResize(dir: ResizeDir) {
@@ -514,7 +547,8 @@ export function TutorLauncher() {
       const startX = event.clientX;
       const startY = event.clientY;
       const base = rect;
-      const move = (moveEvent: PointerEvent) => {
+      setMoving(true);
+      followPointer((moveEvent) => {
         const dx = moveEvent.clientX - startX;
         const dy = moveEvent.clientY - startY;
         if (mode === "dock") {
@@ -533,13 +567,7 @@ export function TutorLauncher() {
           y = base.y + base.h - h;
         }
         setRect(clampRect({ x, y, w, h }));
-      };
-      const up = () => {
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
-      };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
+      }, () => setMoving(false));
     };
   }
 
@@ -575,18 +603,17 @@ export function TutorLauncher() {
     const startY = event.clientY;
     const base = bubble;
     draggedRef.current = false;
-    const move = (moveEvent: PointerEvent) => {
+    followPointer((moveEvent) => {
       const dx = moveEvent.clientX - startX;
       const dy = moveEvent.clientY - startY;
       if (!draggedRef.current && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
       draggedRef.current = true;
       setBubbleDragging(true);
       setBubble(clampBubble({ x: base.x + dx, y: base.y + dy }));
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+    }, (released) => {
       if (!draggedRef.current) return;
+      // No click follows a cancelled drag, so there is none to swallow.
+      if (!released) draggedRef.current = false;
       setBubbleDragging(false);
       setBubble((current) => {
         const snapped = clampBubble({
@@ -600,9 +627,7 @@ export function TutorLauncher() {
         }
         return snapped;
       });
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    });
   }
 
   if (mode === "min") {
@@ -685,7 +710,9 @@ export function TutorLauncher() {
             if (item.role === "user") return <div className={styles.userMessage} key={item.id}>{item.content}</div>;
             const text = reveal?.id === item.id ? item.content.slice(0, reveal.shown) : item.content;
             return <div className={styles.aiMessage} data-error={item.error ? "true" : undefined} key={item.id}>
-              {item.error ? <>{item.content}<ContactAdminButton /></> : <TutorMarkdown>{text}</TutorMarkdown>}
+              {item.error
+                ? <>{item.content}{parts ? <parts.ContactAdminButton /> : <Link className="button button-secondary" href="/requests">Contact admin</Link>}</>
+                : parts ? <parts.TutorMarkdown>{text}</parts.TutorMarkdown> : <p className={styles.plainReply}>{text}</p>}
             </div>;
           })}
         </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { REVIEW_DIMENSIONS } from "../contracts";
+import { REVIEW_DIMENSIONS } from "../review-dimensions";
 import {
   artifactHumanReviewIssue,
   hasApprovedArtifactStage,
