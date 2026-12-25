@@ -15,10 +15,10 @@ are disabled, so a login redirect or unexpected host does not silently pass.
 ## Prepare a local stack
 
 1. Follow the root [local development guide](../README.md#local-development):
-   use Node 22.22+, `npm ci`, a fresh local PostgreSQL database, and a local `.env`
+   use Node 22.22+, `npm ci`, Docker for the local database, and a local `.env`
    copied from `.env.example`. Replace placeholders, keep `AUTH_REQUIRED=true`,
    set `APP_URL` and `NEXT_PUBLIC_APP_URL` to the same origin as `BASE_URL`, then
-   run `npm run db:migrate` and `npm run bootstrap:admin`. Use console mail.
+   run `npm run db:local` and `npm run bootstrap:admin`. Use console mail.
 2. For the legacy runner, follow [runner setup](../services/runner/README.md)
    and [runtime image setup](../services/runner/runtime/README.md). Build its
    digest-pinned images, set `RUNNER_BASE_URL=http://127.0.0.1:4100` and matching

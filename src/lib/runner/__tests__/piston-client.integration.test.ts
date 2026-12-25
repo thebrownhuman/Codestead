@@ -8,9 +8,9 @@ import { PRACTICE_LIMITS } from "../practice-dispatch";
 // PISTON_TEST_URL is set, e.g. PISTON_TEST_URL=http://127.0.0.1:2000.
 const url = process.env.PISTON_TEST_URL;
 
-type Program = "hello" | "compileError" | "runtimeError" | "loop" | "memory" | "exit137" | "selfKill";
+type Program = "hello" | "compileError" | "runtimeError" | "loop" | "memory" | "exit137" | "selfKill" | "crash";
 // Java cannot SIGKILL itself without a kill binary, which the image lacks.
-const programs: Record<RunnerLanguage, Record<Exclude<Program, "selfKill">, string> & { selfKill?: string }> = {
+const programs: Record<RunnerLanguage, Record<Exclude<Program, "selfKill" | "crash">, string> & { selfKill?: string; crash?: string }> = {
   c: {
     hello: "#include <stdio.h>\nint main(void){char b[64];if(fgets(b,64,stdin))fputs(b,stdout);puts(\"hello\");return 0;}\n",
     compileError: "int main(void){ return x; }\n",
@@ -19,6 +19,7 @@ const programs: Record<RunnerLanguage, Record<Exclude<Program, "selfKill">, stri
     memory: "#include <stdlib.h>\n#include <string.h>\nint main(void){for(;;){char*p=malloc(1<<20);if(!p)return 3;memset(p,1,1<<20);}}\n",
     exit137: "int main(void){ return 137; }\n",
     selfKill: "#include <signal.h>\nint main(void){ raise(9); return 0; }\n",
+    crash: "#include <signal.h>\nint main(void){ raise(SIGSEGV); return 0; }\n",
   },
   cpp: {
     hello: "#include <iostream>\n#include <string>\nint main(){std::string l;std::getline(std::cin,l);std::cout<<l<<\"\\nhello\\n\";}\n",
@@ -28,6 +29,7 @@ const programs: Record<RunnerLanguage, Record<Exclude<Program, "selfKill">, stri
     memory: "#include <vector>\nint main(){std::vector<std::vector<char>> v;for(;;)v.emplace_back(1<<20,1);}\n",
     exit137: "int main(){ return 137; }\n",
     selfKill: "#include <csignal>\nint main(){ std::raise(9); }\n",
+    crash: "#include <cstdlib>\nint main(){ std::abort(); }\n",
   },
   java: {
     hello: "import java.util.*;public class Main{public static void main(String[] a){Scanner s=new Scanner(System.in);System.out.println(s.nextLine());System.out.println(\"hello\");}}\n",
@@ -95,6 +97,7 @@ describe.skipIf(!url)("Piston client against a real Piston", () => {
       // memory: its peak stays far below the limit.
       ["exit137", "RUNTIME_ERROR"],
       ...(programs[language].selfKill ? [["selfKill", "RUNTIME_ERROR"] as const] : []),
+      ...(programs[language].crash ? [["crash", "RUNTIME_ERROR"] as const] : []),
     ];
     for (const [program, status] of expectations) {
       const runnerRequest = request(language, programs[language][program]!);
@@ -106,6 +109,7 @@ describe.skipIf(!url)("Piston client against a real Piston", () => {
       if (program === "hello") expect(job.result?.run?.stdout).toBe("x\nhello\n");
       if (program === "runtimeError") expect(job.result?.run?.exitCode).toBe(3);
       if (program === "exit137") expect(job.result?.run?.exitCode).toBe(137);
+      if (program === "crash") expect(job.result?.run?.stderr).toContain("Program stopped by signal SIG");
       if (program === "compileError") expect(job.result?.run).toBeUndefined();
     }
   }, 120_000);

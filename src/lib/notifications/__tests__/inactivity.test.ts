@@ -95,6 +95,7 @@ function candidate(id: string, overrides: Partial<SchedulerCandidate> = {}): Sch
 function fakeScheduler(input: {
   candidates: SchedulerCandidate[];
   administrator?: { id: string; email: string } | null;
+  candidateLockErrors?: Partial<Record<string, Error>>;
   episodeInsertConflicts?: string[];
   emailInsertConflicts?: string[];
   emailInsertErrors?: Partial<Record<string, Error>>;
@@ -113,7 +114,8 @@ function fakeScheduler(input: {
     calls.push({ statement, values });
     if (
       statement === "begin" || statement === "commit" || statement === "rollback" ||
-      statement.includes("pg_advisory_lock") || statement.includes("pg_advisory_unlock")
+      statement.includes("pg_advisory_lock") || statement.includes("pg_advisory_unlock") ||
+      statement.startsWith("select set_config('lock_timeout'")
     ) {
       return { rows: [], rowCount: 0 };
     }
@@ -136,6 +138,8 @@ function fakeScheduler(input: {
       statement.includes("from \"user\" u") && statement.includes("join learner_profile") &&
       statement.includes("where u.id = $1")
     ) {
+      const lockError = input.candidateLockErrors?.[String(values[0])];
+      if (lockError) throw lockError;
       const selected = input.candidates.find((row) => row.user_id === values[0]);
       currentUserId = selected?.user_id ?? null;
       return { rows: selected ? [selected] : [], rowCount: selected ? 1 : 0 };
@@ -269,6 +273,37 @@ describe("inactivity scheduler transaction branches", () => {
       call.statement.includes("where u.id = $1") && call.statement.includes("for update of u"),
     );
     expect(lockedReads.map((call) => call.values[0])).toEqual(["future-a", "future-b"]);
+  });
+
+  it("bounds lock and statement waits before it locks a learner", async () => {
+    const fake = fakeScheduler({ candidates: [candidate("bounded-a"), candidate("bounded-b")] });
+
+    await scheduleInactivityReminders(NOW, fake.pool as never);
+
+    const statements = fake.calls.map((call) => call.statement);
+    const begins = statements.flatMap((statement, index) => statement === "begin" ? [index] : []);
+    expect(begins).toHaveLength(2);
+    for (const begin of begins) {
+      expect(statements[begin + 1]).toBe(
+        "select set_config('lock_timeout', '5s', true), set_config('statement_timeout', '15s', true)",
+      );
+    }
+  });
+
+  it("rolls back and counts a learner whose row stays locked, then continues", async () => {
+    const fake = fakeScheduler({
+      candidates: [candidate("locked"), candidate("free")],
+      candidateLockErrors: {
+        locked: Object.assign(new Error("canceling statement due to lock timeout"), { code: "55P03" }),
+      },
+    });
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const result = await scheduleInactivityReminders(NOW, fake.pool as never);
+
+    expect(result).toMatchObject({ failed: 1, learnerFirst: 1 });
+    expect(fake.calls.filter((call) => call.statement === "rollback")).toHaveLength(1);
+    warning.mockRestore();
   });
 
   it("opens an exact-boundary episode and atomically queues separate learner/admin messages", async () => {

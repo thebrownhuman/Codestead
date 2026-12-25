@@ -460,6 +460,16 @@ describe("retention runtime orchestration", () => {
       objectStorageRoot: "C:/retention-objects",
     });
     expect(mocks.query.mock.calls.some(([sql]) => String(sql).includes("update chat_message set model_call_id = null"))).toBe(true);
+    // A project review is immutable evidence (migration 0033): the call it
+    // cites stays, so retention neither rewrites the review nor counts the call.
+    expect(mocks.query.mock.calls.some(([sql]) => String(sql).includes("update project_review"))).toBe(false);
+    const modelCallReads = mocks.query.mock.calls
+      .map(([sql]) => String(sql).replace(/\s+/gu, " "))
+      .filter((sql) => /^select (?:id|count\(\*\)::text as count) from model_call /u.test(sql));
+    expect(modelCallReads).toHaveLength(2);
+    for (const read of modelCallReads) {
+      expect(read).toContain("not exists (select 1 from project_review where project_review.model_call_id = model_call.id)");
+    }
     expect(mocks.query.mock.calls.some(([sql]) => String(sql).includes("delete from provider_operation_receipt"))).toBe(true);
     expect(mocks.query.mock.calls.some(([sql]) => String(sql).includes("set status = 'expired'"))).toBe(true);
 

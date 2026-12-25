@@ -146,8 +146,17 @@ function classify(stage: PistonStage, memoryLimitBytes?: number): Classification
       && stage.peakMemoryBytes < memoryLimitBytes * MEMORY_KILL_PEAK_RATIO;
     return selfInflicted ? "FAILED" : "MEMORY_LIMIT";
   }
-  if (stage.code === null) return "INFRASTRUCTURE_ERROR";
+  // Any other signal is the program crashing (SIGSEGV, SIGABRT, SIGFPE, ...).
+  // Only a stage with neither an exit code nor a signal never really ran.
+  if (stage.code === null && stage.signal === null) return "INFRASTRUCTURE_ERROR";
   return "FAILED";
+}
+
+/** A crash leaves no exit code and usually no output, so name the signal. */
+function crashNote(stage: PistonStage) {
+  if (stage.code !== null || !/^SIG[A-Z0-9]{1,16}$/u.test(stage.signal ?? "")) return "";
+  const separator = stage.stderr && !stage.stderr.endsWith("\n") ? "\n" : "";
+  return `${separator}Program stopped by signal ${stage.signal}.\n`;
 }
 
 function sanitize(value: string) {
@@ -163,6 +172,14 @@ class OutputBudget {
   constructor(private remaining: number) {}
 
   get exhausted() { return this.remaining <= 0 || this.truncated; }
+
+  /** Our own message: dropped when it does not fit, never an output limit. */
+  note(message: string) {
+    const bytes = Buffer.byteLength(message, "utf8");
+    if (this.truncated || bytes > this.remaining) return "";
+    this.remaining -= bytes;
+    return message;
+  }
 
   take(raw: string) {
     const value = raw;
@@ -330,7 +347,7 @@ export class PistonRunnerClient {
       const runClass = classify(stage, memoryBytes);
       const run = {
         stdout: budget.take(stage.stdout),
-        stderr: budget.take(stage.stderr),
+        stderr: budget.take(stage.stderr) + (runClass === "FAILED" ? budget.note(crashNote(stage)) : ""),
         exitCode: stage.code,
         wallTimeMs: stage.wallTimeMs,
       };
@@ -364,6 +381,7 @@ export class PistonRunnerClient {
       const status = runClass === "OK"
         ? passed ? "PASSED" : "FAILED"
         : runClass === "FAILED" ? "RUNTIME_ERROR" : runClass;
+      const crash = runClass === "FAILED" && test.visibility !== "HIDDEN" ? budget.note(crashNote(stage)) : "";
       tests.push({
         id: test.id,
         visibility: test.visibility,
@@ -374,7 +392,7 @@ export class PistonRunnerClient {
         wallTimeMs: stage.wallTimeMs,
         ...(test.visibility === "HIDDEN"
           ? {}
-          : { actualStdout: actual, expectedStdout: test.expectedStdout, stderr }),
+          : { actualStdout: actual, expectedStdout: test.expectedStdout, stderr: stderr + crash }),
       });
     }
     const worst = TEST_STATUS_PRIORITY.find((status) => tests.some((test) => test.status === status));

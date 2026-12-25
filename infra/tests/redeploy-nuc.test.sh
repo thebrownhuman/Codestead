@@ -39,19 +39,19 @@ export DEPLOY_STATE_FILE="$work/deployed-revision"
 
 # --- a git SHA argument is required -----------------------------------------
 
-if "$script" >/dev/null 2>&1; then
+if bash "$script" >/dev/null 2>&1; then
   fail "script accepted no arguments"
 fi
 
 # --- an unrecognized SHA-shaped argument is rejected ------------------------
 
-if "$script" --dry-run "not-a-sha" >/dev/null 2>&1; then
+if bash "$script" --dry-run "not-a-sha" >/dev/null 2>&1; then
   fail "script accepted a non-SHA argument"
 fi
 
 # --- a dry run against a clean checkout succeeds and never mutates ----------
 
-dry_run_output="$(REPO_ROOT="$fake_repo" "$script" --dry-run "$head_sha" 2>&1)" \
+dry_run_output="$(REPO_ROOT="$fake_repo" bash "$script" --dry-run "$head_sha" 2>&1)" \
   || fail "dry run against a clean checkout should succeed:
 $dry_run_output"
 
@@ -84,7 +84,7 @@ grep -qF "previous deployment is unknown, running migrate to be safe" <<<"$dry_r
 #     what the migration-diff decision is based on ---------------------------
 
 printf '%s\n' "$head_sha" >"$DEPLOY_STATE_FILE"
-dry_run_output="$(REPO_ROOT="$fake_repo" "$script" --dry-run "$head_sha" 2>&1)" \
+dry_run_output="$(REPO_ROOT="$fake_repo" bash "$script" --dry-run "$head_sha" 2>&1)" \
   || fail "dry run with a deploy-state record should succeed:
 $dry_run_output"
 grep -qF "last commit this script deployed" <<<"$dry_run_output" \
@@ -96,7 +96,7 @@ rm -f "$DEPLOY_STATE_FILE"
 # --- an untracked compose.override.yml never blocks the dirty-tree check ---
 
 touch "$fake_repo/compose.override.yml"
-dry_run_output="$(REPO_ROOT="$fake_repo" "$script" --dry-run "$head_sha" 2>&1)" \
+dry_run_output="$(REPO_ROOT="$fake_repo" bash "$script" --dry-run "$head_sha" 2>&1)" \
   || fail "an untracked compose.override.yml must not block a dry run:
 $dry_run_output"
 rm -f "$fake_repo/compose.override.yml"
@@ -104,7 +104,7 @@ rm -f "$fake_repo/compose.override.yml"
 # --- a dirty tracked file refuses the redeploy, even in --dry-run ----------
 
 echo "two" >"$fake_repo/README.md"
-if REPO_ROOT="$fake_repo" "$script" --dry-run "$head_sha" >/dev/null 2>&1; then
+if REPO_ROOT="$fake_repo" bash "$script" --dry-run "$head_sha" >/dev/null 2>&1; then
   fail "script proceeded with an uncommitted tracked change"
 fi
 git -C "$fake_repo" checkout --quiet -- README.md
@@ -112,7 +112,7 @@ git -C "$fake_repo" checkout --quiet -- README.md
 # --- --no-scan is accepted, skips the trivy gate, and never calls the
 #     record step (it requires scan evidence) -------------------------------
 
-dry_run_output="$(REPO_ROOT="$fake_repo" "$script" --no-scan --dry-run "$head_sha" 2>&1)" \
+dry_run_output="$(REPO_ROOT="$fake_repo" bash "$script" --no-scan --dry-run "$head_sha" 2>&1)" \
   || fail "--no-scan dry run should succeed"
 grep -qF "skipping trivy scan" <<<"$dry_run_output" \
   || fail "--no-scan did not skip the trivy scan step"
@@ -125,7 +125,7 @@ grep -qF "manage-application-images.mjs record" <<<"$dry_run_output" \
 
 # --- --scan (the default) still uses record, not the inspection report -----
 
-dry_run_output="$(REPO_ROOT="$fake_repo" "$script" --dry-run "$head_sha" 2>&1)" \
+dry_run_output="$(REPO_ROOT="$fake_repo" bash "$script" --dry-run "$head_sha" 2>&1)" \
   || fail "--scan dry run should succeed"
 grep -qF "manage-application-images.mjs record" <<<"$dry_run_output" \
   || fail "the scanned path did not call record"
@@ -135,7 +135,7 @@ grep -qF "extract the 7 APP_*_IMAGE references from" <<<"$dry_run_output" \
 # --- non-root without --dry-run is refused (this test never runs as root) --
 
 if [[ "$(id -u)" -ne 0 ]]; then
-  if REPO_ROOT="$fake_repo" "$script" "$head_sha" >/dev/null 2>&1; then
+  if REPO_ROOT="$fake_repo" bash "$script" "$head_sha" >/dev/null 2>&1; then
     fail "script ran a real (non-dry-run) redeploy without root"
   fi
 fi
@@ -237,7 +237,7 @@ for stored_release in "" "previous-release"; do
   # Force migrations so both operation and long-running services are checked.
   rm -f "$DEPLOY_STATE_FILE"
   deploy_output="$(PATH="$fake_bin:$PATH" REPO_ROOT="$fake_repo" BUILD_ROOT="$work/build" \
-    SENTRY_RELEASE=caller-stale "$script" --no-scan "${head_sha:0:7}" 2>&1)" \
+    SENTRY_RELEASE=caller-stale bash "$script" --no-scan "${head_sha:0:7}" 2>&1)" \
     || fail "hermetic deploy failed:\n$deploy_output"
   [[ -s "$TEST_COMPOSE_TRACE" ]] || fail "deploy never invoked Compose"
   while IFS=$'\t' read -r release command; do
@@ -258,7 +258,7 @@ done
 # --- --no-migrate never runs migrate, even when the migration set changed --
 : >"$TEST_COMPOSE_TRACE"
 rm -f "$DEPLOY_STATE_FILE"
-deploy_output="$(PATH="$fake_bin:$PATH" REPO_ROOT="$fake_repo" BUILD_ROOT="$work/build"   "$script" --no-scan --no-migrate "${head_sha:0:7}" 2>&1)" || fail "--no-migrate deploy failed:
+deploy_output="$(PATH="$fake_bin:$PATH" REPO_ROOT="$fake_repo" BUILD_ROOT="$work/build"   bash "$script" --no-scan --no-migrate "${head_sha:0:7}" 2>&1)" || fail "--no-migrate deploy failed:
 $deploy_output"
 grep -qF -- "--no-migrate: NOT running migrate" <<<"$deploy_output"   || fail "--no-migrate did not say it skipped migrate"
 ! grep -qF -- '--exit-code-from migrate migrate' "$TEST_COMPOSE_TRACE"   || fail "--no-migrate still ran migrate"
@@ -281,7 +281,7 @@ plain_sha="$(git -C "$fake_repo" rev-parse HEAD)"
 
 deploy() {
   PATH="$fake_bin:$PATH" REPO_ROOT="$fake_repo" BUILD_ROOT="$work/build" HEALTH_WAIT_SECONDS=1 \
-    "$script" --no-scan "$@" 2>&1
+    bash "$script" --no-scan "$@" 2>&1
 }
 
 printf '%s\n' "$first_sha" >"$DEPLOY_STATE_FILE"
@@ -379,7 +379,7 @@ printf '%s
 ' 'COMPOSE_PROFILES=uploads,piston' >>"$fake_compose_env"
 : >"$TEST_COMPOSE_TRACE"
 rm -f "$DEPLOY_STATE_FILE"
-deploy_output="$(PATH="$fake_bin:$PATH" REPO_ROOT="$fake_repo" BUILD_ROOT="$work/build"   "$script" --no-scan "${head_sha:0:7}" 2>&1)" || fail "piston-profile deploy failed:
+deploy_output="$(PATH="$fake_bin:$PATH" REPO_ROOT="$fake_repo" BUILD_ROOT="$work/build"   bash "$script" --no-scan "${head_sha:0:7}" 2>&1)" || fail "piston-profile deploy failed:
 $deploy_output"
 grep -qF -- '--no-deps app mail-worker reward-worker regrade-worker exam-finalization-worker practice-runner-recovery-worker project-review-correction-worker file-erasure-worker piston' "$TEST_COMPOSE_TRACE"   || fail "piston-profile deploy did not restart piston"
 

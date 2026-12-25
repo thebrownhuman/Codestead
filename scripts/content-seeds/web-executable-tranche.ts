@@ -173,7 +173,7 @@ const PORTFOLIO_PROJECT: BrowserProjectArtifact = {
       type: "module",
       scripts: { dev: "vite", build: "vite build", preview: "vite preview", test: "vitest run" },
       dependencies: { react: "19.2.7", "react-dom": "19.2.7", "react-router": "8.0.1" },
-      devDependencies: { "@testing-library/react": "16.3.2", "@testing-library/user-event": "14.6.1", jsdom: "30.1.3", typescript: "5.9.3", vite: "8.1.4", vitest: "4.1.10" },
+      devDependencies: { "@testing-library/react": "16.3.2", "@testing-library/user-event": "14.6.1", jsdom: "30.1.3", typescript: "5.9.3", vite: "8.1.4", vitest: "5.1.2" },
     }, null, 2),
     "vitest.config.ts": `export default { test: { environment: "jsdom" } };
 `,

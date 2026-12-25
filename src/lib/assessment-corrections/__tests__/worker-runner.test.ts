@@ -385,6 +385,22 @@ describe("assessment correction runner reconciliation", () => {
     expect(mocks.refreshRunnerAdmission).toHaveBeenCalledWith(admission);
   });
 
+  it("keeps the measured exit codes and run times in the regrade evidence", async () => {
+    mocks.submit.mockResolvedValueOnce({
+      ...completedJob(),
+      result: {
+        ...runnerResult,
+        compile: { ...runnerResult.compile, wallTimeMs: 412 },
+        tests: [{ ...runnerResult.tests[0], status: "RUNTIME_ERROR", exitCode: 3, wallTimeMs: 27 }],
+      },
+    });
+
+    const result = await configuredRegradeExecutor.execute(execution);
+    expect(result.compile.wallTimeMs).toBe(412);
+    expect(result.tests[0]).toMatchObject({ status: "RUNTIME_ERROR", exitCode: 3, wallTimeMs: 27 });
+    expect(result.testBundleVersion).toBe("reviewed-v2");
+  });
+
   it("does not overwrite a trusted remote completion after ambiguous settlement persistence", async () => {
     mocks.settleRunnerJob.mockRejectedValueOnce(new Error("connection reset after commit"));
     mocks.refreshRunnerAdmission.mockResolvedValueOnce({

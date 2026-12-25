@@ -11,6 +11,7 @@ on:
       - e2e/csp.spec.ts
       - playwright.csp.config.ts
       - scripts/test-csp.mjs
+      - scripts/lib/prepared-postgres.mjs
       - next.config.*
       - package.json
       - package-lock.json

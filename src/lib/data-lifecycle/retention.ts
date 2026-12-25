@@ -32,6 +32,13 @@ const defaultRetentionDependencies = {
 type CountRow = { count: string | number };
 type IdRow = { id: string };
 
+// A project review is append-only evidence: a trigger (migration 0033) refuses
+// any change to it, and its foreign key keeps the cited provider call. That call
+// is therefore part of the review's record and leaves with the review, on
+// account deletion. Skipping it here also keeps it from failing the whole run.
+const MODEL_CALL_NOT_CITED_SQL =
+  "not exists (select 1 from project_review where project_review.model_call_id = model_call.id)";
+
 export type RetentionCategoryReport = Readonly<{
   eligible: number;
   deleted: number;
@@ -962,7 +969,7 @@ export async function runRetention(input: {
     );
     const modelEligible = await count(
       client,
-      "select count(*)::text as count from model_call where created_at < $1",
+      `select count(*)::text as count from model_call where created_at < $1 and ${MODEL_CALL_NOT_CITED_SQL}`,
       [cutoffs.aiRequestMetadataAndAttachments],
     );
     const sessionEligible = await count(
@@ -1355,7 +1362,7 @@ export async function runRetention(input: {
         );
 
         const modelIds = await client.query<IdRow>(
-          `select id from model_call where created_at < $1
+          `select id from model_call where created_at < $1 and ${MODEL_CALL_NOT_CITED_SQL}
             order by created_at asc, id asc limit $2`,
           [cutoffs.aiRequestMetadataAndAttachments, limit],
         );
@@ -1363,7 +1370,6 @@ export async function runRetention(input: {
         let deletedModels = 0;
         if (ids.length) {
           await client.query("update chat_message set model_call_id = null where model_call_id = any($1::uuid[])", [ids]);
-          await client.query("update project_review set model_call_id = null where model_call_id = any($1::uuid[])", [ids]);
           const deleted = await client.query("delete from model_call where id = any($1::uuid[])", [ids]);
           deletedModels = deleted.rowCount ?? 0;
         }

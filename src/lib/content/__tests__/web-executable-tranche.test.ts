@@ -113,6 +113,8 @@ describe("web executable tranche structure", () => {
     };
     expect(manifest.scripts.test).toBe("vitest run");
     expect(manifest.devDependencies.jsdom).toBe("30.1.3");
+    // vitest 4.1 crashes `npm install` in npm 10, the npm that Node 22 ships.
+    expect(manifest.devDependencies.vitest).toBe("5.1.2");
     expect(project.files["vitest.config.ts"]).toMatch(/environment: "jsdom"/);
     // npm test: vitest needs at least one test() or it() in the file, or it reports "No test suite found".
     const vitestFile = project.files["src/portfolio.test.tsx"]!;

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { ExamFormSnapshot, ExamRunnerResult } from "@/lib/exams/contracts";
+import { normalizedRunnerResult } from "@/lib/exams/runner-result";
 import {
   admitRunnerJob,
   beginRunnerDispatch,
@@ -15,7 +16,6 @@ import {
   RunnerClientError,
   RunnerIndeterminateError,
   runtimeByLanguage,
-  type RunnerJobResponse,
   type RunnerLanguage,
 } from "@/lib/runner/client";
 import { configuredExamRunnerClient } from "@/lib/runner/exam-client";
@@ -68,57 +68,6 @@ export function regradeRunnerAdmissionRequestId(input: {
   readonly itemId: string;
 }) {
   return stableId("correction-admission", regradeRunnerAttemptKey(input));
-}
-
-function normalizeRunnerResult(
-  job: RunnerJobResponse,
-  sourceHash: string,
-  fallbackRuntimeVersion: string,
-  bundleVersion: string,
-  startedAt: Date,
-  finishedAt: Date,
-): ExamRunnerResult {
-  const raw = job.result;
-  if (!raw || job.state !== "COMPLETED") {
-    throw new AssessmentCorrectionError("RUNNER_INFRASTRUCTURE_FAILURE");
-  }
-  const compileStatus = new Set([
-    "OK", "COMPILE_ERROR", "TIMEOUT", "MEMORY_LIMIT", "OUTPUT_LIMIT", "INFRASTRUCTURE_ERROR",
-  ]).has(raw.compile.status) ? raw.compile.status as ExamRunnerResult["compile"]["status"] : "INFRASTRUCTURE_ERROR";
-  const resultStatus = new Set([
-    "COMPILE_ONLY", "ACCEPTED", "WRONG_ANSWER", "COMPILE_ERROR", "RUNTIME_ERROR",
-    "TIMEOUT", "MEMORY_LIMIT", "OUTPUT_LIMIT", "INFRASTRUCTURE_ERROR",
-  ]).has(raw.status) ? raw.status as ExamRunnerResult["status"] : "INFRASTRUCTURE_ERROR";
-  return {
-    status: resultStatus,
-    requestHash: job.requestHash,
-    sourceHash,
-    runtimeVersion: raw.runtimeVersion || fallbackRuntimeVersion,
-    imageDigest: raw.imageDigest,
-    testBundleVersion: bundleVersion,
-    compile: {
-      status: compileStatus,
-      exitCode: raw.compile.exitCode,
-      stdout: raw.compile.stdout,
-      stderr: raw.compile.stderr,
-      wallTimeMs: 0,
-    },
-    ...(raw.run ? { run: { ...raw.run } } : {}),
-    tests: raw.tests.map((test) => ({
-      id: test.id,
-      visibility: test.visibility === "HIDDEN" ? "HIDDEN" : "VISIBLE",
-      category: test.category,
-      status: new Set([
-        "PASSED", "FAILED", "RUNTIME_ERROR", "TIMEOUT", "MEMORY_LIMIT", "OUTPUT_LIMIT", "INFRASTRUCTURE_ERROR",
-      ]).has(test.status) ? test.status as ExamRunnerResult["tests"][number]["status"] : "INFRASTRUCTURE_ERROR",
-      feedbackCode: test.feedbackCode,
-      exitCode: null,
-      wallTimeMs: 0,
-    })),
-    totals: raw.totals,
-    startedAt: startedAt.toISOString(),
-    finishedAt: finishedAt.toISOString(),
-  };
 }
 
 function storedRegradeRunnerResult(admission: RunnerAdmission): ExamRunnerResult | null {
@@ -272,14 +221,11 @@ export const configuredRegradeExecutor: RegradeExecutor = {
         : submitted;
       trustedTerminalResponseReceived = completed.state === "COMPLETED" || completed.state === "FAILED";
       const completedAt = new Date();
-      const result = normalizeRunnerResult(
-        completed,
-        sourceHash,
-        input.expectedRuntimeVersion,
-        input.evidence.bundleVersion,
-        queuedAt,
-        completedAt,
-      );
+      const normalized = completed.state === "COMPLETED"
+        ? normalizedRunnerResult(completed, sourceHash, input.expectedRuntimeVersion, queuedAt, completedAt)
+        : null;
+      if (!normalized) throw new AssessmentCorrectionError("RUNNER_INFRASTRUCTURE_FAILURE");
+      const result: ExamRunnerResult = { ...normalized, testBundleVersion: input.evidence.bundleVersion };
       if (
         result.runtimeVersion !== input.expectedRuntimeVersion
         || result.imageDigest !== input.expectedRuntimeImageDigest

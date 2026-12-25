@@ -2219,7 +2219,24 @@ describe("versioned category retention", () => {
         provider: "nvidia_nim", model: "integration", operation: "tutor",
         promptVersion: "v1", status: "succeeded", requestHash: "recent-request", createdAt: recent,
       },
+      {
+        id: "73000000-0000-4000-8000-000000000003", userId: USER_A,
+        provider: "nvidia_nim", model: "integration", operation: "project_review",
+        promptVersion: "v1", status: "succeeded", requestHash: "cited-request", createdAt: old,
+      },
     ]);
+    // The review is immutable evidence, so the old call it cites has to stay.
+    await pool.query(
+      `insert into project (id, user_id, title, summary)
+       values ('73100000-0000-4000-8000-000000000001', $1, 'Reviewed project', 'Retention fixture')`,
+      [USER_A],
+    );
+    await pool.query(
+      `insert into project_review (id, project_id, commit_sha, analyzer_version, model_call_id, findings, created_at)
+       values ('73200000-0000-4000-8000-000000000001', '73100000-0000-4000-8000-000000000001',
+               $1, 'ai-assisted-review-v2', '73000000-0000-4000-8000-000000000003', '[]'::jsonb, $2)`,
+      ["c".repeat(40), old],
+    );
     await db.insert(authSessionHistory).values([
       {
         originalSessionId: "retention-old-session", userId: USER_A,
@@ -2325,7 +2342,7 @@ describe("versioned category retention", () => {
       }, integrationRetentionFileErasureDependencies);
       expect(applied.categories.rawChat.deleted).toBe(1);
       expect(applied.categories.rawCode.deleted).toBe(1);
-      expect(applied.categories.aiRequestMetadata.deleted).toBe(1);
+      expect(applied.categories.aiRequestMetadata).toMatchObject({ eligible: 1, deleted: 1 });
       expect(applied.categories.securitySessionHistory.deleted).toBe(1);
       expect(applied.categories.adminAudit.deleted).toBe(0);
       expect(applied.categories.masteryAndOfficialEvidence.deleted).toBe(0);
@@ -2334,7 +2351,10 @@ describe("versioned category retention", () => {
       await expect(access(softDeletedPath)).rejects.toMatchObject({ code: "ENOENT" });
       expect((await db.select().from(chatMessage)).map((row) => row.content)).toEqual(["recent raw message"]);
       expect((await db.select().from(codeSubmission)).map((row) => row.sourceHash)).toEqual(["recent-hash"]);
-      expect((await db.select().from(modelCall)).map((row) => row.requestHash)).toEqual(["recent-request"]);
+      expect((await db.select().from(modelCall)).map((row) => row.requestHash).sort())
+        .toEqual(["cited-request", "recent-request"]);
+      expect((await pool.query("select model_call_id from project_review")).rows)
+        .toEqual([{ model_call_id: "73000000-0000-4000-8000-000000000003" }]);
       expect(await db.select().from(masteryEvidence)).toHaveLength(1);
       expect(await db.select().from(auditEvent)).toHaveLength(1);
       expect(await db.select().from(storedObject)).toHaveLength(0);

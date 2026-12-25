@@ -247,6 +247,7 @@ describe("smart reminder policy", () => {
   it.each([
     ["40001", "SMART_REMINDER_SERIALIZATION_FAILURE"],
     ["40P01", "SMART_REMINDER_DEADLOCK"],
+    ["55P03", "SMART_REMINDER_LOCK_TIMEOUT"],
     ["57014", "SMART_REMINDER_QUERY_CANCELLED"],
   ] as const)("maps SQLSTATE %s to fixed smart-reminder code %s", async (
     databaseCode,
@@ -330,5 +331,37 @@ describe("smart reminder candidate paging", () => {
     expect(new Set(seen).size).toBe(250);
     expect(seen).toHaveLength(250);
     expect(database.transaction).not.toHaveBeenCalled();
+  });
+
+  it("bounds lock and statement waits before it locks a learner", async () => {
+    const statements: string[] = [];
+    const flatten = (chunk: unknown): string => {
+      if (!chunk || typeof chunk !== "object") return "$";
+      const part = chunk as { value?: unknown; queryChunks?: unknown[] };
+      if (Array.isArray(part.queryChunks)) return part.queryChunks.map(flatten).join("");
+      return Array.isArray(part.value) ? part.value.join("") : "$";
+    };
+    const tx = {
+      execute: vi.fn(async (query: unknown) => {
+        statements.push(flatten(query).replace(/\s+/gu, " ").trim());
+        return { rows: [] };
+      }),
+    };
+    const database = {
+      execute: vi.fn(async () => ({ rows: [{ ...base, quiet_hours_enabled: false }] })),
+      transaction: vi.fn(async (work: (value: typeof tx) => Promise<unknown>) => work(tx)),
+    };
+
+    await scheduleSmartRemindersWithDatabase(
+      database as never,
+      new Date("2026-07-14T14:00:00.000Z"),
+      100,
+    );
+
+    expect(database.transaction).toHaveBeenCalled();
+    expect(statements[0]).toBe(
+      "select set_config('lock_timeout', '5s', true), set_config('statement_timeout', '15s', true)",
+    );
+    expect(statements[1]).toContain("for update of u");
   });
 });

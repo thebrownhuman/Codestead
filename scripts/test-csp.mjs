@@ -1,15 +1,26 @@
 import { spawnSync, spawn } from "node:child_process";
 import { randomBytes, randomUUID, createHmac } from "node:crypto";
-import path from "node:path";
 import pg from "pg";
-import { runDatabaseRoleBootstrap } from "./bootstrap-database-roles.mjs";
-import { runProductionMigration } from "./migrate-production.mjs";
+import {
+  POSTGRES_IMAGE,
+  POSTGRES_SERVER_ARGUMENTS,
+  databaseUrls,
+  prepareDatabase,
+  randomPassword,
+  waitForPostgres,
+} from "./lib/prepared-postgres.mjs";
 
 // Disposable PostgreSQL and the production migrator keep this browser check
 // independent of developer databases, credentials and stored release evidence.
 const container = `codestead-csp-${randomUUID()}`;
 const secret = "local-csp-verification-only-secret-32-bytes";
-const credentials = Object.fromEntries(["bootstrap", "app", "migrator", "worker", "mailWorker", "ops", "backupReporter"].map((role) => [role, randomBytes(32).toString("hex")]));
+const administratorPassword = randomPassword();
+let urls = {};
+// Child output and errors may quote a connection URL or its password.
+const redact = (text) => [
+  administratorPassword,
+  ...Object.values(urls).flatMap((url) => [url, new URL(url).password]),
+].reduce((clean, value) => clean.replaceAll(value, "[redacted]"), text);
 function docker(args, env = process.env) {
   const result = spawnSync("docker", args, { encoding: "utf8", env, windowsHide: true });
   if (result.status !== 0) throw new Error(`CSP fixture Docker command failed: ${args[0]}`);
@@ -23,7 +34,7 @@ async function runNode(args, env) {
   child.stderr.on("data", (chunk) => { output += chunk; });
   const status = await new Promise((resolve, reject) => { child.once("error", reject); child.once("exit", resolve); });
   if (status !== 0) {
-    for (const value of Object.values(credentials)) output = output.replaceAll(value, "[redacted]");
+    output = redact(output);
     if (env.CSP_SESSION_COOKIE) output = output.replaceAll(env.CSP_SESSION_COOKIE, "[redacted]");
     process.stderr.write(output);
     throw new Error("CSP verification command failed");
@@ -37,29 +48,12 @@ try {
   };
   await runNode(["node_modules/tsx/dist/cli.mjs", "scripts/sync-monaco-assets.ts"], buildEnvironment);
   await runNode(["node_modules/next/dist/bin/next", "build"], buildEnvironment);
-  docker(["run", "--detach", "--rm", "--name", container, "--publish", "127.0.0.1::5432", "--tmpfs", "/var/lib/postgresql/data:rw,nosuid,nodev,size=512m", "--env", "POSTGRES_DB=learncoding_integration", "--env", "POSTGRES_USER=codestead_ui", "--env", "POSTGRES_PASSWORD", "postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193", "-c", "authentication_timeout=5s"], { ...process.env, POSTGRES_PASSWORD: credentials.bootstrap });
+  docker(["run", "--detach", "--rm", "--name", container, "--publish", "127.0.0.1::5432", "--tmpfs", "/var/lib/postgresql/data:rw,nosuid,nodev,size=512m", "--env", "POSTGRES_DB=learncoding_integration", "--env", "POSTGRES_USER=codestead_ui", "--env", "POSTGRES_PASSWORD", POSTGRES_IMAGE, ...POSTGRES_SERVER_ARGUMENTS], { ...process.env, POSTGRES_PASSWORD: administratorPassword });
   started = true;
   const port = docker(["port", container, "5432/tcp"]).split(":").at(-1);
-  const names = { bootstrap: "codestead_ui", app: "learncoding_app", migrator: "learncoding_migrator", worker: "learncoding_worker", mailWorker: "learncoding_mail_worker", ops: "learncoding_ops", backupReporter: "learncoding_backup_reporter" };
-  const urls = Object.fromEntries(Object.entries(names).map(([role, name]) => [role, `postgresql://${name}:${credentials[role]}@127.0.0.1:${port}/learncoding_integration`]));
-  for (let attempt = 0; ; attempt++) {
-    const client = new pg.Client({ connectionString: urls.bootstrap });
-    try { await client.connect(); await client.end(); break; }
-    catch { await client.end().catch(() => {}); if (attempt >= 60) throw new Error("CSP PostgreSQL fixture did not start"); await new Promise((resolve) => setTimeout(resolve, 500)); }
-  }
-  const containerUrl = (url) => { const parsed = new URL(url); parsed.hostname = "postgres"; parsed.port = "5432"; return parsed.href; };
-  for (const complete of [false, true]) {
-    await runDatabaseRoleBootstrap({
-      postgresUser: "codestead_ui", postgresDatabase: "learncoding_integration",
-      databaseBootstrapUrl: containerUrl(urls.bootstrap), databaseAppUrl: containerUrl(urls.app),
-      databaseMigratorUrl: containerUrl(urls.migrator), databaseWorkerUrl: containerUrl(urls.worker), databaseMailWorkerUrl: containerUrl(urls.mailWorker),
-      databaseOpsUrl: containerUrl(urls.ops), databaseBackupReporterUrl: containerUrl(urls.backupReporter),
-      requireCompleteMigrationLedger: complete, lockTimeoutMs: 10_000, cleanupTimeoutMs: 5_000,
-      pool: new pg.Pool({ connectionString: urls.bootstrap, max: 1 }),
-      clusterAdministrationPool: new pg.Pool({ connectionString: urls.bootstrap.replace("/learncoding_integration", "/postgres"), max: 1 }),
-    });
-    if (!complete) await runProductionMigration({ connectionString: urls.migrator, migrationsFolder: path.resolve("drizzle"), requiredPostgresMajor: 17 });
-  }
+  urls = databaseUrls({ administrator: "codestead_ui", administratorPassword, port, database: "learncoding_integration" });
+  await waitForPostgres(urls.administrator);
+  await prepareDatabase(urls);
   const client = new pg.Client({ connectionString: urls.app });
   const token = randomBytes(32).toString("hex");
   try {
@@ -73,9 +67,7 @@ try {
     ...process.env, DATABASE_URL: urls.app, CSP_SESSION_COOKIE: cookie,
   });
 } catch (error) {
-  let message = error instanceof Error ? error.message : "unknown error";
-  for (const value of Object.values(credentials)) message = message.replaceAll(value, "[redacted]");
-  console.error(`CSP browser fixture failed: ${message}`);
+  console.error(`CSP browser fixture failed: ${redact(error instanceof Error ? error.message : "unknown error")}`);
   process.exitCode = 1;
 } finally {
   if (started) docker(["rm", "--force", container]);

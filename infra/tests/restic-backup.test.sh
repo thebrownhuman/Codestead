@@ -466,7 +466,8 @@ require_exact "$systemd/learncoding-restic-restore-test.timer" 'OnCalendar=*-*-0
 
 example="$repo_root/infra/env/backup.env.example"
 for key in RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
-  tr -d '\r' <"$example" | grep -Eq "^$key=REPLACE_[A-Z0-9_]+$" || fail "backup.env.example $key must be a REPLACE_ placeholder"
+  # Not a pipe: under pipefail an early match can stop tr mid-write and fail.
+  grep -Eq "^$key=REPLACE_[A-Z0-9_]+$" < <(tr -d '\r' <"$example") || fail "backup.env.example $key must be a REPLACE_ placeholder"
 done
 require_exact "$example" 'RESTIC_MAX_BACKUP_AGE_HOURS=36'
 [[ -f "$repo_root/docs/runbooks/backups-r2.md" ]] || fail "missing docs/runbooks/backups-r2.md"
