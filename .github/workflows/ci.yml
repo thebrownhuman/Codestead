@@ -444,7 +444,7 @@ jobs:
       - run: sudo -n env "PATH=$PATH" bash infra/tests/runner-reconciliation.test.sh
       - run: bash infra/tests/runtime-validator-network-fixture.test.sh
       - run: bash infra/tests/runtime-config.test.sh
-      - run: bash infra/tests/cloudflare-runtime-config.test.sh
+      - run: sudo -n bash infra/tests/cloudflare-runtime-config.test.sh
       - run: bash infra/tests/glitchtip-setup.test.sh
 
   production-topology:

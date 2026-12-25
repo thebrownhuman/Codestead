@@ -85,8 +85,8 @@
   },
   "testInputSha256": {
     "src/lib/runner/client.ts": "31c7bcdde455a388bf52017c16e41c49577cddf06592eb8ceebdd95f7ded2e58",
-    "src/lib/runner/piston-client.ts": "9b92d072e7ee9792f0fb08ecff9118a27461d6ee08db07790eb8c5115fd5c449",
-    "src/lib/runner/__tests__/piston-client.integration.test.ts": "862ed4e0bf5fede284baa2b10d90fb3c3744342edf381c85dc58066c0086650f",
+    "src/lib/runner/piston-client.ts": "2c9492a06fd0ec80d630c1ff7da0eb6ca65f364c877fd7800f1c8a480ba9e032",
+    "src/lib/runner/__tests__/piston-client.integration.test.ts": "a8c1415dec877e715a62d05e98f9389114aaa20ec841903ba53844521e2c1079",
     "infra/piston/test-image.mjs": "e2808817a6802104351bb44ca27bf2ee4021c28c23838ca439430668095f1a6c"
   },
   "validation": {

@@ -249,7 +249,7 @@ if grep -qE 'external: *true|network_mode|privileged|/var/run/docker.sock' "$com
   fail "compose file reaches outside its own stack"
 fi
 grep -qE '^  glitchtip-ingest:$' "$compose_file" || fail "ingest network is missing"
-grep -A2 -E '^  glitchtip-ingest:$' "$compose_file" | grep -qE 'internal: true' || fail "ingest network must be internal"
+grep -qE 'internal: true' < <(grep -A2 -E '^  glitchtip-ingest:$' "$compose_file") || fail "ingest network must be internal"
 image_count="$(grep -cE '^\s*image: ' "$compose_file")"
 pinned_count="$(grep -cE '^\s*image: [^ ]+@sha256:[0-9a-f]{64}$' "$compose_file")"
 [[ "$image_count" == "$pinned_count" ]] || fail "every image must be pinned by digest"
