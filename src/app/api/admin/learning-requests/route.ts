@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db } from "@/lib/db/client";
 import { learningRequest, user } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/http/authz";
-import { supportKinds } from "@/lib/learning-requests/support-contract";
+import { supportKinds } from "@/lib/learning-requests/support-values";
 
 export async function GET(request?: NextRequest) {
   const authz = await requireAdmin();

@@ -47,6 +47,7 @@
 .prompts button:hover { border-color: var(--brand); color: var(--brand-strong); }
 .userMessage { max-width: 85%; align-self: flex-end; padding: 8px 12px; border-radius: 14px 14px 4px 14px; background: color-mix(in srgb,var(--brand) 12%,var(--surface-muted)); font-size: var(--text-sm,.875rem); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; animation: message-enter .16s var(--ease-out) both; }
 .aiMessage { min-width: 0; color: var(--ink); animation: message-enter .16s var(--ease-out) both; }
+.plainReply { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .aiMessage[data-error] { padding: 8px 12px; border: 1px solid color-mix(in srgb,var(--danger,#c0392b) 35%,var(--line)); border-radius: 12px; color: var(--ink-soft); background: color-mix(in srgb,var(--danger,#c0392b) 6%,var(--surface-solid)); font-size: .85rem; }
 
 /* ---------- Composer with Patch perched on top ---------- */
@@ -129,6 +130,10 @@
 .petOrbit { fill: none; stroke: transparent; stroke-width: 1.5; stroke-dasharray: 4 6; transform-box: fill-box; transform-origin: center; }
 .petShadow { fill: color-mix(in srgb,var(--ink) 16%,transparent); transform-box: fill-box; transform-origin: center; }
 .petCharacter { transform-box: fill-box; transform-origin: center bottom; animation: pet-arrive .42s cubic-bezier(.2,.85,.35,1.25) both; }
+/* On the closed bubble the idle animation rests after three rounds: it is on
+   every page, and an endless animation keeps the processor busy all day. */
+.bubble .petLeaf, .bubble .petEyes { animation-iteration-count: 3; }
+.bubble:hover .petLeaf, .bubble:hover .petEyes { animation-iteration-count: infinite; }
 .petStem,.petSmile,.petFrown,.petArm path,.petFoot { fill: none; stroke: var(--brand-strong); stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.4; }
 .petFrown { display: none; }
 .petHand { fill: color-mix(in srgb,var(--brand) 76%,var(--signal-cyan)); stroke: var(--brand-strong); stroke-width: 1.2; }

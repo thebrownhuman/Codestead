@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { REVIEW_DIMENSIONS } from "@/lib/curriculum-publication/contracts";
+import { REVIEW_DIMENSIONS } from "@/lib/curriculum-publication/review-dimensions";
 
 import { AdminApiError, humanize } from "../admin-utils";
 import { AdminCurriculumPublication, describeCurriculumError } from "../admin-curriculum-publication";

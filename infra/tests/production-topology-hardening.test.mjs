@@ -150,11 +150,12 @@ test("seed and bootstrap proof uses explicit unique identities and an exact repl
 });
 
 test("workflow installs and harness refuses drift from reviewed Docker and Compose versions", () => {
-  assert.match(
-    job,
-    /docker\/setup-compose-action@54042514f505b273907334ae2b9cdbb9a0213c1a[^\n]*# v2\.4\.0/u,
-  );
-  assert.match(job, /version: v5\.3\.1/u);
+  assert.match(job, /run: bash scripts\/ci\/install-docker-compose\.sh$/mu);
+  const composeInstaller = read("scripts/ci/install-docker-compose.sh");
+  assert.match(composeInstaller, /^readonly COMPOSE_VERSION="5\.3\.1"$/mu);
+  assert.match(composeInstaller, /^readonly COMPOSE_SHA256="f9ebc6ebdb19d769b793c245a736caaeb198c62587f13b25c660c13b4987f959"$/mu);
+  assert.match(composeInstaller, /--retry 5 --retry-all-errors/u);
+  assert.match(composeInstaller, /\| sha256sum --check --strict --quiet$/mu);
   assert.match(job, /download\.docker\.com\/linux\/ubuntu\/gpg/u);
   assert.match(job, /1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570/u);
   assert.match(job, /docker-ce=\$docker_package_version/u);

@@ -10,7 +10,8 @@ import {
 import { withRateLimit } from "@/lib/security/rate-limit";
 import { containsCredentialOrHiddenEvidence } from "@/lib/security/sensitive-text";
 import { evaluateRequestOrigin } from "@/lib/security/request-origin-policy";
-import { isSupportKind, supportRequestSchema } from "@/lib/learning-requests/support-contract";
+import { supportRequestSchema } from "@/lib/learning-requests/support-contract";
+import { isSupportKind } from "@/lib/learning-requests/support-values";
 import { createSupportRequest } from "@/lib/learning-requests/support-service";
 
 const createSchema = z.object({

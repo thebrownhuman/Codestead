@@ -528,9 +528,7 @@ jobs:
             docker-buildx-plugin
           sudo systemctl enable --now docker.service
       - name: Install the reviewed Docker Compose plugin
-        uses: docker/setup-compose-action@54042514f505b273907334ae2b9cdbb9a0213c1a # v2.4.0
-        with:
-          version: v5.3.1
+        run: bash scripts/ci/install-docker-compose.sh
       - name: Validate reviewed Docker versions and disposable daemon scope
         run: |
           set -Eeuo pipefail

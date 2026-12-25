@@ -1,19 +1,15 @@
-import { z } from "zod";
+// The namespace import lets the browser build drop zod's translations.
+import * as z from "zod";
 import { containsCredentialOrHiddenEvidence } from "@/lib/security/sensitive-text";
+
+import { supportErrorCodes, supportKinds, supportProviders } from "./support-values";
 
 // Zod's JIT capability probe itself triggers a CSP violation, even when caught.
 // Configure the browser runtime before constructing any object schemas.
 if (typeof window !== "undefined") z.config({ jitless: true });
 
-export const supportKinds = ["support-ai", "support-other"] as const;
-export function isSupportKind(kind: string) { return supportKinds.some((value) => value === kind); }
-export const supportProviderSchema = z.enum(["google", "openai", "anthropic", "openrouter", "deepseek", "nvidia_nim", "custom_openai_compatible"]);
-// Codes are closed-world symbols, never provider response text.
-export const supportErrorCodeSchema = z.enum([
-  "AUTHENTICATION", "MODEL_NOT_FOUND", "BAD_REQUEST", "RATE_LIMIT", "TIMEOUT",
-  "UNAVAILABLE", "BAD_RESPONSE", "POLICY", "VALIDATION_INCOMPLETE",
-  "CREDENTIAL_VALIDATION_UNAVAILABLE", "AI_PROVIDER_UNAVAILABLE", "AI_UNAVAILABLE",
-]);
+export const supportProviderSchema = z.enum(supportProviders);
+export const supportErrorCodeSchema = z.enum(supportErrorCodes);
 export const supportContextSchema = z.object({
   provider: supportProviderSchema.optional(),
   errorCode: supportErrorCodeSchema.optional(),

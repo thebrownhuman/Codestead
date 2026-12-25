@@ -19,7 +19,7 @@ async function startBrowserErrorMonitoring() {
     release: typeof status.release === "string" ? status.release : undefined,
   });
   if (!options) return;
-  const Sentry = await import("@sentry/nextjs");
+  const Sentry = await import("@/lib/observability/browser-monitoring-sdk");
   Sentry.init({
     ...options,
     tunnel: ENVELOPE_ROUTE,

@@ -167,10 +167,17 @@ describe("login session resume guard", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled());
 
     mocks.getSession.mockResolvedValue(authenticated);
-    act(() => window.dispatchEvent(new Event("pageshow")));
+    act(() => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); });
 
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/learn"));
     expect(mocks.getSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks the session once when the page loads normally", async () => {
+    render(<LoginForm />);
+    act(() => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false })); });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled());
+    expect(mocks.getSession).toHaveBeenCalledTimes(1);
   });
 
   it("resumes the existing session when sign-in reports a duplicate-session failure", async () => {

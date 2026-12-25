@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -66,8 +66,9 @@ function CodeBlock({ code, language }: Readonly<{ code: string; language: string
 }
 
 // Tutor replies are Markdown from a model: render it, but never raw HTML, and
-// open links in a new tab without referrer.
-export function TutorMarkdown({ children }: Readonly<{ children: string }>) {
+// open links in a new tab without referrer. Memoized because parsing is the
+// expensive part of a chat: finished replies must not be parsed on every key.
+export const TutorMarkdown = memo(function TutorMarkdown({ children }: Readonly<{ children: string }>) {
   return <div className={styles.markdown}>
     <ReactMarkdown
       components={{
@@ -85,4 +86,4 @@ export function TutorMarkdown({ children }: Readonly<{ children: string }>) {
       remarkPlugins={[remarkGfm]}
     >{children}</ReactMarkdown>
   </div>;
-}
+});

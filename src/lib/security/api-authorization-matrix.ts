@@ -47,6 +47,10 @@ const NO_USER_OBJECT_OPERATIONS = new Map<string, Readonly<{ ownershipProof: str
     ownershipProof: "authenticated runner availability probe",
     anchor: "client.checkAvailability()",
   }],
+  ["GET /api/catalog", {
+    ownershipProof: "published course and skill titles, the same for every learner",
+    anchor: "loadCatalogIndex()",
+  }],
   ["POST /api/onboarding/interests/preview", {
     ownershipProof: "stateless interest-category preview",
     anchor: "inferInterestCategory(",

@@ -5,7 +5,8 @@ import { learningRequest, notification, user } from "@/lib/db/schema";
 import { enqueueEmailInTransaction } from "@/lib/notifications/outbox";
 import { writeAuditEventInTransaction } from "@/lib/security/audit-writer";
 import { withRateLimit, type RateLimitCheck } from "@/lib/security/rate-limit";
-import { encodeSupportDetails, isSupportKind, supportRequestSchema, type SupportRequestInput } from "./support-contract";
+import { encodeSupportDetails, supportRequestSchema, type SupportRequestInput } from "./support-contract";
+import { isSupportKind } from "./support-values";
 
 const headers = { "Cache-Control": "private, no-store" };
 const appUrl = () => process.env.APP_URL ?? "http://localhost:3000";

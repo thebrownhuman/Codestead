@@ -1,15 +1,15 @@
 # API authorization verification
 
-The source authorization inventory covers every exported API operation rather than a sample. The current generated snapshot contains 174 operations in 135 route files:
+The source authorization inventory covers every exported API operation rather than a sample. The current generated snapshot contains 175 operations in 136 route files:
 
 | Boundary | Operations | Executable denial check |
 |---|---:|---|
 | Reviewed public allowlist | 6 | Static exact allowlist and mandatory rate limit |
 | Better Auth catch-all | 2 | Delegated provider boundary; generic admin permissions denied separately |
-| Authenticated learner/self | 101 | Endpoint sweep verifies that the handler calls `requireAuth` before request work |
+| Authenticated learner/self | 102 | Endpoint sweep verifies that the handler calls `requireAuth` before request work |
 | Administrator | 65 | Endpoint sweep verifies that the handler calls `requireAdmin` before request work |
 
-This is a static source inventory, not a claim that every owner boundary has been executed with two real users. It records 95 operations whose user context comes from the authenticated session, 39 identifier-bearing ownership contracts, and 22 supporting-service ownership-proof entries. The two consent-projected cohort reads, `GET /api/community` and `GET /api/community/profiles/[publicId]`, deliberately expose only the social-profile projection. The authenticated runner-availability probe and interest preview do not read an owned user object.
+This is a static source inventory, not a claim that every owner boundary has been executed with two real users. It records 95 operations whose user context comes from the authenticated session, 39 identifier-bearing ownership contracts, and 22 supporting-service ownership-proof entries. The two consent-projected cohort reads, `GET /api/community` and `GET /api/community/profiles/[publicId]`, deliberately expose only the social-profile projection. The course search list, the authenticated runner-availability probe and the interest preview do not read an owned user object.
 
 The generic Better Auth administrator surface stays fail-closed. Both learner and admin roles are executable-tested against every permission in Better Auth's default `user` and `session` statements; all are denied. Sensitive administrator work uses application-owned routes with the required MFA, reason, audit, and notification contracts.
 
