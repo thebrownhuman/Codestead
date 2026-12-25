@@ -10,6 +10,7 @@ import {
   type LocalRuntimeIdentityEvidence,
 } from "./lib/local-runtime-identity";
 import { verifyOrApplyDeterministicEvidence } from "./lib/deterministic-evidence";
+import { reportFailedCases } from "./lib/runtime-case";
 import {
   executePinnedCurriculumReference,
   normalizeProgramOutput,
@@ -123,6 +124,7 @@ async function main(): Promise<void> {
         if (item.runtime.engine !== "isolated-runner") throw new Error("runtime changed after validation");
         if (!runtimeIdentity) throw new Error("Validated local runtime identity is missing for python.");
         const executed = await executePinnedCurriculumReference({
+          caseId: `${item.id} ${test.id}`,
           language: "python",
           imageReference: runtimeIdentity.immutableReference,
           source: item.answer.referenceSolution,
@@ -163,7 +165,7 @@ async function main(): Promise<void> {
   }
   if (!structureOnly) await Promise.all([worker(), worker()]);
   results.sort((left, right) => left.itemId.localeCompare(right.itemId) || left.testId.localeCompare(right.testId));
-  const failures = results.filter((result) => result.status === "failed");
+  const failures = reportFailedCases(results);
   const fullRuntimeRun = !structureOnly && selected.length === matched.length;
   const buildEvidence = () => ({
     schemaVersion: 1,
