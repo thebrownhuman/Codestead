@@ -349,7 +349,7 @@ describe("community spaces UI boundaries", () => {
     await user.type(screen.getByRole("textbox", { name: "Title" }), "Retry-safe post");
     await user.type(screen.getByRole("textbox", { name: "What do you want the group to know?" }), "This post keeps one logical request identifier.");
     await user.click(screen.getByRole("button", { name: "Post" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("synthetic lost response");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your change could not be confirmed. Refresh to check, then try again.");
     await user.click(screen.getByRole("button", { name: "Post" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Post added");
     expect(postBodies).toHaveLength(2);
@@ -399,7 +399,7 @@ describe("community spaces UI boundaries", () => {
     expect(await screen.findByText("Moderation queue")).toBeInTheDocument();
     const hide = await screen.findByRole("button", { name: "Hide content" });
     await user.click(hide);
-    expect(await screen.findByRole("alert")).toHaveTextContent("synthetic lost moderation response");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The moderation decision could not be confirmed. Refresh to check, then try again.");
     await user.click(hide);
     expect(await screen.findByRole("status")).toHaveTextContent("Content hidden and report resolved. The audit entry could not be saved.");
     expect(moderationBodies).toHaveLength(2);

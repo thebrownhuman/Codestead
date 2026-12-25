@@ -13,6 +13,7 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { errorText } from "@/lib/http/error-text";
 import {
   formatDateTime,
   formatRelativeTime,
@@ -45,7 +46,7 @@ export function AccessRequestQueue() {
       setData(await requestAdminJson<AccessRequestQueueData>("/api/admin/access-requests", { signal }));
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === "AbortError") return;
-      setError(cause instanceof Error ? cause.message : "Unable to load access requests.");
+      setError(errorText(cause, "Unable to load access requests."));
     }
   }, []);
 
@@ -57,7 +58,7 @@ export function AccessRequestQueue() {
       .then(setData)
       .catch((cause: unknown) => {
         if (cause instanceof DOMException && cause.name === "AbortError") return;
-        setError(cause instanceof Error ? cause.message : "Unable to load access requests.");
+        setError(errorText(cause, "Unable to load access requests."));
       });
     return () => controller.abort();
   }, []);
@@ -83,7 +84,7 @@ export function AccessRequestQueue() {
       setActionMessage(`Invitation queued. It expires ${formatDateTime(result.expiresAt)}.`);
       await load();
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "Approval failed.";
+      const message = errorText(cause, "The approval could not be confirmed. Refresh to check, then try again.");
       setActionMessage(
         message === "FRESH_MFA_REQUIRED"
           ? "Fresh MFA verification is required before an invitation can be issued."
@@ -115,7 +116,7 @@ export function AccessRequestQueue() {
       setActionMessage("Request rejected and the applicant was notified.");
       await load();
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "Rejection failed.";
+      const message = errorText(cause, "The rejection could not be confirmed. Refresh to check, then try again.");
       setActionMessage(
         message === "FRESH_MFA_REQUIRED"
           ? "Fresh MFA verification is required before an access request can be rejected."

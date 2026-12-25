@@ -3,6 +3,7 @@
 import { BookPlus, CheckCircle2, RefreshCw, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { errorText } from "@/lib/http/error-text";
 import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 
 import { formatDateTime, requestAdminJson } from "./admin-utils";
@@ -42,7 +43,7 @@ export function AdminLearningRequestQueue() {
         return body.requests ?? [];
       })
       .then((requests) => { if (!cancelled) setItems(requests); })
-      .catch((cause: unknown) => { if (!cancelled) setError(cause instanceof Error ? cause.message : "Curriculum requests are unavailable."); });
+      .catch((cause: unknown) => { if (!cancelled) setError(errorText(cause, "Curriculum requests are unavailable.")); });
     return () => { cancelled = true; };
   }, []);
 
@@ -51,7 +52,7 @@ export function AdminLearningRequestQueue() {
     try {
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Curriculum requests are unavailable.");
+      setError(errorText(cause, "Curriculum requests are unavailable."));
     }
   }
 
@@ -72,7 +73,7 @@ export function AdminLearningRequestQueue() {
       const refreshNote = await refreshAfterChange(load);
       if (refreshNote) setError(`Request ${decision}.${refreshNote}`);
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "Decision failed.";
+      const message = errorText(cause, "The decision could not be confirmed. Refresh to check, then try again.");
       setError(message === "FRESH_MFA_REQUIRED" ? "Verify fresh MFA before deciding a curriculum request." : message);
     } finally {
       setBusy(null);

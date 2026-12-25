@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { AtomicSkill, LearnerAssessmentBank, LearnerAssessmentItem } from "@/lib/content";
 
+import { errorText } from "@/lib/http/error-text";
 import styles from "./lesson-workspace.module.css";
 
 type CheckResult = {
@@ -133,7 +134,7 @@ function DeterministicQuest({ skill, bank }: {
       if (request.signal.aborted) return;
       setResult({
         correct: false,
-        feedback: error instanceof Error ? error.message : "The deterministic checker is unavailable.",
+        feedback: errorText(error, "The deterministic checker is unavailable."),
         hint: null,
         stageAdvance: false,
         authoritativeEvidence: false,

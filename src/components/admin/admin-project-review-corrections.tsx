@@ -6,6 +6,7 @@ import { FileSearch, RefreshCw, ShieldCheck, Wrench } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
+import { errorText } from "@/lib/http/error-text";
 import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 
 import { formatDateTime, humanize, requestAdminJson } from "./admin-utils";
@@ -62,6 +63,16 @@ type CorrectionDetail = {
   }>;
 };
 
+const CORRECTION_ERRORS = {
+  CORRECTION_ALREADY_EXISTS: "This appeal already has a correction. Open it in the queue.",
+  CORRECTION_DEAD_LETTERED: "This correction used all its attempts. Record a new one for the same review.",
+  CORRECTION_NOT_RETRYABLE: "Only a failed correction can be tried again. Refresh to see its current state.",
+  PROVENANCE_INCOMPLETE: "This review has no complete record of how it was made, so it cannot be corrected.",
+  REVIEW_NOT_CORRECTABLE: "Only a finished review of a GitHub project can be corrected.",
+  REVIEW_NOT_FOUND: "No project review has this id. Copy it again from the appeal or the project.",
+  SOURCE_EVIDENCE_CHANGED: "The review changed after it was finished, so it cannot be corrected safely.",
+};
+
 export function AdminProjectReviewCorrections() {
   const [scope, setScope] = useState<"actionable" | "all">("actionable");
   const [corrections, setCorrections] = useState<CorrectionSummary[] | null>(null);
@@ -93,7 +104,7 @@ export function AdminProjectReviewCorrections() {
       setSelectedId((current) => current ?? body.corrections[0]?.id ?? null);
     }).catch((loadError: unknown) => {
       if (!controller.signal.aborted) setError(
-        loadError instanceof Error ? loadError.message : "Corrections could not be loaded.",
+        errorText(loadError, "Corrections could not be loaded."),
       );
     });
     return () => controller.abort();
@@ -109,7 +120,7 @@ export function AdminProjectReviewCorrections() {
       { signal: controller.signal },
     ).then((body) => setDetail(body.detail)).catch((loadError: unknown) => {
       if (!controller.signal.aborted) setError(
-        loadError instanceof Error ? loadError.message : "Correction evidence could not be loaded.",
+        errorText(loadError, "Correction evidence could not be loaded."),
       );
     });
     return () => controller.abort();
@@ -154,7 +165,7 @@ export function AdminProjectReviewCorrections() {
       const refreshNote = await refreshAfterChange(load);
       setMessage(`Correction was durably queued for ${body.execution.worker}. The original and effective reviews remain unchanged until verified worker completion.${refreshNote}`);
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Correction could not be queued.");
+      setError(errorText(submitError, "The correction could not be confirmed. Refresh to check, then try again.", CORRECTION_ERRORS));
     } finally {
       setBusy(false);
     }
@@ -165,7 +176,7 @@ export function AdminProjectReviewCorrections() {
     try {
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Corrections could not be loaded.");
+      setError(errorText(cause, "Corrections could not be loaded."));
     }
   }
 
@@ -198,7 +209,7 @@ export function AdminProjectReviewCorrections() {
       });
       setMessage(`Retry ${body.report.duplicate ? "was already" : "is now"} durably queued for ${body.execution.worker}.${refreshNote}`);
     } catch (retryError) {
-      setError(retryError instanceof Error ? retryError.message : "Correction retry failed safely.");
+      setError(errorText(retryError, "The retry could not be confirmed. Refresh to check, then try again.", CORRECTION_ERRORS));
     } finally {
       setBusy(false);
     }

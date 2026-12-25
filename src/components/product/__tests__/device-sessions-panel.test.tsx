@@ -200,7 +200,7 @@ describe("device session controls", () => {
     await user.click(screen.getByRole("button", { name: "Refresh" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("synthetic refresh failure");
+    expect(alert).toHaveTextContent("Sessions could not be loaded.");
     expect(screen.getByText("Chrome on Windows")).toBeInTheDocument();
     expect(screen.queryByText("No session history is available.")).not.toBeInTheDocument();
   });
@@ -648,7 +648,7 @@ describe("device session controls", () => {
     await user.type(screen.getByLabelText("Why should this device be revoked?"), reason);
     await user.click(screen.getByRole("button", { name: "Request administrator revocation" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("synthetic request failure");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The revocation request could not be sent.");
     expect(screen.getByLabelText("Why should this device be revoked?")).toHaveValue(reason);
     expect(screen.getByRole("button", { name: "Request administrator revocation" })).toBeEnabled();
   });

@@ -6,6 +6,7 @@ import { BookOpenCheck, CheckCircle2, FileSearch, RefreshCw, ShieldCheck, Upload
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
+import { errorText } from "@/lib/http/error-text";
 import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 import { serverWarning } from "@/lib/http/server-warning";
 import styles from "./module-projects.module.css";
@@ -23,6 +24,12 @@ type Template = {
   rowVersion: number;
   reviewedAt: string | null;
   publishedAt: string | null;
+};
+
+const CHANGE_ERRORS = {
+  CONTENT_VERSION_MUTATION: "The project text changed without a new course version. Publish it as a new version first.",
+  INVALID_TRANSITION: "This project cannot move to that stage from where it is now. Refresh to see its current stage.",
+  PUBLICATION_GATE_FAILED: "The course version behind this project is not ready: every part must be approved, checked and published first.",
 };
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
@@ -47,7 +54,7 @@ export function AdminModuleProjects() {
     const body = await json<{ templates: Template[] }>("/api/admin/module-projects");
     setTemplates(body.templates);
   }, []);
-  useEffect(() => { void Promise.resolve().then(load).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Load failed.")); }, [load]);
+  useEffect(() => { void Promise.resolve().then(load).catch((cause: unknown) => setError(errorText(cause, "The project templates could not be loaded."))); }, [load]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -69,7 +76,7 @@ export function AdminModuleProjects() {
   async function refresh() {
     setError(null);
     try { await load(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Load failed."); }
+    catch (cause) { setError(errorText(cause, "The project templates could not be loaded.")); }
   }
 
   async function mutate(fingerprint: string, operation: () => Promise<unknown>, success: string) {
@@ -80,7 +87,7 @@ export function AdminModuleProjects() {
       requestRef.current = null; setTotp("");
       const refreshNote = await refreshAfterChange(load);
       setNotice(`${success}${serverWarning(result)}${refreshNote}`);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Operation failed safely."); }
+    } catch (cause) { setError(errorText(cause, "The change could not be confirmed. Refresh to check, then try again.", CHANGE_ERRORS)); }
     finally { setBusy(null); }
   }
 

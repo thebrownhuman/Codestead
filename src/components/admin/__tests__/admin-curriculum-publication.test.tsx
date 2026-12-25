@@ -520,4 +520,21 @@ describe("describeCurriculumError", () => {
     expect(text).not.toMatch(/^RELEASE_CHECKS_FAILED$/);
     expect(describeCurriculumError(new AdminApiError("RELEASE_CHECKS_FAILED", 409))).toMatch(/^Release checks failed\./);
   });
+
+  it.each([
+    ["FRESH_MFA_REQUIRED", /six-digit authenticator code once/u],
+    ["CONTENT_HASH_MISMATCH", /content changed since it was loaded/u],
+    ["HUMAN_APPROVAL_BLOCKED", /cannot be approved yet/u],
+    ["PUBLICATION_GATE_BLOCKED", /did not pass its publication checks/u],
+    ["INVALID_STAGE_TRANSITION", /cannot move to that stage/u],
+    ["CURRENT_VERSION_CANNOT_RETIRE", /learners use now/u],
+    ["ROLLBACK_TARGET_INVALID", /Choose an earlier published version/u],
+    ["VERSION_CONFLICT", /changed since you opened it/u],
+  ])("explains %s", (code, sentence) => {
+    expect(describeCurriculumError(new AdminApiError(code, 409))).toMatch(sentence);
+  });
+
+  it("uses its own sentence for a lost connection", () => {
+    expect(describeCurriculumError(new TypeError("Failed to fetch"))).toBe("The change could not be confirmed. Refresh to check, then try again.");
+  });
 });

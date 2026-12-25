@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { useEffect, useRef, useState } from "react";
 
 import type { SqlExercise, SqlPracticeLesson as Lesson } from "@/lib/content/sql-practice";
+import { errorText } from "@/lib/http/error-text";
 import { matchesSqlResult, type SqlResult } from "@/lib/sql-practice/compare";
 
 import SelfHostedMonacoEditor from "./self-hosted-monaco-editor";
@@ -34,6 +35,11 @@ function displayCell(value: unknown): string {
 export function SqlExercisePanel({ exercise }: { readonly exercise: SqlExercise }) {
   const [reset, setReset] = useState(0);
   return <SqlExerciseSession exercise={exercise} key={`${exercise.id}:${reset}`} onReset={() => setReset((value) => value + 1)} />;
+}
+
+/** What the database says about the learner's own query is the lesson here, so it is shown as it is. */
+function sqlErrorText(failure: unknown) {
+  return (failure as { message?: string } | null)?.message ?? String(failure);
 }
 
 function SqlExerciseSession({ exercise, onReset }: {
@@ -74,7 +80,7 @@ function SqlExerciseSession({ exercise, onReset }: {
           setReady(true);
         }
       } catch (failure) {
-        if (!disposed) setError(failure instanceof Error ? failure.message : String(failure));
+        if (!disposed) setError(errorText(failure, "The practice database could not start. Check your connection, then reload the page."));
       } finally {
         if (disposed || database.current !== db) close();
         if (!disposed && generation.current === current) {
@@ -111,7 +117,7 @@ function SqlExerciseSession({ exercise, onReset }: {
         ? "Correct! Your result matches the expected columns and rows."
         : "Not yet. Compare the columns, values, and row order requested by the task.");
     } catch (failure) {
-      if (generation.current === current) setError(failure instanceof Error ? failure.message : String(failure));
+      if (generation.current === current) setError(sqlErrorText(failure));
     } finally {
       if (generation.current === current) {
         locked.current = false;

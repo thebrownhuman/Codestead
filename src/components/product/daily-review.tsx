@@ -18,6 +18,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { DailyReviewPayload } from "@/lib/daily-review/types";
+import { errorText } from "@/lib/http/error-text";
 import type {
   LearnerAttemptCreationPayload,
   LearnerPracticeSpecification,
@@ -77,7 +78,7 @@ export function DailyReview({ enabled = true }: { readonly enabled?: boolean }) 
       if (!response.ok) throw new Error(body.error ?? "Daily review could not be loaded.");
       setPayload(body);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Daily review could not be loaded.");
+      setError(errorText(caught, "Daily review could not be loaded."));
     } finally {
       setLoading(false);
     }
@@ -93,7 +94,7 @@ export function DailyReview({ enabled = true }: { readonly enabled?: boolean }) 
         if (active) setPayload(body);
       })
       .catch((caught: unknown) => {
-        if (active) setError(caught instanceof Error ? caught.message : "Daily review could not be loaded.");
+        if (active) setError(errorText(caught, "Daily review could not be loaded."));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -150,7 +151,7 @@ export function DailyReview({ enabled = true }: { readonly enabled?: boolean }) 
       setPayload(body);
       setFocusTarget(body.session?.status === "completed" ? "summary" : "session");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Today's review could not be prepared.");
+      setError(errorText(caught, "Today's review could not be prepared."));
     } finally {
       setBusy(false);
     }
@@ -183,7 +184,7 @@ export function DailyReview({ enabled = true }: { readonly enabled?: boolean }) 
       });
       setFocusTarget("question");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The next question could not be opened.");
+      setError(errorText(caught, "The next question could not be opened."));
     } finally {
       setBusy(false);
     }
@@ -222,7 +223,7 @@ export function DailyReview({ enabled = true }: { readonly enabled?: boolean }) 
       setResult(body);
       setFocusTarget("feedback");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Your answer could not be saved.");
+      setError(errorText(caught, "Your answer could not be saved."));
     } finally {
       setBusy(false);
     }

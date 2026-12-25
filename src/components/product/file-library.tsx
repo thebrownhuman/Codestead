@@ -3,6 +3,7 @@
 import { Download, FileUp, HardDrive, ShieldCheck, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { errorText } from "@/lib/http/error-text";
 import { readJsonBody } from "@/lib/http/json-body";
 import styles from "./product-pages.module.css";
 
@@ -55,7 +56,7 @@ export function FileLibrary() {
       .then(setLibrary)
       .catch((cause: unknown) => {
         if (cause instanceof DOMException && cause.name === "AbortError") return;
-        setError(cause instanceof Error ? cause.message : "Stored files are temporarily unavailable.");
+        setError(errorText(cause, "Stored files are temporarily unavailable."));
       });
     return () => controller.abort();
   }, [fetchLibrary]);
@@ -91,7 +92,7 @@ export function FileLibrary() {
       setLibrary(await fetchLibrary());
       setMessage("File stored in quarantine. Download becomes available only after the safety scan passes.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The file could not be stored.");
+      setError(errorText(cause, "The file could not be stored."));
     } finally {
       setBusy(false);
     }
@@ -114,7 +115,7 @@ export function FileLibrary() {
       setLibrary(await fetchLibrary());
       setMessage("File hidden, its quota released, and physical deletion scheduled for durable erasure.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The file could not be deleted.");
+      setError(errorText(cause, "The file could not be deleted."));
     } finally {
       setBusy(false);
     }

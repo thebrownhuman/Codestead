@@ -7,6 +7,7 @@ import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import { AI_PROVIDER_CATALOG } from "@/lib/ai/provider-catalog";
+import { errorText } from "@/lib/http/error-text";
 import type { SupportRequestInput } from "@/lib/learning-requests/support-contract";
 import { toSupportErrorCode, toSupportProvider } from "@/lib/learning-requests/support-values";
 import styles from "./product-pages.module.css";
@@ -49,7 +50,7 @@ export function ContactAdminButton({ provider, errorCode, httpStatus }: { provid
       if (!body?.request?.id) throw new Error("The confirmation could not be read. Retry to recover your request.");
       receipt.current = null;
       setSent(true);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "The request could not be sent. Try again."); }
+    } catch (cause) { setError(errorText(cause, "The request could not be sent. Try again.")); }
     finally { submitting.current = false; setBusy(false); }
   }
 

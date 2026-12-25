@@ -5,6 +5,7 @@ import { Select } from "@/components/ui/select";
 import { Eye, Flame, Medal, RefreshCw, ShieldCheck, Sparkles, Trophy } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { errorText } from "@/lib/http/error-text";
 import { CommunitySpaces } from "./community-spaces";
 import { ExamCapabilityUnavailable, isExamCapabilityError, type ExamCapabilityError } from "./exam-capability-unavailable";
 import styles from "./product-pages.module.css";
@@ -43,6 +44,12 @@ type Settings = {
   availableAggregates: { streak: number; masteredConcepts: number };
   livePreview: VisibleProfile | null;
   exclusionNotice: string;
+};
+
+const SAVE_ERRORS = {
+  ALIAS_TAKEN: "Someone else already uses this alias. Choose another one.",
+  CONSENT_REQUIRED: "Enable cohort consent first, then publish.",
+  INVALID_SELECTION: "A selected badge or project is no longer available. Refresh, then choose again.",
 };
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -111,13 +118,13 @@ export function CommunityView() {
     }).catch((cause: unknown) => {
       if (!active) return;
       if (isExamCapabilityError(cause)) setExamError(cause);
-      setError(cause instanceof Error ? cause.message : "Community unavailable.");
+      setError(errorText(cause, "Community unavailable."));
     });
     return () => { active = false; };
   }, [applySettings]);
 
   function refresh() {
-    void load().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Community unavailable."));
+    void load().catch((cause: unknown) => setError(errorText(cause, "Community unavailable.")));
   }
 
   async function consent(purpose: "cohort_profile" | "leaderboard", decision: "accepted" | "withdrawn") {
@@ -127,7 +134,7 @@ export function CommunityView() {
       await json("/api/privacy/consents", { method: "POST", body: JSON.stringify({ requestId: crypto.randomUUID(), purpose, decision, policyVersion: settings.policyVersion }) });
       await load();
       setNotice(decision === "accepted" ? "Consent recorded. Publication remains a separate choice." : "Sharing withdrawn without deleting private evidence.");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Consent change failed."); }
+    } catch (cause) { setError(errorText(cause, "The consent change could not be confirmed. Refresh to check, then try again.")); }
     finally { setBusy(false); }
   }
 
@@ -147,7 +154,7 @@ export function CommunityView() {
       const cohort = await json<CommunityData>("/api/community");
       setCommunity(cohort);
       setNotice(publish ? "Your exact preview is now visible to the closed cohort." : "Profile saved privately and removed from every cohort view.");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Profile change failed safely."); }
+    } catch (cause) { setError(errorText(cause, "The profile change could not be confirmed. Refresh to check, then try again.", SAVE_ERRORS)); }
     finally { setBusy(false); }
   }
 

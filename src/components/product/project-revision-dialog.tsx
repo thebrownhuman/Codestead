@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import { useConfirm } from "@/components/ui/use-confirm";
 
+import { errorText } from "@/lib/http/error-text";
 import styles from "./product-pages.module.css";
 
 type RevisionFile = {
@@ -50,7 +51,7 @@ function formatBytes(bytes: number) {
 }
 
 function safeMessage(cause: unknown) {
-  return cause instanceof Error ? cause.message : "Project revisions are temporarily unavailable.";
+  return errorText(cause, "Project revisions are temporarily unavailable.");
 }
 
 export function ProjectRevisionDialog({
