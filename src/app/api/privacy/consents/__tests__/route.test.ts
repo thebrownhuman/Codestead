@@ -92,6 +92,19 @@ describe("privacy consent API", () => {
       actorUserId: "learner-1", subjectUserId: "learner-1", action: "consent.disclosures_renewed", outcome: "success",
     }));
   });
+  it.each([false, true])("reports the saved choice when only its audit entry fails (renewal: %s)", async (renewal) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.writeAuditEvent.mockRejectedValueOnce(new Error("audit store unavailable"));
+    const purposes = ["adult_18_plus", "mentor_visibility", "external_ai_routing", "server_code_execution", "retention_policy", "inactivity_mentor_notice"];
+    if (renewal) mocks.getCurrentConsents.mockResolvedValue(new Map(purposes.map((purpose) => [purpose, { ...current(purpose), policyVersion: "enrollment-disclosure-2026-07-12.v2" }])));
+    const response = await POST(request(renewal
+      ? { ...base, purpose: "retention_policy", decision: "accepted", renewDisclosures: true }
+      : { ...base, purpose: "admin_fallback_ai", decision: "accepted" }));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ ok: true, replayed: false });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("audit.write_failed"));
+    log.mockRestore();
+  });
   it("requires a signed-in user before renewal and rate limiting", async () => {
     mocks.requireAuth.mockResolvedValue({ session: null, response: new Response('{}', { status: 401 }) });
     expect((await POST(request({ ...base, purpose: "retention_policy", decision: "accepted", renewDisclosures: true }))).status).toBe(401);

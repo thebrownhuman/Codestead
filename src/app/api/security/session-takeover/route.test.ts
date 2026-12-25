@@ -23,7 +23,7 @@ vi.mock("@/lib/security/rate-limit", () => ({
 vi.mock("@/lib/security/request-origin-policy", () => ({ evaluateRequestOrigin: () => ({ allowed: true }) }));
 vi.mock("@/lib/security/session-takeover", () => ({
   claimTotpCode: vi.fn(), consumeSessionTakeoverBudget: vi.fn(), INTERNAL_TOTP_GRANT_HEADER: "x-test",
-  issueInternalTotpGrant: vi.fn(), recordSessionTakeoverFailure: vi.fn(), revokeSessionsForTakeover: vi.fn(),
+  recordSessionTakeoverFailure: vi.fn(), revokeSessionsForTakeover: vi.fn(), withInternalTotpGrant: vi.fn(),
 }));
 
 import { POST } from "./route";

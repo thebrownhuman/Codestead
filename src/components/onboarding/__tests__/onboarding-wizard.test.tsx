@@ -248,6 +248,7 @@ describe("resumable disclosed onboarding", () => {
     expect(mocks.enableMfa).toHaveBeenCalledWith({ password: "current-password", method: "totp" });
     expect(await screen.findByAltText("Authenticator setup QR code")).toBeInTheDocument();
     expect(qrCode.loaded).toHaveBeenCalledOnce();
+    expect(screen.getByText("TESTSECRET")).toBeInTheDocument();
     expect(screen.getByText(/backup-one/)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Verification code"), "123456");
     await user.click(screen.getByRole("button", { name: /Verify authenticator/i }));
@@ -501,6 +502,8 @@ describe("resumable disclosed onboarding", () => {
     render(<OnboardingWizard />);
     await user.click(await screen.findByRole("button", { name: /Set up authenticator/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not draw the authenticator QR code.");
+    // Without the picture the typed key is the only way to finish setup.
+    expect(screen.getByText("TESTSECRET")).toBeInTheDocument();
   });
 
   it.each(["otp", undefined])("rejects an unexpected authenticator method %s", async (method) => {

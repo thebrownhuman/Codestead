@@ -27,7 +27,7 @@ function request(action: string) {
   });
 }
 
-describe("admin access-request decisions with a malformed id", () => {
+describe("admin access-request decisions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireAdmin.mockResolvedValue({
@@ -50,10 +50,27 @@ describe("admin access-request decisions with a malformed id", () => {
   it.each([
     ["approve", approve],
     ["reject", reject],
-  ] as const)("%s answers 404 without querying the uuid column", async (action, handler) => {
+  ] as const)("%s answers 404 to a malformed id without querying the uuid column", async (action, handler) => {
     const response = await handler(request(action), { params: Promise.resolve({ id: "not-a-uuid" }) });
     expect(response.status).toBe(404);
     expect(mocks.select).toHaveBeenCalledTimes(1);
     expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["approve", approve],
+    ["reject", reject],
+  ] as const)("%s reports the saved decision when only its audit entry fails", async (action, handler) => {
+    const id = "7a000000-0000-4000-8000-000000000001";
+    const email = "applicant@example.test";
+    mocks.select.mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ email }] }) }) });
+    mocks.transaction.mockResolvedValueOnce({ id, email });
+    mocks.audit.mockRejectedValueOnce(new Error("audit store unavailable"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const response = await handler(request(action), { params: Promise.resolve({ id }) });
+    expect(response.status).toBe(200);
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(logged.mock.calls.flat().join("\n")).toContain("audit.write_failed");
+    logged.mockRestore();
   });
 });

@@ -633,7 +633,11 @@ class DrizzleLearningTransaction implements LearningTransaction {
     const independentEvidence = await this.executor
       .selectDistinct({ conceptId: masteryEvidence.conceptId })
       .from(masteryEvidence)
-      .innerJoin(attempt, eq(masteryEvidence.sourceId, sql`${attempt.id}::text`))
+      // Reading the id out of the evidence lets the attempt's primary key be used.
+      .innerJoin(attempt, and(
+        eq(attempt.id, sql`case when pg_input_is_valid(${masteryEvidence.sourceId}, 'uuid') then ${masteryEvidence.sourceId}::uuid end`),
+        eq(masteryEvidence.sourceId, sql`${attempt.id}::text`),
+      ))
       .where(and(
         eq(masteryEvidence.userId, userId),
         eq(masteryEvidence.enrollmentId, enrollmentId),

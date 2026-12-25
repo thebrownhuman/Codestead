@@ -10,7 +10,7 @@ import { notifyCredentialChanged } from "@/lib/credential-notifications";
 import { db } from "@/lib/db/client";
 import { providerCredential } from "@/lib/db/schema";
 import { requireAuth } from "@/lib/http/authz";
-import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { parseMasterKey, sealCredential } from "@/lib/security/credential-vault";
 import { withRateLimit } from "@/lib/security/rate-limit";
 import { isFreshMfa, LEARNER_SELF_SERVICE_MFA_MS } from "@/lib/security/privileged-access";
@@ -201,7 +201,7 @@ export async function POST(request: NextRequest) {
       );
   }
 
-  await writeAuditEvent({
+  await writeAuditEventSafely({
     actorUserId: authz.session.user.id,
     subjectUserId: authz.session.user.id,
     action: "credential.add",

@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { requireAuth } from "@/lib/http/authz";
-import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { revokeOneOwnedSession } from "@/lib/session-controls";
 
 import { secureSessionResponse, sessionJson } from "../_http";
@@ -26,7 +26,7 @@ export async function DELETE(
     reason: "learner_logout",
   });
   if (!revoked) return sessionJson({ error: "Session not found." }, 404);
-  await writeAuditEvent({
+  await writeAuditEventSafely({
     actorUserId: authz.session.user.id,
     subjectUserId: authz.session.user.id,
     action: "session.revoke",

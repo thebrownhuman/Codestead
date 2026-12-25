@@ -58,6 +58,8 @@
 .qr { display: grid; min-height: 220px; place-items: center; border-radius: 12px; background: white; }
 .mfaGrid h2 { margin: 0 0 8px; }
 .mfaGrid ol { padding-left: 20px; color: var(--ink-soft); font-size: .83rem; }
+.setupKey { margin: 0 0 12px; color: var(--ink-soft); font-size: .83rem; }
+.setupKey code { display: block; margin-top: 4px; padding: 8px 10px; border-radius: 8px; background: var(--surface-muted); font-family: var(--font-mono); overflow-wrap: anywhere; user-select: all; }
 .otp { max-width: 220px; font-family: var(--font-mono); font-size: 1.25rem; font-weight: 800; letter-spacing: .3em; text-align: center; }
 .backup { padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .backup summary { cursor: pointer; font-weight: 750; }

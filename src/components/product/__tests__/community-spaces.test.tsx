@@ -355,6 +355,9 @@ describe("community spaces UI boundaries", () => {
     expect(postBodies).toHaveLength(2);
     expect(postBodies[0]?.requestId).toMatch(/^[0-9a-f-]{36}$/i);
     expect(postBodies[1]?.requestId).toBe(postBodies[0]?.requestId);
+    const reads = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method !== "POST").map(([url]) => String(url));
+    expect(reads.filter((url) => url.startsWith("/api/community/discussions"))).toHaveLength(2);
+    expect(reads.filter((url) => url === "/api/battles")).toHaveLength(1);
   });
 
   it("reuses one logical moderation request after a lost response", async () => {
@@ -380,7 +383,7 @@ describe("community spaces UI boundaries", () => {
           lost = false;
           throw new TypeError("synthetic lost moderation response");
         }
-        return new Response(JSON.stringify({ result: { replayed: true } }), { status: 200 });
+        return new Response(JSON.stringify({ result: { replayed: true }, warning: "The audit entry could not be saved." }), { status: 200 });
       }
       if (url === "/api/admin/community/moderation") {
         return new Response(JSON.stringify({ reports: [report] }), { status: 200 });
@@ -398,7 +401,7 @@ describe("community spaces UI boundaries", () => {
     await user.click(hide);
     expect(await screen.findByRole("alert")).toHaveTextContent("synthetic lost moderation response");
     await user.click(hide);
-    expect(await screen.findByRole("status")).toHaveTextContent("Content hidden and report resolved");
+    expect(await screen.findByRole("status")).toHaveTextContent("Content hidden and report resolved. The audit entry could not be saved.");
     expect(moderationBodies).toHaveLength(2);
     expect(moderationBodies[0]?.requestId).toMatch(/^[0-9a-f-]{36}$/i);
     expect(moderationBodies[1]?.requestId).toBe(moderationBodies[0]?.requestId);
@@ -668,6 +671,9 @@ describe("community spaces UI boundaries", () => {
     await user.click(screen.getByRole("button", { name: "Join" }));
     await waitFor(() => expect(battleBodies).toHaveLength(2));
     expect(battleBodies[1]).toMatchObject({ action: "join" });
+    const reads = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method !== "POST").map(([url]) => String(url));
+    await waitFor(() => expect(reads().filter((url) => url === "/api/battles")).toHaveLength(3));
+    expect(reads().filter((url) => url.startsWith("/api/community/discussions"))).toHaveLength(1);
   });
 
   it("submits a single-select battle answer and shows revealed results with points", async () => {

@@ -8,6 +8,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/client";
 import { session } from "@/lib/db/schema";
 import { requireAuth } from "@/lib/http/authz";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
         .update(session)
         .set({ mfaVerifiedAt: verifiedAt })
         .where(eq(session.id, authz.session.session.id));
-      await writeAuditEvent({
+      await writeAuditEventSafely({
         actorUserId: authz.session.user.id,
         action: "mfa.backup_code_assertion",
         resourceType: "session",

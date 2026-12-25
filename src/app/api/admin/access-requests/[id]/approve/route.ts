@@ -9,7 +9,7 @@ import { accessRequest, invitation, session } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/http/authz";
 import { isUuid } from "@/lib/http/uuid";
 import { enqueueEmailInTransaction } from "@/lib/notifications/outbox";
-import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { authorizePrivilegedAction } from "@/lib/security/privileged-access";
 import { lockAccessRequestSourceAuthority } from "@/lib/security/user-authority-lock";
 
@@ -120,7 +120,7 @@ export async function POST(
       { status: 404 },
     );
 
-  await writeAuditEvent({
+  await writeAuditEventSafely({
     actorUserId: authz.session.user.id,
     action: "access_request.approve",
     resourceType: "access_request",

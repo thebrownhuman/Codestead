@@ -72,6 +72,21 @@ describe("learner session API", () => {
     }));
   });
 
+  it("reports the sign-out as done when only its audit entry fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.writeAuditEvent.mockRejectedValueOnce(new Error("audit store unavailable"));
+    mocks.archiveAndDeleteSessions.mockResolvedValue(["one"]);
+    const response = await DELETE(new NextRequest("https://learn.test/api/sessions", {
+      method: "DELETE",
+      body: JSON.stringify({ scope: "all" }),
+      headers: { "content-type": "application/json" },
+    }));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ ok: true, revokedCount: 1 });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("audit.write_failed"));
+    log.mockRestore();
+  });
+
   it("preserves no-store headers on authentication failures", async () => {
     mocks.requireAuth.mockResolvedValue({
       session: null,

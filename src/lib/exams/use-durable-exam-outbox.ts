@@ -20,6 +20,7 @@ import {
   type BrowserRecoveryBoundary,
   type BrowserRecoveryWriteFence,
 } from "@/lib/browser-durability/lifecycle";
+import { isSessionDenial } from "@/lib/browser-durability/session-denial";
 import {
   examAnswerOutboxStorageKey,
   examEventOutboxStorageKey,
@@ -399,10 +400,7 @@ function responseCode(body: unknown) {
 }
 
 function isExamAuthorityBoundary(status: number, body: unknown) {
-  return status === 401
-    || status === 403
-    || status === 404
-    || responseCode(body) === "EXAM_NOT_FOUND";
+  return status === 404 || responseCode(body) === "EXAM_NOT_FOUND";
 }
 
 function editorValue(item: PublicExamItem, answer: ExamAnswer | undefined): string {
@@ -920,7 +918,7 @@ async function requestJson(
     if (!live(controller, generation) || controller.closed || deadlineReached(controller)) {
       throw new ClosedOutboxError("The exam request boundary is closed.");
     }
-    if (response.status === 401 || response.status === 403) {
+    if (isSessionDenial(response)) {
       controller.systemIssue = {
         kind: "server-closure",
         message: "Codestead ended this authenticated exam session. Redirecting to sign in.",
@@ -928,6 +926,11 @@ async function requestJson(
       publish(controller);
       await handleExamSessionDenial(controller, generation);
       throw new ClosedOutboxError("The authenticated exam session ended.");
+    }
+    if (response.status === 403) {
+      // Not from the account check: a proxy page or a rejected origin. The
+      // answer stays in this browser and is sent again.
+      throw new RetryableOutboxError("The exam request was refused before it reached the exam.");
     }
     let body: unknown;
     try {
@@ -1038,18 +1041,6 @@ async function autosaveOutcome(
       body: bodyText,
     },
   );
-
-  if (response.status === 401 || response.status === 403) {
-    const issue: ExamOutboxIssue = {
-      kind: "server-rejected",
-      itemId: item.id,
-      message: "Needs attention: Codestead rejected this exam authority boundary.",
-    };
-    setAnswerIssue(controller, item.id, record.clientMutationId, issue);
-    publish(controller);
-    await handleExamSessionDenial(controller, generation);
-    return { kind: "hard", closeGeneration: true, issue };
-  }
 
   if (isExamAuthorityBoundary(response.status, body)) {
     return {
@@ -1739,16 +1730,6 @@ async function runEventDrain(controller: Controller, generation: number) {
           keepalive: true,
         },
       );
-      if (response.status === 401 || response.status === 403) {
-        controller.hardEventIds.add(record.clientEventId);
-        controller.eventIssue = {
-          kind: "server-closure",
-          message: "Codestead ended this authenticated exam session. Redirecting to sign in.",
-        };
-        publish(controller);
-        await handleExamSessionDenial(controller, generation);
-        throw new ClosedOutboxError("The authenticated exam session ended.");
-      }
       if (isExamAuthorityBoundary(response.status, body)) {
         controller.hardEventIds.add(record.clientEventId);
         controller.eventIssue = {

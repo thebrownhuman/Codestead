@@ -1,3 +1,4 @@
+import { EXAM_ATTEMPT_EVIDENCE_JOIN } from "@/lib/achievements/exam-attempt-evidence";
 import { EXAM_MASTERY_RULE_VERSION } from "@/lib/achievements/exam-mastery";
 import { hashAppealEvidence } from "@/lib/appeals/evidence";
 import { pool } from "@/lib/db/client";
@@ -259,7 +260,7 @@ export async function listOwnTrophyCabinet(userId: string) {
          from user_achievement owned
          join achievement badge on badge.id=owned.achievement_id
          left join attempt evidence_attempt
-           on owned.evidence_id='exam-attempt:' || evidence_attempt.id::text
+           on ${EXAM_ATTEMPT_EVIDENCE_JOIN}
           and evidence_attempt.user_id=owned.user_id
          left join assessment_attempt_effective_result effective
            on effective.attempt_id=evidence_attempt.id

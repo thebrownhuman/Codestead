@@ -38,7 +38,8 @@ async function main() {
         },
       }, { always: once });
       reporter.success();
-      return report;
+      // A full batch of repairs usually means more are waiting.
+      return { processed: report.processed + masteryRepairs.processed };
     },
   });
 }

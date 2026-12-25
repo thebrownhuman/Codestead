@@ -1,5 +1,5 @@
 import { readBoundedJson } from "@/lib/http/bounded-json";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -13,6 +13,7 @@ import {
 } from "@/lib/db/schema";
 import { requireAuth } from "@/lib/http/authz";
 import { projectReviewQualityAssessment } from "@/lib/github/reviewer";
+import { summarizeReviewFindings } from "@/lib/projects/review-finding-summary";
 
 const createSchema = z.object({
   title: z.string().trim().min(3).max(100),
@@ -69,8 +70,7 @@ export async function GET() {
       commitSha: projectReview.commitSha,
       analyzerVersion: projectReview.analyzerVersion,
       rubricVersion: projectReview.rubricVersion,
-      analysisProvenance: projectReview.analysisProvenance,
-      findings: projectReview.findings,
+      findingCount: sql<number>`jsonb_array_length(${projectReview.findings})`,
       findingsHash: projectReview.findingsHash,
       status: projectReview.status,
       createdAt: projectReview.createdAt,
@@ -141,22 +141,25 @@ export async function GET() {
     projects: projects.map((item) => ({
       ...item,
       effectiveReview: (() => {
-        const effective = effectiveByProject.get(item.id);
-        return effective
-          ? { ...effective, qualityAssessment: projectReviewQualityAssessment(effective.provenance) }
-          : null;
+        const stored = effectiveByProject.get(item.id);
+        if (!stored) return null;
+        const { findings, provenance, ...effective } = stored;
+        return {
+          ...effective,
+          findingCount: findings.length,
+          findingSummary: summarizeReviewFindings(findings),
+          qualityAssessment: projectReviewQualityAssessment(provenance),
+        };
       })(),
       reviews: (reviewsByProject.get(item.id) ?? []).map((review) => ({
         id: review.id,
         commitSha: review.commitSha,
         analyzerVersion: review.analyzerVersion,
         rubricVersion: review.rubricVersion,
-        analysisProvenance: review.analysisProvenance,
-        findings: review.findings,
+        findingCount: review.findingCount,
         findingsHash: review.findingsHash,
         status: review.status,
         createdAt: review.createdAt,
-        qualityAssessment: projectReviewQualityAssessment(review.analysisProvenance),
         appeal: review.appealId
           ? { id: review.appealId, status: review.appealStatus }
           : null,

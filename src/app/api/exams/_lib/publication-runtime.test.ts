@@ -136,10 +136,15 @@ async function stagedPublication(stage: "beta" | "verified" = "beta") {
     if (sql.startsWith("select artifact_key, content_hash")) return result(artifacts);
     if (sql.startsWith("select a.id, a.artifact_key")) return result(artifacts.map((artifact) => ({ ...artifact, latest_decision: latest(artifact)?.decision ?? null, latest_hash: latest(artifact)?.content_hash ?? null })));
     if (sql.startsWith("insert into curriculum_review_event")) {
-      reviews.push({ artifact_id: String(args[0]), reviewer_kind: "human", decision: "approved", content_hash: String(args[3]), checklist: JSON.parse(String(args[4])), reviewed_item_ids: JSON.parse(String(args[5])), resulting_version: Number(args[7]) });
-      return result([], 1);
+      const approvals = JSON.parse(String(args[5])) as Array<Pick<Review, "artifact_id" | "content_hash" | "reviewed_item_ids" | "resulting_version">>;
+      reviews.push(...approvals.map((approval) => ({ ...approval, reviewer_kind: "human" as const, decision: "approved" as const, checklist: JSON.parse(String(args[2])) })));
+      return result([], approvals.length);
     }
-    if (sql.startsWith("update curriculum_artifact")) { const artifact = artifacts.find((entry) => entry.id === args[0])!; artifact.review_status = "approved"; artifact.row_version++; return result([], 1); }
+    if (sql.startsWith("update curriculum_artifact")) {
+      const approved = artifacts.filter((entry) => (args[0] as string[]).includes(entry.id));
+      for (const artifact of approved) { artifact.review_status = "approved"; artifact.row_version++; }
+      return result([], approved.length);
+    }
     if (sql.startsWith("select course_id")) return result([{ course_id: courseId, content_hash: contentHash, stage: currentStage, publication_revision: publicationRevision }]);
     if (sql.startsWith("select cre.submitted_by") || sql.startsWith("select actor_user_id") || sql.startsWith("select course_version_id, actor_user_id")) return result();
     if (sql.startsWith("select coalesce(max(evidence_version)")) return result([{ version: 1 }]);

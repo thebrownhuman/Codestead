@@ -96,6 +96,28 @@ describe("administrator session revocation API", () => {
     expect(mocks.revokeOneOwnedSession).not.toHaveBeenCalled();
   });
 
+  it("does not revoke when the entry written before the change fails", async () => {
+    mocks.writeAuditEvent.mockRejectedValueOnce(new Error("audit store unavailable"));
+    await expect(POST(request(), {
+      params: Promise.resolve({ learnerId: "learner-1", sessionId: "session-1" }),
+    })).rejects.toThrow("audit store unavailable");
+    expect(mocks.revokeOneOwnedSession).not.toHaveBeenCalled();
+  });
+
+  it("reports the revocation and notifies the learner when only the closing audit entry fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.writeAuditEvent
+      .mockResolvedValueOnce({ correlationId: "c", eventHash: "h" })
+      .mockRejectedValueOnce(new Error("audit store unavailable"));
+    const response = await POST(request(), {
+      params: Promise.resolve({ learnerId: "learner-1", sessionId: "session-1" }),
+    });
+    expect(response.status).toBe(200);
+    expect(mocks.notifySessionRevoked).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("audit.write_failed"));
+    log.mockRestore();
+  });
+
   it("binds the revoke to the learner, audits it, and notifies the same learner", async () => {
     const response = await POST(request(), {
       params: Promise.resolve({ learnerId: "learner-1", sessionId: "session-1" }),

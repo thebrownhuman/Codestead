@@ -7,6 +7,7 @@ import { db } from "@/lib/db/client";
 import { session } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/http/authz";
 import { notifySessionRevoked } from "@/lib/session-notifications";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
 import { authorizePrivilegedAction } from "@/lib/security/privileged-access";
 import {
@@ -90,7 +91,7 @@ export async function POST(
   });
   if (!revoked) return adminJson({ error: "Session not found." }, 404);
   const device = target.deviceLabel || describeUserAgent(target.userAgent);
-  await writeAuditEvent({
+  await writeAuditEventSafely({
     actorUserId: authz.session.user.id,
     subjectUserId: learnerId,
     action: "session.revoke",

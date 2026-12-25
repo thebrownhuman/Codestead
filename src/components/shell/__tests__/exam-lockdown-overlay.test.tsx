@@ -367,7 +367,10 @@ describe("active exam lockdown overlay", () => {
 
   it.each([
     [401, () => new Response(null, { status: 401 })],
-    [403, () => new Response("<html>Forbidden</html>", { status: 403 })],
+    [403, () => new Response("<html>Forbidden</html>", {
+      status: 403,
+      headers: { "x-codestead-session": "denied" },
+    })],
   ] as const)("purges the exact namespace before redirecting after an auth denial %i", async (
     _status,
     denialResponse,
@@ -392,6 +395,19 @@ describe("active exam lockdown overlay", () => {
     cleanup.resolve();
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/login"));
     expect(mocks.repository.close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the learner's work when a proxy answers the check with 403", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>Forbidden</html>", { status: 403 })));
+    const navigate = vi.fn();
+
+    render(<><div id="app-content-column">Lesson content</div><ExamLockdownOverlay navigate={navigate} /></>);
+
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(await screen.findByRole("button", { name: "Check exam status again" })).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog", { name: /Session ended/i })).not.toBeInTheDocument();
+    expect(mocks.purgeBrowserRecoveryData).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("publishes an auth boundary when repository open fails before redirecting", async () => {
@@ -429,7 +445,10 @@ describe("active exam lockdown overlay", () => {
     vi.stubGlobal("fetch", vi.fn()
       .mockResolvedValueOnce(new Response(null, { status: 401 }))
       .mockResolvedValueOnce(response(null))
-      .mockResolvedValueOnce(new Response(null, { status: 403 })));
+      .mockResolvedValueOnce(new Response(null, {
+        status: 403,
+        headers: { "x-codestead-session": "denied" },
+      })));
     const navigate = vi.fn();
     const view = render(<><div id="app-content-column">Lesson content</div><ExamLockdownOverlay navigate={navigate} /></>);
 

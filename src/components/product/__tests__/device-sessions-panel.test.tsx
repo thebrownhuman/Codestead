@@ -28,7 +28,10 @@ function json(body: unknown, init: ResponseInit = {}) {
 }
 
 function unreadableDeniedResponse(status: 401 | 403, body: BodyInit | null = null) {
-  const response = new Response(body, { status });
+  const response = new Response(body, {
+    status,
+    headers: status === 403 ? { "x-codestead-session": "denied" } : {},
+  });
   const jsonSpy = vi.spyOn(response, "json");
   return { response, jsonSpy };
 }
@@ -346,6 +349,26 @@ describe("device session controls", () => {
       expect.objectContaining({ namespace: "namespace-delete-denied" }),
     );
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a refused request instead of signing out when only that action is not allowed", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json({ sessions: [activeSession], revocationRequests: [] }))
+      .mockResolvedValueOnce(json({ error: "This request flow is for learner devices." }, { status: 403 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const navigate = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <BrowserDurabilityNamespaceProvider namespace="namespace-admin">
+        <DeviceSessionsPanel navigate={navigate} />
+      </BrowserDurabilityNamespaceProvider>,
+    );
+    await user.type(await screen.findByLabelText(/Why should this device be revoked/i), "Replacing this laptop next week.");
+    await user.click(screen.getByRole("button", { name: "Request administrator revocation" }));
+
+    expect(await screen.findByText("This request flow is for learner devices.")).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(durability.purgeRecovery).not.toHaveBeenCalled();
   });
 
   it("waits for confirmed revoke-all and exact-namespace cleanup before navigation", async () => {

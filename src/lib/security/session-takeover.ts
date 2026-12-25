@@ -112,10 +112,15 @@ export async function claimTotpCode(userId: string, code: string, now = new Date
   });
 }
 
-export function issueInternalTotpGrant() {
+/** Runs one internal verification with a grant that is gone afterwards, used or not. */
+export async function withInternalTotpGrant<T>(run: (grant: string) => Promise<T>): Promise<T> {
   const grant = randomUUID();
   internalTotpGrants.add(grant);
-  return grant;
+  try {
+    return await run(grant);
+  } finally {
+    internalTotpGrants.delete(grant);
+  }
 }
 
 export function consumeInternalTotpGrant(grant: string | null | undefined) {

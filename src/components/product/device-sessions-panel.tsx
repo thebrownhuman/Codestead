@@ -10,6 +10,7 @@ import {
   purgeBrowserRecoveryData,
   withBrowserRecoveryRepository,
 } from "@/lib/browser-durability/lifecycle";
+import { isSessionDenial } from "@/lib/browser-durability/session-denial";
 import styles from "./product-pages.module.css";
 
 type SessionView = {
@@ -42,10 +43,6 @@ function time(value: string) {
 }
 
 const defaultNavigate = (destination: string) => window.location.assign(destination);
-
-function isAuthorizationDenial(response: Response) {
-  return response.status === 401 || response.status === 403;
-}
 
 export function DeviceSessionsPanel({
   navigate = defaultNavigate,
@@ -107,7 +104,7 @@ export function DeviceSessionsPanel({
     setLoadError(null);
     try {
       const response = await fetch("/api/sessions", { cache: "no-store", signal });
-      if (isAuthorizationDenial(response)) {
+      if (isSessionDenial(response)) {
         await handleAuthorizationDenial(namespace, generation);
         return false;
       }
@@ -161,7 +158,7 @@ export function DeviceSessionsPanel({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ scope }),
       });
-      if (isAuthorizationDenial(response)) {
+      if (isSessionDenial(response)) {
         await handleAuthorizationDenial(namespace, generation);
         return;
       }
@@ -221,7 +218,7 @@ export function DeviceSessionsPanel({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ sessionId: current.id, reason }),
       });
-      if (isAuthorizationDenial(response)) {
+      if (isSessionDenial(response)) {
         await handleAuthorizationDenial(namespace, generation);
         return;
       }

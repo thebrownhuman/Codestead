@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { requireAuth } from "@/lib/http/authz";
-import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import {
   archiveAndDeleteSessions,
   listSessionControls,
@@ -42,7 +42,7 @@ export async function DELETE(request: NextRequest) {
         ? "learner_logout"
         : "learner_logout_others",
   });
-  await writeAuditEvent({
+  await writeAuditEventSafely({
     actorUserId: authz.session.user.id,
     subjectUserId: authz.session.user.id,
     action:

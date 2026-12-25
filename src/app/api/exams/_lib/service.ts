@@ -1285,17 +1285,17 @@ export async function autosaveExamAnswer(input: {
     .digest("hex");
   try {
     return await db.transaction(async (tx) => {
-      const [owned] = await tx
-        .select({ session: examSession, attempt })
+      // The session row serializes saves with finalization, so the attempt needs no lock.
+      const [session] = await tx
+        .select()
         .from(examSession)
-        .innerJoin(attempt, eq(examSession.attemptId, attempt.id))
         .where(and(
           eq(examSession.id, input.sessionId),
           eq(examSession.userId, input.userId),
         ))
         .limit(1)
         .for("update");
-      if (!owned) {
+      if (!session) {
         throw new ExamServiceError("Exam session was not found.", 404, "EXAM_NOT_FOUND");
       }
       await tx.execute(sql`
@@ -1337,17 +1337,17 @@ export async function autosaveExamAnswer(input: {
           replayed: true,
         };
       }
-      if (owned.session.status !== "active") {
+      if (session.status !== "active") {
         throw new ExamServiceError("This exam no longer accepts answers.", 409, "EXAM_NOT_ACTIVE");
       }
-      if (hasDeadlinePassed(owned.session.serverDeadlineAt, now)) {
+      if (hasDeadlinePassed(session.serverDeadlineAt, now)) {
         throw new ExamServiceError("The server deadline has passed.", 409, "EXAM_EXPIRED");
       }
       const [blueprintRow] = await tx
         .select({ answer: examResponse.answer })
         .from(examResponse)
         .where(and(
-          eq(examResponse.attemptId, owned.attempt.id),
+          eq(examResponse.attemptId, session.attemptId),
           eq(examResponse.itemKey, BLUEPRINT_RESPONSE_KEY),
         ))
         .limit(1);
@@ -1363,7 +1363,7 @@ export async function autosaveExamAnswer(input: {
         })
         .from(examResponse)
         .where(and(
-          eq(examResponse.attemptId, owned.attempt.id),
+          eq(examResponse.attemptId, session.attemptId),
           eq(examResponse.itemKey, input.itemId),
         ))
         .orderBy(desc(examResponse.revision))
@@ -1385,7 +1385,7 @@ export async function autosaveExamAnswer(input: {
       const [saved] = await tx
         .insert(examResponse)
         .values({
-          attemptId: owned.attempt.id,
+          attemptId: session.attemptId,
           itemKey: input.itemId,
           revision,
           answer: jsonRecord(normalizedAnswer),
@@ -1428,49 +1428,30 @@ export async function heartbeatExam(
   readonly serverDeadlineAt: string;
   readonly disconnectedSeconds: number;
 }> {
-  const initial = await ownedSession(userId, sessionId);
-  if (!initial.session.serverDeadlineAt) {
-    throw new ExamServiceError("Exam timer was not initialized.", 500, "EXAM_TIMER_MISSING");
-  }
-  if (initial.session.status === "active" && hasDeadlinePassed(initial.session.serverDeadlineAt, now)) {
-    await finalizeExam(userId, sessionId, "deadline", now).catch(() => undefined);
-    const finalized = await ownedSession(userId, sessionId);
-    return {
-      status: finalized.session.status as ExamSessionStatus,
-      serverNow: now.toISOString(),
-      serverDeadlineAt: initial.session.serverDeadlineAt.toISOString(),
-      disconnectedSeconds: finalized.session.disconnectedSeconds,
-    };
-  }
-  if (initial.session.status !== "active") {
-    return {
-      status: initial.session.status as ExamSessionStatus,
-      serverNow: now.toISOString(),
-      serverDeadlineAt: initial.session.serverDeadlineAt.toISOString(),
-      disconnectedSeconds: initial.session.disconnectedSeconds,
-    };
-  }
-  return db.transaction(async (tx) => {
-    const [owned] = await tx
-      .select({ session: examSession })
+  const beat = await db.transaction(async (tx) => {
+    const [session] = await tx
+      .select()
       .from(examSession)
       .where(and(eq(examSession.id, sessionId), eq(examSession.userId, userId)))
       .limit(1)
       .for("update");
-    if (!owned?.session.serverDeadlineAt) {
+    if (!session) {
+      throw new ExamServiceError("Exam session was not found.", 404, "EXAM_NOT_FOUND");
+    }
+    if (!session.serverDeadlineAt) {
       throw new ExamServiceError("Exam timer was not initialized.", 500, "EXAM_TIMER_MISSING");
     }
-    if (owned.session.status !== "active") {
-      return {
-        status: owned.session.status as ExamSessionStatus,
-        serverNow: now.toISOString(),
-        serverDeadlineAt: owned.session.serverDeadlineAt.toISOString(),
-        disconnectedSeconds: owned.session.disconnectedSeconds,
-      };
-    }
-    const priorHeartbeat = owned.session.lastHeartbeatAt;
+    const state = {
+      status: session.status as ExamSessionStatus,
+      serverNow: now.toISOString(),
+      serverDeadlineAt: session.serverDeadlineAt.toISOString(),
+      disconnectedSeconds: session.disconnectedSeconds,
+    };
+    if (session.status !== "active") return { expired: false, state };
+    if (hasDeadlinePassed(session.serverDeadlineAt, now)) return { expired: true, state };
+    const priorHeartbeat = session.lastHeartbeatAt;
     const delta = disconnectedDeltaSeconds(priorHeartbeat, now);
-    const disconnectedSeconds = owned.session.disconnectedSeconds + delta;
+    const disconnectedSeconds = session.disconnectedSeconds + delta;
     await tx
       .update(examSession)
       .set({ lastHeartbeatAt: now, disconnectedSeconds })
@@ -1491,13 +1472,17 @@ export async function heartbeatExam(
         })
         .onConflictDoNothing({ target: [examEvent.examSessionId, examEvent.clientEventId] });
     }
-    return {
-      status: "active" as const,
-      serverNow: now.toISOString(),
-      serverDeadlineAt: owned.session.serverDeadlineAt.toISOString(),
-      disconnectedSeconds,
-    };
+    return { expired: false, state: { ...state, disconnectedSeconds } };
   });
+  if (!beat.expired) return beat.state;
+  // Finalizing takes its own locks, so it runs after this transaction.
+  await finalizeExam(userId, sessionId, "deadline", now).catch(() => undefined);
+  const { session: finalized } = await ownedSession(userId, sessionId);
+  return {
+    ...beat.state,
+    status: finalized.status as ExamSessionStatus,
+    disconnectedSeconds: finalized.disconnectedSeconds,
+  };
 }
 
 export async function recordExamEvent(input: {

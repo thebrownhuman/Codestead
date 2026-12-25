@@ -15,9 +15,9 @@ import {
   claimTotpCode,
   consumeSessionTakeoverBudget,
   INTERNAL_TOTP_GRANT_HEADER,
-  issueInternalTotpGrant,
   recordSessionTakeoverFailure,
   revokeSessionsForTakeover,
+  withInternalTotpGrant,
 } from "@/lib/security/session-takeover";
 
 /**
@@ -127,11 +127,11 @@ export async function POST(request: NextRequest) {
         });
         const challenge = (await signIn.clone().json().catch(() => null)) as { twoFactorRedirect?: boolean } | null;
         if (!signIn.ok || challenge?.twoFactorRedirect !== true) throw new Error("sign-in did not reach the TOTP challenge");
-        const verified = await auth.api.verifyTOTP({
+        const verified = await withInternalTotpGrant((grant) => auth.api.verifyTOTP({
           asResponse: true,
-          headers: new Headers({ ...forwarded, cookie: cookieHeader(signIn), [INTERNAL_TOTP_GRANT_HEADER]: issueInternalTotpGrant() }),
+          headers: new Headers({ ...forwarded, cookie: cookieHeader(signIn), [INTERNAL_TOTP_GRANT_HEADER]: grant }),
           body: { code, trustDevice: true },
-        });
+        }));
         if (!verified.ok) throw new Error("TOTP completion failed");
         const response = NextResponse.json({ ok: true, redirectTo: "/onboarding" }, { headers: noStore });
         for (const line of [...signIn.headers.getSetCookie(), ...verified.headers.getSetCookie()]) {

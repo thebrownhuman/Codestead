@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { readJsonBody } from "@/lib/http/json-body";
 import { refreshAfterChange } from "@/lib/http/refresh-after-change";
+import { serverWarning } from "@/lib/http/server-warning";
 import styles from "@/components/milestones/milestones.module.css";
 import { withStepUp } from "./step-up-request";
 
@@ -63,7 +64,7 @@ export function AdminCareerGuidance() {
       const refreshNote = await refreshAfterChange(load);
       const updated=(body.cards??[]).find((card)=>card.id===cardId);
       if(updated) choose(updated); else setForm(blank());
-      setMessage(`${action==="publish"?"Career card published from administrator-reviewed content.":action==="retire"?"Career card retired.":"Draft saved. Publishing remains a separate action."}${refreshNote}`);
+      setMessage(`${action==="publish"?"Career card published from administrator-reviewed content.":action==="retire"?"Career card retired.":"Draft saved. Publishing remains a separate action."}${serverWarning(body)}${refreshNote}`);
     } catch(cause) { setError(cause instanceof Error?cause.message:"CAREER_MUTATION_FAILED"); }
     finally { setBusy(false); }
   }

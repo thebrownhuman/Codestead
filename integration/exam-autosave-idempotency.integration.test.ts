@@ -4,11 +4,13 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
   autosaveExamAnswer,
   ExamServiceError,
+  heartbeatExam,
 } from "@/app/api/exams/_lib/service";
 import { db, pool } from "@/lib/db/client";
 import {
   attempt,
   examAutosaveMutation,
+  examEvent,
   examSession,
   response,
   user,
@@ -193,7 +195,57 @@ afterAll(async () => {
   await pool.end();
 });
 
+describe("exam heartbeat", () => {
+  const later = (seconds: number) => new Date(FIXED_NOW.getTime() + seconds * 1_000);
+
+  it("records the beat and a long silence", async () => {
+    await expect(heartbeatExam(OWNER_ID, SESSION_ID, later(10))).resolves.toEqual({
+      status: "active", serverNow: later(10).toISOString(),
+      serverDeadlineAt: DEADLINE.toISOString(), disconnectedSeconds: 0,
+    });
+    const beat = await heartbeatExam(OWNER_ID, SESSION_ID, later(610));
+    expect(beat.status).toBe("active");
+    expect(beat.disconnectedSeconds).toBeGreaterThan(0);
+    const [stored] = await db.select().from(examSession).where(eq(examSession.id, SESSION_ID));
+    expect(stored).toMatchObject({ lastHeartbeatAt: later(610), disconnectedSeconds: beat.disconnectedSeconds });
+    expect(await db.select({ type: examEvent.type }).from(examEvent)).toEqual([{ type: "server_material_disconnect" }]);
+  });
+
+  it("closes an exam whose deadline has passed and then only reports it", async () => {
+    const after = new Date(DEADLINE.getTime() + 60_000);
+    const closed = await heartbeatExam(OWNER_ID, SESSION_ID, after);
+    expect(closed.serverDeadlineAt).toBe(DEADLINE.toISOString());
+    expect(closed.status).not.toBe("active");
+    // Closing counts the silence up to the deadline, not past it.
+    expect(closed.disconnectedSeconds).toBeGreaterThan(0);
+    expect(closed.disconnectedSeconds).toBeLessThanOrEqual((DEADLINE.getTime() - FIXED_NOW.getTime()) / 1_000);
+    await expect(heartbeatExam(OWNER_ID, SESSION_ID, after)).resolves.toEqual(closed);
+    const [stored] = await db.select().from(examSession).where(eq(examSession.id, SESSION_ID));
+    expect(stored).toMatchObject({ status: closed.status, disconnectedSeconds: closed.disconnectedSeconds });
+  });
+
+  it("does not answer for another learner's exam", async () => {
+    await expect(heartbeatExam(OTHER_ID, SESSION_ID, FIXED_NOW)).rejects.toMatchObject({ code: "EXAM_NOT_FOUND" });
+  });
+});
+
 describe("exam autosave exact-once PostgreSQL contract", () => {
+  it("saves while another transaction is updating the attempt row", async () => {
+    const other = await pool.connect();
+    try {
+      await other.query("begin");
+      await other.query("select id from attempt where id = $1 for no key update", [ATTEMPT_ID]);
+      const saved = await Promise.race([
+        save(),
+        new Promise((resolve) => { setTimeout(() => resolve("blocked"), 5_000); }),
+      ]);
+      expect(saved).toMatchObject({ revision: 1, replayed: false });
+    } finally {
+      await other.query("rollback");
+      other.release();
+    }
+  });
+
   it("accepts once, replays the original receipt, and never stores answer content in the receipt", async () => {
     const first = await save();
     const replay = await save();

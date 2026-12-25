@@ -45,10 +45,14 @@ function json(body: unknown, init: ResponseInit = {}) {
   });
 }
 
+/** What requireAuth adds when it refuses the account itself. */
+const accountDenied = { "x-codestead-session": "denied" };
+
 function unreadableAuthorizationResponse(kind: "empty" | "non-json" | "rejected" | "stalled") {
   if (kind === "empty" || kind === "non-json") {
     const response = new Response(kind === "empty" ? null : "<html>Forbidden</html>", {
       status: kind === "empty" ? 401 : 403,
+      headers: kind === "empty" ? {} : accountDenied,
     });
     return { response, json: vi.spyOn(response, "json") };
   }
@@ -56,7 +60,12 @@ function unreadableAuthorizationResponse(kind: "empty" | "non-json" | "rejected"
     ? vi.fn().mockRejectedValue(new Error("body stream rejected"))
     : vi.fn(() => new Promise<never>(() => undefined));
   return {
-    response: { ok: false, status: kind === "rejected" ? 401 : 403, json } as unknown as Response,
+    response: {
+      ok: false,
+      status: kind === "rejected" ? 401 : 403,
+      headers: new Headers(accountDenied),
+      json,
+    } as unknown as Response,
     json,
   };
 }
@@ -1784,7 +1793,7 @@ describe("useDurableExamOutbox", () => {
         currentRevision: 9,
         currentAnswer: { text: "must not be exposed" },
         currentSavedAt: new Date().toISOString(),
-      }, { status })));
+      }, { status, headers: status === 403 ? accountDenied : {} })));
       const harness = repositoryHarness();
       const { result } = renderHook(() => useDurableExamOutbox({
         namespace,
@@ -2120,7 +2129,9 @@ describe("useDurableExamOutbox", () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       sent.push(url);
-      if (url.endsWith("/events")) return json(responseBody, { status });
+      if (url.endsWith("/events")) {
+        return json(responseBody, { status, headers: status === 403 ? accountDenied : {} });
+      }
       if (url.endsWith("/autosave")) {
         return autosaveAcknowledgement(JSON.parse(String(init?.body)) as Record<string, unknown>);
       }
@@ -2191,6 +2202,38 @@ describe("useDurableExamOutbox", () => {
       expect(fetchMock).toHaveBeenCalledTimes(callCount);
     },
   );
+
+  it.each([
+    ["a proxy page", () => new Response("<html>Forbidden</html>", { status: 403 })],
+    ["a rejected request origin", () => json({ code: "REQUEST_ORIGIN_REJECTED" }, { status: 403 })],
+  ] as const)("keeps the answer and sends it again after a 403 from %s", async (_source, refused) => {
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      sent.push(String(init?.body));
+      return sent.length === 1
+        ? refused()
+        : autosaveAcknowledgement(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    }));
+    const harness = repositoryHarness();
+    const { result } = renderHook(() => useDurableExamOutbox({
+      namespace,
+      session: activeSession(),
+      repository: harness.repository,
+    }));
+    await waitForHydration(result);
+    await act(() => result.current.updateAnswer("written-1", "do not lose me"));
+    await act(async () => { await result.current.flush().catch(() => undefined); });
+
+    expect(harness.clearedNamespaces).toEqual([]);
+    expect(result.current.answers["written-1"]).toBe("do not lose me");
+
+    await act(async () => { await result.current.flush(); });
+    expect(sent.length).toBeGreaterThanOrEqual(2);
+    expect(sent[1]).toBe(sent[0]);
+    expect(harness.clearedNamespaces).toEqual([]);
+    expect(harness.answers.size).toBe(0);
+    expect(result.current.issue).toBeNull();
+  });
 
   it("retains a malformed successful event acknowledgement without retry or deletion", async () => {
     vi.useFakeTimers();

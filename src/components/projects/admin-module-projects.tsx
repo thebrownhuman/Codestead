@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
 import { refreshAfterChange } from "@/lib/http/refresh-after-change";
+import { serverWarning } from "@/lib/http/server-warning";
 import styles from "./module-projects.module.css";
 
 type Template = {
@@ -75,10 +76,10 @@ export function AdminModuleProjects() {
     setBusy(fingerprint); setError(null); setNotice(null);
     try {
       await authorize();
-      await operation();
+      const result = await operation();
       requestRef.current = null; setTotp("");
       const refreshNote = await refreshAfterChange(load);
-      setNotice(`${success}${refreshNote}`);
+      setNotice(`${success}${serverWarning(result)}${refreshNote}`);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Operation failed safely."); }
     finally { setBusy(null); }
   }

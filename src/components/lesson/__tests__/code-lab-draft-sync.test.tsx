@@ -87,7 +87,7 @@ function cached(overrides: Partial<CachedLearnerDraft> = {}): CachedLearnerDraft
 function stalledDeniedResponse(status: 401 | 403 | 423) {
   const json = vi.fn(() => new Promise<never>(() => undefined));
   return {
-    response: { ok: false, status, json } as unknown as Response,
+    response: { ok: false, status, headers: new Headers(), json } as unknown as Response,
     json,
   };
 }
@@ -1716,7 +1716,9 @@ describe("CodeLab authoritative draft synchronization", () => {
       writeDraftCache(window.sessionStorage, "another-learner-namespace", key, cached({
         content: "other_learner_private = 1\n",
       }));
-      const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ code: "AUTH_REQUIRED" }, status));
+      const denied = json({ code: "AUTH_REQUIRED" }, status);
+      if (status === 403) denied.headers.set("x-codestead-session", "denied");
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(denied);
 
       renderLab();
       const editor = await screen.findByRole("textbox", { name: "Practice source code" });
@@ -1753,7 +1755,12 @@ describe("CodeLab authoritative draft synchronization", () => {
   it("handles a draft PUT denial before consuming a rejected response body", async () => {
     const repository = installRepository();
     const rejectedJson = vi.fn().mockRejectedValue(new Error("body stream rejected"));
-    const denied = { ok: false, status: 403, json: rejectedJson } as unknown as Response;
+    const denied = {
+      ok: false,
+      status: 403,
+      headers: new Headers({ "x-codestead-session": "denied" }),
+      json: rejectedJson,
+    } as unknown as Response;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => (
       init?.method === "GET"
         ? json({ draft: serverDraft, cacheNamespace: namespace })
@@ -1770,6 +1777,29 @@ describe("CodeLab authoritative draft synchronization", () => {
     });
     expect(rejectedJson).not.toHaveBeenCalled();
     expect(repository.clearNamespace).toHaveBeenCalledWith(namespace);
+  });
+
+  it("keeps the draft and saves it again when a proxy answers one save with 403", async () => {
+    const repository = installRepository();
+    let saves = 0;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      if (init?.method === "GET") return json({ draft: serverDraft, cacheNamespace: namespace });
+      saves += 1;
+      return saves === 1
+        ? new Response("<html>Forbidden</html>", { status: 403 })
+        : new Promise<Response>(() => undefined);
+    });
+
+    renderLab();
+    const editor = await screen.findByRole("textbox", { name: "Practice source code" });
+    await waitFor(() => expect(editor).toHaveValue(serverDraft.content));
+    fireEvent.change(editor, { target: { value: "kept_draft = true\n" } });
+
+    await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(2), { timeout: 4_000 });
+    expect(putBodies(fetchMock)[1]).toEqual(putBodies(fetchMock)[0]);
+    expect(editor).toHaveValue("kept_draft = true\n");
+    expect(screen.queryByText(/session expired or was revoked/i)).not.toBeInTheDocument();
+    expect(repository.clearNamespace).not.toHaveBeenCalled();
   });
 
   it("handles a closed-book draft GET before consuming a stalled response body", async () => {

@@ -10,6 +10,7 @@ import { useConfirm } from "@/components/ui/use-confirm";
 import type { CurriculumReviewChecklist } from "@/lib/curriculum-publication/contracts";
 import { REVIEW_DIMENSIONS } from "@/lib/curriculum-publication/review-dimensions";
 import { approvedLabel } from "@/lib/curriculum-publication/review-approval-labels";
+import { serverWarning } from "@/lib/http/server-warning";
 
 import { AdminApiError, humanize, requestAdminJson } from "./admin-utils";
 import styles from "./admin.module.css";
@@ -141,7 +142,6 @@ export function AdminCurriculumPublication({
   const [queuePage, setQueuePage] = useState(1);
   const [versionId, setVersionId] = useState<string | null>(null);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
-  const [, setOwnerReviewed] = useState<ReadonlySet<string>>(new Set());
   const [artifactId, setArtifactId] = useState<string | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [artifactsLoading, setArtifactsLoading] = useState(false);
@@ -186,11 +186,8 @@ export function AdminCurriculumPublication({
     setArtifactsLoading(true);
     try {
       const body = await requestAdminJson<{ artifacts: Artifact[] }>(`/api/admin/curriculum/versions/${selectedVersionId}/artifacts`);
-      const owner = await requestAdminJson<{ reviewedArtifactIds: string[] }>(`/api/admin/curriculum/versions/${selectedVersionId}/owner-review`)
-        .catch(() => ({ reviewedArtifactIds: [] as string[] }));
       if (requestNumber !== artifactListRequestRef.current) return;
       setArtifacts(body.artifacts);
-      setOwnerReviewed(new Set(owner.reviewedArtifactIds));
       if (!body.artifacts.length) {
         detailRequestRef.current += 1;
         setDetail(null);
@@ -285,7 +282,7 @@ export function AdminCurriculumPublication({
   }
   async function mutation(action: () => Promise<unknown>, success: string) {
     setBusy(true); setError(null); setNotice(null);
-    try { await mfa(); await action(); requestRef.current = null; setTotp(""); setGate(null); setNotice(success); await Promise.all([loadCurriculum(), refreshSelection()]); }
+    try { await mfa(); const result = await action(); requestRef.current = null; setTotp(""); setGate(null); setNotice(`${success}${serverWarning(result)}`); await Promise.all([loadCurriculum(), refreshSelection()]); }
     catch (cause) {
       setError(describeCurriculumError(cause));
       // The error and the code/reason inputs live at the top of a long page.

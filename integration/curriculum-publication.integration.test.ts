@@ -251,6 +251,18 @@ describe("real PostgreSQL curriculum governance", () => {
       requestId: "92000000-0000-4000-8000-0000000000a4", reason: "Owner approves the whole course again.", now: NOW,
     });
     expect(again.approvedCount).toBe(0);
+    const recorded = await pool.query<{ artifacts: number; matching: number; keyed: number }>(
+      `select count(*)::int artifacts,
+              count(*) filter (where e.resulting_version = a.row_version and e.content_hash = a.content_hash
+                and e.reviewer_user_id = $2 and a.review_status = 'approved' and a.updated_at = $3 and e.occurred_at = $3)::int matching,
+              count(*) filter (where a.artifact_type = 'assessment_bank'
+                or e.reviewed_item_ids = jsonb_build_array(a.artifact_key))::int keyed
+         from curriculum_artifact a join curriculum_review_event e on e.artifact_id = a.id
+        where a.course_version_id = $1`,
+      [versionId, ADMIN_ID, NOW],
+    );
+    const total = all.approvedCount + all.alreadyApprovedCount;
+    expect(recorded.rows[0]).toEqual({ artifacts: total, matching: total, keyed: total });
 
     const after = await evaluateCurriculumPublicationGate({ courseVersionId: versionId, targetStage: "beta" });
     expect(after.issues).toEqual([]);
