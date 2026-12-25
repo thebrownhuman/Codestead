@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -28,7 +29,7 @@ function composeService(compose: string, name: string, nextName: string | undefi
 describe("production worker heartbeat wiring", () => {
   it("gates worker startup on the database even when Docker bypasses Compose ordering", () => {
     const entrypoint = source("infra/docker/entrypoint.sh");
-    expect(entrypoint).toContain('node --import tsx /app/scripts/lib/worker-database-startup.ts');
+    expect(entrypoint).toContain('node /app/scripts/lib/worker-database-startup.mjs');
     expect(entrypoint).toContain('[ -n "${WORKER_HEALTH_ID:-}" ]');
     const compose = source("compose.yaml");
     for (const [name] of WORKERS) {
@@ -53,7 +54,8 @@ describe("production worker heartbeat wiring", () => {
     const operationsStart = dockerfile.indexOf("FROM worker AS operations", workerStart);
     const workerStage = dockerfile.slice(workerStart, operationsStart);
     expect(workerStage).toContain("scripts/lib/worker-health.ts");
-    expect(workerStage).toContain("scripts/check-worker-health.ts");
+    expect(workerStage).toContain("scripts/lib/worker-health-check.mjs ./scripts/lib/worker-health-check.mjs");
+    expect(workerStage).toContain("scripts/check-worker-health.mjs ./scripts/check-worker-health.mjs");
   });
 
   it("gives every long-running worker an identity-bound recent-heartbeat healthcheck", () => {
@@ -65,7 +67,30 @@ describe("production worker heartbeat wiring", () => {
       expect(block).toMatch(/WORKER_HEALTH_MAX_AGE_SECONDS: "[1-9][0-9]*"/);
       expect(block).toContain('WORKER_HEALTH_MAX_FAILURES: "2"');
       expect(block).toContain("healthcheck:");
-      expect(block).toContain("/app/scripts/check-worker-health.ts");
+      expect(block).toContain('test: ["CMD", "node", "/app/scripts/check-worker-health.mjs"]');
+    }
+    // Loading TypeScript support for every check cost more than the check itself.
+    expect(compose).not.toMatch(/test: .*tsx/);
+  });
+
+  it("runs the checker on plain Node with nothing beyond the standard library", () => {
+    const imports = (path: string) =>
+      [...source(path).matchAll(/from "([^"]+)"/g)].map((match) => match[1]!);
+    expect(imports("scripts/check-worker-health.mjs")).toEqual(["./lib/worker-health-check.mjs"]);
+    expect(imports("scripts/lib/worker-health-check.mjs").every((name) => name.startsWith("node:"))).toBe(true);
+
+    const run = (env: Record<string, string>, ...args: string[]) => spawnSync(
+      process.execPath,
+      ["scripts/check-worker-health.mjs", ...args],
+      { cwd: ROOT, encoding: "utf8", env: { NODE_ENV: "test", ...env } as NodeJS.ProcessEnv },
+    );
+    for (const result of [
+      run({}),
+      run({ WORKER_HEALTH_ID: "absent-worker", WORKER_HEALTH_MAX_AGE_SECONDS: "0", WORKER_HEALTH_MAX_FAILURES: "2" }),
+      run({ WORKER_HEALTH_ID: "absent-worker", WORKER_HEALTH_MAX_AGE_SECONDS: "60", WORKER_HEALTH_MAX_FAILURES: "2" }),
+    ]) {
+      expect(result.status).toBe(1);
+      expect(result.stderr.trim()).toBe("worker health check failed");
     }
   });
 });

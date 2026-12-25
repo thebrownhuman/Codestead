@@ -111,7 +111,7 @@ describe("endpoint-wide executable authorization boundary", () => {
     const operations = await protectedOperations("authenticated");
     // Explicit reviewed inventory: additions must update the API matrix and
     // this executable boundary together rather than silently expanding scope.
-    expect(operations).toHaveLength(100);
+    expect(operations).toHaveLength(101);
     for (const [route, method] of [
       ["/api/code/interactive", "POST"],
       ["/api/code/interactive/[sessionId]", "DELETE"],

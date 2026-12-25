@@ -2,9 +2,8 @@ import { errorMonitoringOptions } from "../../src/lib/observability/error-monito
 
 type SentryNode = typeof import("@sentry/node");
 
-// The SDK is loaded only when a DSN is configured. Importing it statically made
-// every worker healthcheck (scripts/check-worker-health.ts, via worker-health.ts)
-// load the whole SDK, which took longer than the 5s healthcheck timeout.
+// The SDK is loaded only when a DSN is configured, so a worker without error
+// monitoring never pays for loading it.
 let sdk: Promise<SentryNode | null> | undefined;
 
 function loadSdk(): Promise<SentryNode | null> {

@@ -4,11 +4,8 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  checkWorkerHealthFile,
-  createWorkerHealthReporter,
-  type WorkerHealthRecord,
-} from "./worker-health";
+import { createWorkerHealthReporter } from "./worker-health";
+import { checkWorkerHealthFile, type WorkerHealthRecord } from "./worker-health-check.mjs";
 
 const createdDirectories: string[] = [];
 const NOW = new Date("2026-07-19T10:00:00.000Z");

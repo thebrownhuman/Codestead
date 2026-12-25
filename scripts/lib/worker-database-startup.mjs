@@ -3,32 +3,34 @@ import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { Client } from "pg";
+import pg from "pg";
 
 const RETRYABLE_CODES = new Set([
   "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "EAI_AGAIN",
   "57P01", "57P02", "57P03", "53300", "WORKER_DATABASE_PROBE_TIMEOUT",
 ]);
 
-function startupError(code: string) {
+/** @param {string} code */
+function startupError(code) {
   return Object.assign(new Error(code), { code });
 }
 
-export async function probeWorkerDatabase(timeoutMs: number): Promise<void> {
+/** @param {number} timeoutMs */
+export async function probeWorkerDatabase(timeoutMs) {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw startupError("WORKER_DATABASE_URL_REQUIRED");
-  const client = new Client({ connectionString });
+  const client = new pg.Client({ connectionString });
   // A socket failure can also emit outside the pending query. The query or
   // bounded probe rejects it; never allow an unhandled EventEmitter error.
   client.on("error", () => {});
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer;
   try {
     await Promise.race([
       (async () => {
         await client.connect();
         await client.query("SELECT 1");
       })(),
-      new Promise<never>((_resolve, reject) => {
+      new Promise((_resolve, reject) => {
         timer = setTimeout(() => reject(startupError("WORKER_DATABASE_PROBE_TIMEOUT")), timeoutMs);
       }),
     ]);
@@ -43,11 +45,7 @@ export async function waitForWorkerDatabase({
   probe = probeWorkerDatabase,
   now = () => performance.now(),
   sleep: pause = sleep,
-}: {
-  probe?: (timeoutMs: number) => Promise<void>;
-  now?: () => number;
-  sleep?: (milliseconds: number) => Promise<unknown>;
-} = {}): Promise<void> {
+} = {}) {
   const deadline = now() + 90_000;
   let backoff = 1_000;
   while (now() < deadline) {

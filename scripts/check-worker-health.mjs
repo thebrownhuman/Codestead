@@ -1,6 +1,10 @@
-import { checkWorkerHealthFile } from "./lib/worker-health";
+import { checkWorkerHealthFile } from "./lib/worker-health-check.mjs";
 
-function boundedInteger(name: string, minimum: number, maximum: number) {
+// Docker runs this every 30 seconds in every worker container, so it stays
+// plain JavaScript: loading TypeScript support costs far more than the check.
+
+/** @param {string} name @param {number} minimum @param {number} maximum */
+function boundedInteger(name, minimum, maximum) {
   const raw = process.env[name];
   if (!raw || !/^[1-9][0-9]*$/.test(raw)) throw new Error(`${name}_INVALID`);
   const value = Number(raw);

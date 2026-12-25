@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
-  "files": 134,
-  "operations": 173,
-  "matrixRows": 173,
+  "files": 135,
+  "operations": 174,
+  "matrixRows": 174,
   "boundaryCounts": {
     "public": 6,
     "auth-handler": 2,
-    "authenticated": 100,
+    "authenticated": 101,
     "admin": 65
   },
   "objectAuthorizationCounts": {
     "public-input": 6,
     "administrator-scope": 65,
-    "session-user": 94,
+    "session-user": 95,
     "auth-provider": 2,
     "no-user-object": 4,
     "consent-projected-cohort": 2
@@ -48,6 +48,12 @@
       "purpose": "closed-cohort group visibility and author-owned community mutations",
       "anchors": 4,
       "sourceSha256": "1101b2cc6787fa860c6019f9395b52713d94c3b2b5e16f38f51cb5972e920c0e"
+    },
+    {
+      "file": "src/app/api/exams/_lib/active-exam.ts",
+      "purpose": "active exam lookup",
+      "anchors": 1,
+      "sourceSha256": "d86a2b5ea3fdb3e1b767da5ca44a7719b9a502c6dd3b5c6e4fee46b4157581ce"
     },
     {
       "file": "src/app/api/exams/_lib/service.ts",
@@ -1527,6 +1533,19 @@
       "operationSourceSha256": "9bd2a826f49e6765cf711900c0e263007123812cc124f4c77d6d2f3ee203666f"
     },
     {
+      "operation": "GET /api/exams/active",
+      "file": "src/app/api/exams/active/route.ts",
+      "route": "/api/exams/active",
+      "method": "GET",
+      "boundary": "authenticated",
+      "anonymous": "authenticated",
+      "learner": "allowed",
+      "admin": "allowed",
+      "objectAuthorization": "session-user",
+      "ownershipProof": "all user context is derived from authz.session.user.id",
+      "operationSourceSha256": "603b87a87be648319fd7d2f05ad30cd1c650f34617f680dd1b5564453a6a14d9"
+    },
+    {
       "operation": "POST /api/exams/rechecks/[recheckId]/start",
       "file": "src/app/api/exams/rechecks/[recheckId]/start/route.ts",
       "route": "/api/exams/rechecks/[recheckId]/start",
@@ -2404,7 +2423,7 @@
     "guardDecisionTest": "src/lib/http/__tests__/authz.test.ts",
     "representativeObjectAuthorizationTest": "integration/runtime-authorization.integration.test.ts",
     "protectedOperationInvocations": {
-      "anonymousAuthenticated": 100,
+      "anonymousAuthenticated": 101,
       "anonymousAdmin": 65,
       "learnerAdmin": 65
     },

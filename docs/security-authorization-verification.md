@@ -1,15 +1,15 @@
 # API authorization verification
 
-The source authorization inventory covers every exported API operation rather than a sample. The current generated snapshot contains 154 operations in 120 route files:
+The source authorization inventory covers every exported API operation rather than a sample. The current generated snapshot contains 174 operations in 135 route files:
 
 | Boundary | Operations | Executable denial check |
 |---|---:|---|
-| Reviewed public allowlist | 5 | Static exact allowlist and mandatory rate limit |
+| Reviewed public allowlist | 6 | Static exact allowlist and mandatory rate limit |
 | Better Auth catch-all | 2 | Delegated provider boundary; generic admin permissions denied separately |
-| Authenticated learner/self | 87 | Endpoint sweep verifies that the handler calls `requireAuth` before request work |
-| Administrator | 60 | Endpoint sweep verifies that the handler calls `requireAdmin` before request work |
+| Authenticated learner/self | 101 | Endpoint sweep verifies that the handler calls `requireAuth` before request work |
+| Administrator | 65 | Endpoint sweep verifies that the handler calls `requireAdmin` before request work |
 
-This is a static source inventory, not a claim that every owner boundary has been executed with two real users. It records 83 operations whose user context comes from the authenticated session, 36 identifier-bearing ownership contracts, and 16 supporting-service ownership-proof entries. The two consent-projected cohort reads, `GET /api/community` and `GET /api/community/profiles/[publicId]`, deliberately expose only the social-profile projection. The authenticated runner-availability probe and interest preview do not read an owned user object.
+This is a static source inventory, not a claim that every owner boundary has been executed with two real users. It records 95 operations whose user context comes from the authenticated session, 39 identifier-bearing ownership contracts, and 22 supporting-service ownership-proof entries. The two consent-projected cohort reads, `GET /api/community` and `GET /api/community/profiles/[publicId]`, deliberately expose only the social-profile projection. The authenticated runner-availability probe and interest preview do not read an owned user object.
 
 The generic Better Auth administrator surface stays fail-closed. Both learner and admin roles are executable-tested against every permission in Better Auth's default `user` and `session` statements; all are denied. Sensitive administrator work uses application-owned routes with the required MFA, reason, audit, and notification contracts.
 
@@ -54,7 +54,7 @@ The following 76 authenticated operations still lack the same two-learner route/
 - Battles, career, and achievements: `GET|POST /api/battles`, `GET|POST /api/battles/[battleId]`, `GET /api/career`, `GET|POST /api/certificates`, and `GET /api/trophies`.
 - Community/profile: `GET|POST /api/community/discussions`, `GET|PATCH /api/community/profile`, `GET /api/community`, and `GET /api/community/profiles/[publicId]`.
 - Provider credentials and files: `GET|POST /api/credentials`, `GET|POST /api/files`.
-- Exams: `GET /api/exams`, `POST /api/exams/start`, `GET /api/exams/[sessionId]`, `PUT /api/exams/[sessionId]/autosave`, `POST /api/exams/[sessionId]/events`, `POST /api/exams/[sessionId]/heartbeat`, `POST /api/exams/[sessionId]/run`, `POST /api/exams/[sessionId]/submit`, `POST /api/exams/[sessionId]/appeal`, `POST /api/exams/[sessionId]/appeal/reply`, and `POST /api/exams/rechecks/[recheckId]/start`.
+- Exams: `GET /api/exams`, `GET /api/exams/active`, `POST /api/exams/start`, `GET /api/exams/[sessionId]`, `PUT /api/exams/[sessionId]/autosave`, `POST /api/exams/[sessionId]/events`, `POST /api/exams/[sessionId]/heartbeat`, `POST /api/exams/[sessionId]/run`, `POST /api/exams/[sessionId]/submit`, `POST /api/exams/[sessionId]/appeal`, `POST /api/exams/[sessionId]/appeal/reply`, and `POST /api/exams/rechecks/[recheckId]/start`.
 - Learning: `GET|POST /api/learning-requests`, `POST /api/learning/attempts`, `GET|POST /api/learning/daily-review`, `POST /api/learning/daily-review/[sessionId]/items/[itemId]/attempt`, `POST /api/learning/dsa/language`, `GET /api/learning/next`, `POST /api/learning/placement`, `POST /api/learning/plans`, `GET|PATCH /api/learning/sessions/[sessionId]`, `POST /api/learning/sessions/[sessionId]/events`, and `POST /api/learning/sessions`.
 - Projects, games, and module projects: `POST /api/projects`, `GET /api/projects/[id]/revisions/[revisionId]`, `POST /api/projects/[id]/review`, `POST /api/projects/[id]/reviews/[reviewId]/appeal`, `POST /api/games/check`, and `GET|POST /api/module-projects`.
 - Notifications: `GET|PATCH /api/notifications`, and `GET|PATCH /api/notifications/preferences`.

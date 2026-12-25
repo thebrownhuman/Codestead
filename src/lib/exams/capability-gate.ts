@@ -23,6 +23,9 @@ export type ExamCapabilityDecision =
       readonly message: string;
     };
 
+/** Session states in which a learner's closed-book exam is still running. */
+export const CLOSED_BOOK_EXAM_STATUSES = ["active", "paused_by_system"] as const;
+
 /**
  * The browser is not an exam security boundary. Every non-exam capability
  * that could provide help must ask the server-authoritative exam state before
@@ -40,7 +43,7 @@ export async function gateClosedBookCapability(
       .from(examSession)
       .where(and(
         eq(examSession.userId, userId),
-        inArray(examSession.status, ["active", "paused_by_system"]),
+        inArray(examSession.status, CLOSED_BOOK_EXAM_STATUSES),
       ))
       .limit(1);
     if (!active) return { allowed: true };
