@@ -147,7 +147,7 @@ Acceptance IDs AP-031-AC1 through AP-031-AC3:
 - A single-project exam cannot pass when its final program does not compile.
 - In a multi-question exam, a compilation failure removes functional-correctness credit for that independent item; it does not invalidate unrelated items.
 - An answer that the compiler rejects is scored 0 automatically. It does not wait for a review.
-- If the compiler could not finish (timeout, memory or output limit, crash, full disk), nothing is known about the answer. That item goes to review.
+- If the compiler could not finish (timeout, memory or output limit, crash, a disk that is full or not writable), nothing is known about the answer. That item goes to review.
 - A 95+ mastery result requires every mandatory coding item to compile and satisfy its critical tests.
 - Structural partial credit, if offered, follows a deterministic rubric and cannot invent functional credit.
 

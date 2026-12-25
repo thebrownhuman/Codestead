@@ -258,12 +258,23 @@ function validRunnerResult(value: unknown, outputBytes = MAX_RUNNER_OUTPUT_BYTES
 }
 
 /**
- * What a compiler prints when it could not do its work: the scratch disk was
- * full, one of its processes was killed, or the JVM did not start. It exits
- * with 1 then too, although nothing is known to be wrong with the source.
+ * What a compiler or syntax check prints when it could not do its work. It
+ * exits with 1 then too, although nothing is known to be wrong with the source.
+ * A match in the learner's own quoted line only sends the answer to a person.
  */
-const COMPILER_COULD_NOT_WORK =
-  /No space left on device|signal terminated program|Error occurred during initialization of VM|Could not create the Java Virtual Machine|insufficient memory for the Java Runtime Environment/u;
+const COMPILER_COULD_NOT_WORK = new RegExp([
+  // The disk or the system refused.
+  "no space left on device", "disk quota exceeded", "read-only file system",
+  "permission denied", "operation not permitted", "input/output error", "i/o error",
+  "too many open files", "resource temporarily unavailable", "error (?:while )?writing",
+  // Memory ran out, or a compiler process was killed.
+  "cannot allocate memory", "out of memory", "MemoryError", "signal terminated program",
+  // The Python check itself crashed. It reports bad source without a traceback.
+  "^Traceback \\(most recent call last\\):", "Fatal Python error",
+  // The JVM did not start.
+  "Error occurred during initialization of VM", "Could not create the Java Virtual Machine",
+  "insufficient memory for the Java Runtime Environment",
+].join("|"), "iu");
 
 /**
  * True when the compiler (or syntax check) read the source and refused it.

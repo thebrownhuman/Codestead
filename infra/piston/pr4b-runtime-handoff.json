@@ -84,7 +84,7 @@
     ".dockerignore": "bd52ce28ab83c8b81157e33384229ea4b0360ae1523e0fb2e7121f6d05535875"
   },
   "testInputSha256": {
-    "src/lib/runner/client.ts": "a8fb838d1e5de6a021958c493475711e5099d99260a862177d49ce5eb06a337a",
+    "src/lib/runner/client.ts": "872d509e3e46ded29b3d9443d5609b06332c3c483083c73d48f46cbb7365dab6",
     "src/lib/runner/piston-client.ts": "12efd72ad4cfcf7e3d3af4999d41c87a7ab52551ece1206850d1f56b31b2eccc",
     "src/lib/runner/__tests__/piston-client.integration.test.ts": "00b9dd25734ff367dfdb3eee7a1dae0215fc207f0eea4349a7d76e5f3dae78cd",
     "infra/piston/test-image.mjs": "e2808817a6802104351bb44ca27bf2ee4021c28c23838ca439430668095f1a6c"
