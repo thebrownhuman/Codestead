@@ -13,7 +13,7 @@ import {
 import { db } from "@/lib/db/client";
 import { session } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/http/authz";
-import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { authorizePrivilegedAction } from "@/lib/security/privileged-access";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
@@ -32,7 +32,7 @@ async function deniedAudit(input: {
   readonly category?: string;
   readonly purpose?: string;
 }) {
-  await writeAuditEvent({
+  await writeAuditEventSafely({
     actorUserId: input.actorUserId,
     subjectUserId: input.subjectUserId,
     action: "mentor.evidence.read",
@@ -46,7 +46,7 @@ async function deniedAudit(input: {
       ...(input.category ? { category: input.category } : {}),
       ...(input.purpose ? { purpose: input.purpose } : {}),
     },
-  }).catch(() => undefined);
+  });
 }
 
 export async function POST(
@@ -147,7 +147,7 @@ export async function POST(
         );
       }
 
-      const audited = await writeAuditEvent({
+      const audited = (await writeAuditEventSafely({
         actorUserId,
         subjectUserId: learner.id,
         action: "mentor.evidence.read",
@@ -164,7 +164,7 @@ export async function POST(
           responseBytes: evidence.safeguards.responseBytes,
           truncatedItemCount: evidence.safeguards.truncatedItemCount,
         },
-      }).then(() => true).catch(() => false);
+      })) !== null;
       if (!audited) {
         // Evidence was read inside the server but is withheld unless the
         // privileged disclosure itself is durably audited.

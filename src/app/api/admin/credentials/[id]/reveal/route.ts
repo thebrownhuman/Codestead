@@ -8,6 +8,7 @@ import { notification, providerCredential, session, user } from "@/lib/db/schema
 import { requireAdmin } from "@/lib/http/authz";
 import { enqueueEmail } from "@/lib/notifications/outbox";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { openCredential, parseMasterKey } from "@/lib/security/credential-vault";
 import { authorizePrivilegedAction } from "@/lib/security/privileged-access";
 import { withRateLimit } from "@/lib/security/rate-limit";
@@ -36,25 +37,25 @@ export async function POST(
   const parsedBody = bodySchema.safeParse(jsonBody.value);
   const { id } = await context.params;
   if (!parsedBody.success) {
-    await writeAuditEvent({
+    await writeAuditEventSafely({
       actorUserId: authz.session.user.id,
       action: "credential.reveal",
       resourceType: "provider_credential",
       outcome: "denied",
       reason: "Invalid reveal request",
       metadata: { denialCode: "INVALID_REASON" },
-    }).catch(() => undefined);
+    });
     return revealJson({ error: "A specific reason is required." }, 400);
   }
   if (!credentialIdSchema.safeParse(id).success) {
-    await writeAuditEvent({
+    await writeAuditEventSafely({
       actorUserId: authz.session.user.id,
       action: "credential.reveal",
       resourceType: "provider_credential",
       reason: parsedBody.data.reason,
       outcome: "denied",
       metadata: { denialCode: "INVALID_CREDENTIAL_ID" },
-    }).catch(() => undefined);
+    });
     return revealJson({ error: "Credential not found." }, 404);
   }
 
@@ -197,7 +198,7 @@ export async function POST(
           idempotencySeed: `${credential.id}:${audit.correlationId}`,
         });
       } catch {
-        await writeAuditEvent({
+        await writeAuditEventSafely({
           actorUserId: authz.session!.user.id,
           subjectUserId: credential.userId,
           action: "credential.reveal.notification",
@@ -207,7 +208,7 @@ export async function POST(
           outcome: "failure",
           correlationId: audit.correlationId,
           metadata: { errorCode: "LEARNER_NOTIFICATION_FAILED" },
-        }).catch(() => undefined);
+        });
         return revealJson(
           { error: "The key was accessed and audited, but learner notification failed; plaintext was withheld." },
           503,
@@ -223,7 +224,7 @@ export async function POST(
   );
 
   if (response.status === 429) {
-    await writeAuditEvent({
+    await writeAuditEventSafely({
       actorUserId: authz.session.user.id,
       action: "credential.reveal",
       resourceType: "provider_credential",
@@ -231,7 +232,7 @@ export async function POST(
       reason: parsedBody.data.reason,
       outcome: "denied",
       metadata: { denialCode: "RATE_LIMITED" },
-    }).catch(() => undefined);
+    });
   }
   return response;
 }

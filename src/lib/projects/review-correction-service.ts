@@ -9,7 +9,7 @@ import {
   PROJECT_REVIEW_RUBRIC_VERSION,
   reviewPublicRepositoryAtCommit,
 } from "@/lib/github/reviewer";
-import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
@@ -942,7 +942,7 @@ export async function processOneProjectReviewCorrection(input: {
     if (!job.repositoryUrl) throw new ProjectReviewCorrectionError("REVIEW_NOT_CORRECTABLE");
     const result = await (input.analyzer ?? configuredAnalyzer)(job.repositoryUrl, job.sourceCommitSha);
     const outcome = await persistCorrectionSuccess(job, result, now);
-    await writeAuditEvent({
+    await writeAuditEventSafely({
       actorUserId: job.requestedBy,
       subjectUserId: job.userId,
       action: "project_review.reanalysis_complete",
@@ -959,7 +959,7 @@ export async function processOneProjectReviewCorrection(input: {
         replayed: outcome.replayed,
         evidenceHash: outcome.evidenceHash,
       },
-    }).catch(() => undefined);
+    });
     return {
       processed: true as const,
       succeeded: true as const,
@@ -968,7 +968,7 @@ export async function processOneProjectReviewCorrection(input: {
     };
   } catch (error) {
     const errorCode = await persistCorrectionFailure(job, error, now);
-    await writeAuditEvent({
+    await writeAuditEventSafely({
       actorUserId: job.requestedBy,
       subjectUserId: job.userId,
       action: "project_review.reanalysis_complete",
@@ -983,7 +983,7 @@ export async function processOneProjectReviewCorrection(input: {
         revision: job.revision,
         errorCode,
       },
-    }).catch(() => undefined);
+    });
     return {
       processed: true as const,
       succeeded: false as const,

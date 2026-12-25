@@ -6,6 +6,7 @@ import { adminJson, secureAdminResponse } from "@/app/api/admin/dashboard/http";
 import { CurriculumAdminError, retireCurriculumVersion } from "@/lib/curriculum-publication/admin-service";
 import { requireAdmin } from "@/lib/http/authz";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
 import { authorizeCurriculumAdmin, curriculumErrorStatus } from "../../../authorization";
@@ -26,11 +27,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     await writeAuditEvent({ actorUserId: authz.session.user.id, action: "curriculum.retire", resourceType: "course_version", resourceId: versionId, reason: body.data.reason, outcome: "allowed", metadata: { phase: "pre_mutation", expectedVersion: body.data.expectedVersion } });
     try {
       const report = await retireCurriculumVersion({ actorUserId: authz.session.user.id, courseVersionId: versionId, ...body.data });
-      const completionAuditRecorded = await writeAuditEvent({ actorUserId: authz.session.user.id, action: "curriculum.retire", resourceType: "course_version", resourceId: versionId, reason: body.data.reason, outcome: "success", metadata: { publicationRevision: report.publicationRevision, replayed: report.replayed } }).then(() => true).catch(() => false);
+      const completionAuditRecorded = (await writeAuditEventSafely({ actorUserId: authz.session.user.id, action: "curriculum.retire", resourceType: "course_version", resourceId: versionId, reason: body.data.reason, outcome: "success", metadata: { publicationRevision: report.publicationRevision, replayed: report.replayed } })) !== null;
       return adminJson({ report, completionAuditRecorded });
     } catch (error) {
       const code = error instanceof CurriculumAdminError ? error.code : "RETIRE_FAILED";
-      await writeAuditEvent({ actorUserId: authz.session.user.id, action: "curriculum.retire", resourceType: "course_version", resourceId: versionId, reason: body.data.reason, outcome: "denied", metadata: { code } }).catch(() => undefined);
+      await writeAuditEventSafely({ actorUserId: authz.session.user.id, action: "curriculum.retire", resourceType: "course_version", resourceId: versionId, reason: body.data.reason, outcome: "denied", metadata: { code } });
       return adminJson({ error: code }, curriculumErrorStatus(code));
     }
   });

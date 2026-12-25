@@ -11,6 +11,7 @@ import {
   syncModuleProjectTemplates,
 } from "@/lib/projects/module-project-service";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
 const syncSchema = z.object({ requestId: z.uuid(), reason: z.string().trim().min(20).max(500) }).strict();
@@ -55,7 +56,7 @@ export async function POST(request: NextRequest) {
       report = await syncModuleProjectTemplates();
     } catch (error) {
       const code = error instanceof ModuleProjectError ? error.code : "MODULE_PROJECT_SYNC_FAILED";
-      await writeAuditEvent({
+      await writeAuditEventSafely({
         actorUserId: authz.session.user.id,
         action: "module_project.sync",
         resourceType: "module_project_catalog",
@@ -63,10 +64,10 @@ export async function POST(request: NextRequest) {
         outcome: "failure",
         correlationId: parsed.data.requestId,
         metadata: { errorCode: code },
-      }).catch(() => undefined);
+      });
       return adminJson({ error: code }, code === "NOT_FOUND" ? 404 : 409);
     }
-    const completionAuditRecorded = await writeAuditEvent({
+    const completionAuditRecorded = (await writeAuditEventSafely({
       actorUserId: authz.session.user.id,
       action: "module_project.sync",
       resourceType: "module_project_catalog",
@@ -74,7 +75,7 @@ export async function POST(request: NextRequest) {
       outcome: "success",
       correlationId: parsed.data.requestId,
       metadata: { ...report, requestId: parsed.data.requestId },
-    }).then(() => true).catch(() => false);
+    })) !== null;
     return adminJson({
       report,
       completionAuditRecorded,

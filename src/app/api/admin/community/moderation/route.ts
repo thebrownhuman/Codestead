@@ -9,6 +9,7 @@ import { db } from "@/lib/db/client";
 import { session } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/http/authz";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { authorizePrivilegedAction } from "@/lib/security/privileged-access";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
@@ -64,7 +65,7 @@ export async function POST(request: NextRequest) {
           action: "community.moderate.delete",
         });
         if (!gate.allowed) {
-          await writeAuditEvent({
+          await writeAuditEventSafely({
             actorUserId: authz.session.user.id,
             action: "community.moderate.delete",
             resourceType: body.data.target,
@@ -72,7 +73,7 @@ export async function POST(request: NextRequest) {
             reason: body.data.reason,
             outcome: "denied",
             metadata: { reportId: body.data.reportId ?? null, denialCode: gate.code },
-          }).catch(() => undefined);
+          });
           return adminJson({ error: gate.code }, 403);
         }
         try {
@@ -91,7 +92,7 @@ export async function POST(request: NextRequest) {
       }
       try {
         const report = await moderateCommunityContent({ actorUserId: authz.session!.user.id, ...body.data });
-        const completionAuditRecorded = await writeAuditEvent({
+        const completionAuditRecorded = (await writeAuditEventSafely({
           actorUserId: authz.session!.user.id,
           action: `community.moderate.${body.data.action}`,
           resourceType: body.data.target,
@@ -99,7 +100,7 @@ export async function POST(request: NextRequest) {
           reason: body.data.reason,
           outcome: "success",
           metadata: { reportId: body.data.reportId ?? null, priorState: report.priorState, resultingState: report.resultingState, replayed: report.replayed },
-        }).then(() => true).catch(() => false);
+        })) !== null;
         return adminJson({
           report,
           completionAuditRecorded,
@@ -109,7 +110,7 @@ export async function POST(request: NextRequest) {
         });
       } catch (error) {
         const status = error instanceof CommunityError && error.code === "NOT_FOUND" ? 404 : 409;
-        await writeAuditEvent({
+        await writeAuditEventSafely({
           actorUserId: authz.session!.user.id,
           action: `community.moderate.${body.data.action}`,
           resourceType: body.data.target,
@@ -120,7 +121,7 @@ export async function POST(request: NextRequest) {
             reportId: body.data.reportId ?? null,
             errorCode: error instanceof CommunityError ? error.code : "COMMUNITY_MODERATION_FAILED",
           },
-        }).catch(() => undefined);
+        });
         return adminJson({ error: status === 404 ? "Moderation target not found." : "Moderation action failed safely." }, status);
       }
     },

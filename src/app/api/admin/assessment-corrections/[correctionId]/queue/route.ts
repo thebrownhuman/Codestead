@@ -9,7 +9,7 @@ import {
 } from "@/lib/assessment-corrections/admin-service";
 import { queueCorrectionSchema } from "@/lib/assessment-corrections/contracts";
 import { requireAdmin } from "@/lib/http/authz";
-import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 
 import { authorizeAssessmentCorrection } from "../../authorization";
 import { assessmentCorrectionPublicError } from "@/lib/assessment-corrections/domain";
@@ -33,7 +33,7 @@ export async function POST(
     reason: body.data.reason,
   });
   if (!gate.allowed) {
-    await writeAuditEvent({
+    await writeAuditEventSafely({
       actorUserId: authz.session.user.id,
       action: "assessment.correction.queue",
       resourceType: "assessment_correction",
@@ -41,7 +41,7 @@ export async function POST(
       reason: body.data.reason,
       outcome: "denied",
       metadata: { denialCode: gate.code },
-    }).catch(() => undefined);
+    });
     return adminJson({ error: gate.code }, 403);
   }
   try {
@@ -50,7 +50,7 @@ export async function POST(
       correctionId,
       ...body.data,
     });
-    const completionAuditRecorded = await writeAuditEvent({
+    const completionAuditRecorded = (await writeAuditEventSafely({
       actorUserId: authz.session.user.id,
       action: "assessment.correction.queue",
       resourceType: "assessment_correction",
@@ -58,7 +58,7 @@ export async function POST(
       reason: body.data.reason,
       outcome: "success",
       metadata: { rowVersion: report.rowVersion, replayed: report.replayed, affectedCount: report.affectedCount },
-    }).then(() => true).catch(() => false);
+    })) !== null;
     return adminJson({ report, completionAuditRecorded });
   } catch (error) {
     return adminJson({ error: assessmentCorrectionPublicError(error, "CORRECTION_QUEUE_FAILED") }, assessmentCorrectionErrorStatus(error));

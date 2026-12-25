@@ -9,7 +9,7 @@ import {
 } from "@/lib/assessment-corrections/admin-service";
 import { createCorrectionSchema, correctionListQuerySchema } from "@/lib/assessment-corrections/contracts";
 import { requireAdmin } from "@/lib/http/authz";
-import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 
 import { authorizeAssessmentCorrection } from "./authorization";
 import { assessmentCorrectionPublicError } from "@/lib/assessment-corrections/domain";
@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
     reason: body.data.reason,
   });
   if (!gate.allowed) {
-    await writeAuditEvent({
+    await writeAuditEventSafely({
       actorUserId: authz.session.user.id,
       action: "assessment.correction.create",
       resourceType: "appeal",
@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
       reason: body.data.reason,
       outcome: "denied",
       metadata: { denialCode: gate.code, itemId: body.data.itemId },
-    }).catch(() => undefined);
+    });
     return adminJson({ error: gate.code }, 403);
   }
   try {
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
       actorUserId: authz.session.user.id,
       ...body.data,
     });
-    const completionAuditRecorded = await writeAuditEvent({
+    const completionAuditRecorded = (await writeAuditEventSafely({
       actorUserId: authz.session.user.id,
       action: "assessment.correction.create",
       resourceType: "assessment_correction",
@@ -70,10 +70,10 @@ export async function POST(request: NextRequest) {
         affectedCount: report.affectedCount,
         replayed: report.replayed,
       },
-    }).then(() => true).catch(() => false);
+    })) !== null;
     return adminJson({ report, completionAuditRecorded }, 201);
   } catch (error) {
-    await writeAuditEvent({
+    await writeAuditEventSafely({
       actorUserId: authz.session.user.id,
       action: "assessment.correction.create",
       resourceType: "appeal",
@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
       reason: body.data.reason,
       outcome: "failure",
       metadata: { errorCode: error instanceof Error ? error.name : "UNKNOWN", itemId: body.data.itemId },
-    }).catch(() => undefined);
+    });
     return adminJson({ error: assessmentCorrectionPublicError(error, "CORRECTION_CREATE_FAILED") }, assessmentCorrectionErrorStatus(error));
   }
 }

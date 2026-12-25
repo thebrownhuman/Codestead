@@ -13,6 +13,7 @@ import {
 } from "@/lib/data-lifecycle/deletion";
 import { requireAdmin } from "@/lib/http/authz";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
 const bodySchema = z.object({
@@ -98,7 +99,7 @@ export async function POST(
           reason: body.data.reason,
         });
       } catch (error) {
-        await writeAuditEvent({
+        await writeAuditEventSafely({
           actorUserId: authz.session.user.id,
           subjectUserId: learnerId,
           action: "account.delete",
@@ -111,7 +112,7 @@ export async function POST(
               ? String((error as { code: unknown }).code)
               : "ACCOUNT_DELETION_FAILED",
           },
-        }).catch(() => undefined);
+        });
         const status = error instanceof AccountDeletionError
           ? error.code === "ADMIN_REQUIRED"
             ? 403
@@ -130,7 +131,7 @@ export async function POST(
           { status, headers: noStore },
         );
       }
-      const completionAuditRecorded = await writeAuditEvent({
+      const completionAuditRecorded = (await writeAuditEventSafely({
         actorUserId: authz.session.user.id,
         subjectUserId: learnerId,
         action: "account.delete",
@@ -144,7 +145,7 @@ export async function POST(
           backupStatus: report.backupStatus,
           backupRetentionUntil: report.backupRetentionUntil,
         },
-      }).then(() => true).catch(() => false);
+      })) !== null;
       return NextResponse.json(
         {
           report,

@@ -9,6 +9,7 @@ import { authorizeLifecycleAdmin } from "@/lib/data-lifecycle/admin-authorizatio
 import { createLearnerExport } from "@/lib/data-lifecycle/export";
 import { requireAdmin } from "@/lib/http/authz";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
 const bodySchema = z.object({
@@ -154,7 +155,7 @@ export async function POST(
           },
         });
       }).catch(async () => {
-        await writeAuditEvent({
+        await writeAuditEventSafely({
           actorUserId: authz.session.user.id,
           subjectUserId: learnerId,
           action: "data.export",
@@ -163,7 +164,7 @@ export async function POST(
           reason: body.data.reason,
           outcome: "failure",
           metadata: { errorCode: "EXPORT_STREAM_FAILED" },
-        }).catch(() => undefined);
+        });
       });
       return new NextResponse(exportResult.stream, {
         status: 200,

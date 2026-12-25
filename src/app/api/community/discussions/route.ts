@@ -14,7 +14,7 @@ import {
   reportCommunityContent,
 } from "@/lib/community/service";
 import { requireAuth } from "@/lib/http/authz";
-import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
 const headers = { "Cache-Control": "private, no-store, max-age=0", "X-Robots-Tag": "noindex, nofollow" };
@@ -106,14 +106,14 @@ export async function POST(request: NextRequest) {
       } catch (error) {
         return errorResponse(error);
       }
-      const completionAuditRecorded = await writeAuditEvent({
+      const completionAuditRecorded = (await writeAuditEventSafely({
         actorUserId: authz.session.user.id,
         subjectUserId: authz.session.user.id,
         action: `community.${body.data.action}`,
         resourceType: "community",
         outcome: "success",
         metadata: { target: "target" in body.data ? body.data.target : null },
-      }).then(() => true).catch(() => false);
+      })) !== null;
       return NextResponse.json({
         result,
         completionAuditRecorded,
