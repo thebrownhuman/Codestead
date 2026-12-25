@@ -83,6 +83,13 @@ describe("catalog and node prerequisite graph", () => {
     );
   });
 
+  it("lists everything still missing for every node, however many paths lead to it", () => {
+    for (const nodeId of [...index.skillById.keys(), ...index.moduleById.keys()]) {
+      expect(graph.evaluateNodeEligibility(nodeId, []).expandedMissingSkillIds, nodeId)
+        .toEqual(graph.getTransitivePrerequisiteSkillIds(nodeId));
+    }
+  });
+
   it("queries direct/transitive dependents and eligible skills deterministically", () => {
     expect(graph.getDirectDependents("dsa.arrays.operations").length).toBeGreaterThan(0);
     expect(graph.getTransitiveDependents("dsa.arrays.operations").length).toBeGreaterThan(

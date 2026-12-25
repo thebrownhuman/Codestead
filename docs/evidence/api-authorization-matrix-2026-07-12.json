@@ -41,7 +41,7 @@
       "file": "src/lib/battles/service.ts",
       "purpose": "scope-visible battles, participant-bound submissions, and reviewed immutable challenge sources",
       "anchors": 4,
-      "sourceSha256": "b0cfdf35487463b0f0870c9012c9b56414179306b556b1b102d558bcbe6339bd"
+      "sourceSha256": "ff3a5f1718244e9474c7338a90b12bfdc6c81d415aeb94d0e3ee680c5328f0be"
     },
     {
       "file": "src/lib/community/service.ts",
@@ -59,19 +59,19 @@
       "file": "src/app/api/exams/_lib/service.ts",
       "purpose": "exam sessions and answers",
       "anchors": 4,
-      "sourceSha256": "551d28d0c7f99600760491e03945c095af900192beb156180ee53e10510f90ab"
+      "sourceSha256": "599fd7c9d87781159b826f0d524760eab386038d019255f3de92ca42f35a424c"
     },
     {
       "file": "src/lib/learning-service/drizzle-store.ts",
       "purpose": "learning sessions and attempts",
       "anchors": 4,
-      "sourceSha256": "ec7cb39338db86f4d0240cbcaa2560aeb91d3dea9f3aaae04b3a2784d673fcb8"
+      "sourceSha256": "0f8a72128c713c52487f154bf6dac466fdc4a8fd01eccad5b565e1adccd9c77a"
     },
     {
       "file": "src/lib/daily-review/service.ts",
       "purpose": "learner-local daily review sessions and items",
       "anchors": 3,
-      "sourceSha256": "c8b8d66e3e75b961fe4b896b7ecf6e3d71fe3ee18688006700b4484b98c97ad0"
+      "sourceSha256": "1d94b7f9e07ee993fd9a6dcdf5aeaab5f43c28e8cdda053a30cf7d50ffd3d8a2"
     },
     {
       "file": "src/lib/appeals/project-review-service.ts",
@@ -95,13 +95,13 @@
       "file": "src/lib/session-controls.ts",
       "purpose": "learner session revocation",
       "anchors": 1,
-      "sourceSha256": "77d4ebf9b358ed4e3cd68df224c99616eb3b6c7bb5faea051bf09a21c85b406d"
+      "sourceSha256": "af9f5a8337d1988fb972b53889f5b2b42dcc673428aca4ab2134568dde9f9d23"
     },
     {
       "file": "src/lib/certificates/service.ts",
       "purpose": "learner-owned certificate candidates and immutable issuance",
       "anchors": 4,
-      "sourceSha256": "64d72a20b85f41cc3cb9b961db794ccfe18317abca2bd15c0eeb63d02db24681"
+      "sourceSha256": "509c7ba2c388627604e3aa54246001b1e19d3ac74076ca1fa4273af16310c266"
     },
     {
       "file": "src/lib/portfolio/service.ts",
@@ -2323,7 +2323,7 @@
       "admin": "allowed",
       "objectAuthorization": "session-user",
       "ownershipProof": "all user context is derived from authz.session.user.id",
-      "operationSourceSha256": "ac25db4bb95e429c420b39767bd280bac173de2c99f42661985aea83b74c82b5"
+      "operationSourceSha256": "0b36185052b3c00b6505b62db1191083b86cc1721861217f696ea61ea58a12c3"
     },
     {
       "operation": "DELETE /api/sessions/[id]",

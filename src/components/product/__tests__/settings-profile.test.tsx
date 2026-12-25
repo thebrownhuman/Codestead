@@ -35,6 +35,21 @@ describe("persisted settings profile", () => {
     expect(screen.queryByDisplayValue("Aarav Rao")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry profile" })).toBeEnabled();
   });
+  it("explains a failure in words when the answer is an error page instead of data", async () => {
+    const errorPage = () => new Response("<html>502 Bad Gateway</html>", { status: 502 });
+    let loaded = false;
+    vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) !== "/api/settings/profile") return json({ credentials: [] });
+      return loaded && init?.method !== "PATCH" ? json({ profile }) : errorPage();
+    }));
+    render(<SettingsView initialTab="profile" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^Profile unavailable\.$/);
+    loaded = true;
+    await userEvent.click(screen.getByRole("button", { name: "Retry profile" }));
+    await screen.findByDisplayValue(profile.name);
+    await userEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^Profile could not be saved\.$/);
+  });
   it("keeps edits and displays save errors without claiming success", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => String(url) === "/api/settings/profile" ? init?.method === "PATCH" ? json({ error: "Save failed." }, 503) : json({ profile }) : json({ credentials: [] })));
     render(<SettingsView initialTab="profile" />);

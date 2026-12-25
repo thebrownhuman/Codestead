@@ -20,6 +20,17 @@ it("submits current and new passwords, clears secrets, and announces success", a
  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ currentPassword: "current-password", newPassword: "new-long-password" });
  expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
 });
+it("explains a failed change in words when the answer is an error page instead of data", async () => {
+ const errorPage = { ok: false, json: async () => { throw new SyntaxError("Unexpected token '<'"); } };
+ vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(reply({ hasPassword: true })).mockResolvedValueOnce(errorPage));
+ render(<SecuritySettingsPanel />); fireEvent.click(await screen.findByRole("button", { name: "Change password" }));
+ fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "current-password" } });
+ fireEvent.change(screen.getByLabelText("New password"), { target: { value: "new-long-password" } });
+ fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "new-long-password" } });
+ fireEvent.click(screen.getByRole("button", { name: "Save password" }));
+ expect(await screen.findByRole("alert")).toHaveTextContent("Password change could not be completed.");
+ expect(screen.queryByText(/Unexpected token/)).not.toBeInTheDocument();
+});
 it("opens real backup-code recovery guidance", async () => {
  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply({ hasPassword: true })));
  render(<SecuritySettingsPanel />); fireEvent.click(screen.getByRole("button", { name: "View recovery guidance" }));

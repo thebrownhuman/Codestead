@@ -720,7 +720,7 @@ class DrizzleLearningTransaction implements LearningTransaction {
         courseVersion: courseVersion.version,
         trackId: course.slug,
         implementationLanguage: enrollment.implementationLanguage,
-        assessmentBank: curriculumArtifact.content,
+        artifactId: curriculumArtifact.id,
       })
       .from(activity)
       .innerJoin(concept, eq(concept.id, activity.conceptId))
@@ -800,12 +800,19 @@ class DrizzleLearningTransaction implements LearningTransaction {
       )
       .orderBy(desc(enrollment.updatedAt), asc(enrollment.id), asc(activity.createdAt))
       .limit(64);
+    // The rows of one skill share a bank per course version: read it once, not on every row.
+    const artifactIds = [...new Set(rows.map((row) => row.artifactId))];
+    const artifacts = artifactIds.length
+      ? await this.executor
+          .select({ id: curriculumArtifact.id, content: curriculumArtifact.content })
+          .from(curriculumArtifact)
+          .where(inArray(curriculumArtifact.id, artifactIds))
+      : [];
+    const banks = new Map(artifacts.map((artifact) => [artifact.id, artifact.content]));
     const reviewedRows = rows.flatMap((row) => {
-      const specification = reviewedAuthoredActivitySpecification(
-        row.specification,
-        row.assessmentBank,
-        row.skillId,
-      );
+      const bank = banks.get(row.artifactId);
+      const specification = bank
+        && reviewedAuthoredActivitySpecification(row.specification, bank, row.skillId);
       return specification ? [{ ...row, specification }] : [];
     });
     const learnerSafeRows = ["practice", "diagnostic", "quiz", "game"].includes(kind)

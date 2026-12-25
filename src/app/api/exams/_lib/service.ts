@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { and, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lte, notInArray, sql } from "drizzle-orm";
 
 import { createContentRepository, type CourseModule } from "@/lib/content";
 import { db, type Database } from "@/lib/db/client";
@@ -131,15 +131,30 @@ interface HistoryRecord {
   readonly result: ExamResult | null;
 }
 
+/**
+ * Only a perfect score recorded after the failed result can complete its
+ * remediation (`hasPersistedRemediationEvidence`), so older history stays in
+ * the database.
+ */
 async function remediationEvidenceRows(
   userId: string,
+  results: readonly (ExamResult | null)[],
   executor: Executor = db,
 ): Promise<readonly StoredEvidence[]> {
+  const finalizedTimes = results.flatMap((result) => {
+    const finalizedAt = result?.remediation.required ? Date.parse(result.finalizedAt) : Number.NaN;
+    return Number.isFinite(finalizedAt) ? [finalizedAt] : [];
+  });
+  if (finalizedTimes.length === 0) return [];
   const rows = await executor
     .select({ evidence: masteryEvidence, skillId: concept.slug })
     .from(masteryEvidence)
     .innerJoin(concept, eq(concept.id, masteryEvidence.conceptId))
-    .where(eq(masteryEvidence.userId, userId));
+    .where(and(
+      eq(masteryEvidence.userId, userId),
+      eq(masteryEvidence.score, 1),
+      gt(masteryEvidence.recordedAt, new Date(Math.min(...finalizedTimes))),
+    ));
   return rows.map((row) => ({ ...row.evidence, skillId: row.skillId }));
 }
 
@@ -294,8 +309,8 @@ async function ownedSession(userId: string, sessionId: string) {
   return owned;
 }
 
-async function formForAttempt(attemptId: string): Promise<ExamFormSnapshot> {
-  const [row] = await db
+async function formForAttempt(attemptId: string, executor: Executor = db): Promise<ExamFormSnapshot> {
+  const [row] = await executor
     .select({ answer: examResponse.answer })
     .from(examResponse)
     .where(and(
@@ -333,22 +348,29 @@ async function resultForAttempt(attemptId: string): Promise<ExamResult | null> {
   return storedResult(row?.answer);
 }
 
-async function answersForAttempt(attemptId: string): Promise<{
-  readonly saved: Readonly<Record<string, SavedExamAnswer>>;
-  readonly values: Readonly<Record<string, ExamAnswer>>;
-}> {
-  const rows = await db
-    .select({
+/** Autosave keeps every revision of every answer; only the newest one of each item counts. */
+async function latestAnswersForAttempt(attemptId: string, executor: Executor = db) {
+  const rows = await executor
+    .selectDistinctOn([examResponse.itemKey], {
       itemKey: examResponse.itemKey,
       revision: examResponse.revision,
       answer: examResponse.answer,
       savedAt: examResponse.savedAt,
     })
     .from(examResponse)
-    .where(eq(examResponse.attemptId, attemptId));
-  const latest = latestRevisionByItem(rows
-    .filter((row) => row.itemKey !== BLUEPRINT_RESPONSE_KEY && row.itemKey !== RESULT_RESPONSE_KEY)
-    .map((row) => ({ ...row, value: answerRecord(row.answer) })));
+    .where(and(
+      eq(examResponse.attemptId, attemptId),
+      notInArray(examResponse.itemKey, [BLUEPRINT_RESPONSE_KEY, RESULT_RESPONSE_KEY]),
+    ))
+    .orderBy(asc(examResponse.itemKey), desc(examResponse.revision));
+  return latestRevisionByItem(rows.map((row) => ({ ...row, value: answerRecord(row.answer) })));
+}
+
+async function answersForAttempt(attemptId: string): Promise<{
+  readonly saved: Readonly<Record<string, SavedExamAnswer>>;
+  readonly values: Readonly<Record<string, ExamAnswer>>;
+}> {
+  const latest = await latestAnswersForAttempt(attemptId);
   const saved: Record<string, SavedExamAnswer> = {};
   const values: Record<string, ExamAnswer> = {};
   for (const [itemKey, row] of latest) {
@@ -407,9 +429,7 @@ export async function listExamCatalog(
   }
   if (expiredActive.length > 0) history = await examHistory(userId);
 
-  const evidenceRows = history.some((entry) => entry.result?.remediation.required)
-    ? await remediationEvidenceRows(userId)
-    : [];
+  const evidenceRows = await remediationEvidenceRows(userId, history.map((entry) => entry.result));
   await db
     .update(examMasteryRecheck)
     .set({ status: "available", updatedAt: now })
@@ -790,9 +810,7 @@ export async function startExam(
           .limit(1)
           .for("update")
       : [];
-    const lockedEvidenceRows = result?.remediation.required
-      ? await remediationEvidenceRows(userId, tx)
-      : [];
+    const lockedEvidenceRows = await remediationEvidenceRows(userId, [result], tx);
     const remediationComplete = hasPersistedRemediationEvidence({
       result,
       form: lockedLatestResult?.form ?? null,
@@ -832,17 +850,17 @@ export async function startExam(
       );
     }
 
-    const priorForms = await tx
-      .select({ answer: examResponse.answer })
+    // Mastery re-checks of this module count too, so this is not `lockedHistory`.
+    const [priorForms] = await tx
+      .select({ count: sql<number>`count(*)::int` })
       .from(examResponse)
       .innerJoin(attempt, eq(examResponse.attemptId, attempt.id))
       .where(and(
         eq(attempt.userId, userId),
         eq(examResponse.itemKey, BLUEPRINT_RESPONSE_KEY),
+        sql`${examResponse.answer} #>> '{snapshot,moduleId}' = ${input.moduleId}`,
       ));
-    const attemptNumber = priorForms.filter(
-      (row) => storedForm(row.answer)?.moduleId === input.moduleId,
-    ).length + 1;
+    const attemptNumber = (priorForms?.count ?? 0) + 1;
     const enrollmentId = await admissionEnrollmentId(tx, userId, published?.courseVersionId ?? null);
     const [createdAttempt] = await tx
       .insert(attempt)
@@ -2071,27 +2089,8 @@ async function claimFinalization(
       : hasDeadlinePassed(owned.session.serverDeadlineAt, now)
         ? "deadline"
         : requestedReason;
-    const rows = await tx
-      .select({
-        itemKey: examResponse.itemKey,
-        revision: examResponse.revision,
-        answer: examResponse.answer,
-        savedAt: examResponse.savedAt,
-      })
-      .from(examResponse)
-      .where(eq(examResponse.attemptId, owned.attempt.id));
-    const blueprintRow = rows.find((row) => row.itemKey === BLUEPRINT_RESPONSE_KEY);
-    const form = storedForm(blueprintRow?.answer);
-    if (form === null) {
-      throw new ExamServiceError(
-        "The immutable exam form is unavailable.",
-        500,
-        "EXAM_FORM_MISSING",
-      );
-    }
-    const latest = latestRevisionByItem(rows
-      .filter((row) => row.itemKey !== BLUEPRINT_RESPONSE_KEY && row.itemKey !== RESULT_RESPONSE_KEY)
-      .map((row) => ({ ...row, value: answerRecord(row.answer) })));
+    const form = await formForAttempt(owned.attempt.id, tx);
+    const latest = await latestAnswersForAttempt(owned.attempt.id, tx);
     const answers: Record<string, ExamAnswer> = {};
     const revisions: Record<string, number> = {};
     for (const [itemId, row] of latest) {

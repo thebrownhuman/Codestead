@@ -346,8 +346,11 @@ type CareerCardRow = {
   row_version: string | number; published_at: Date | null; retired_at: Date | null; updated_at: Date;
 };
 
+type CareerPrerequisite = { courseId: string; courseSlug: string; courseTitle: string; rationale: string };
+
 async function loadPrerequisites(cardIds: readonly string[]) {
-  if (!cardIds.length) return new Map<string, Array<Record<string, unknown>>>();
+  const byCard = new Map<string, CareerPrerequisite[]>();
+  if (!cardIds.length) return byCard;
   const result = await pool.query<{
     career_card_id: string; course_id: string; slug: string; title: string; position: number; rationale: string;
   }>(
@@ -359,7 +362,6 @@ async function loadPrerequisites(cardIds: readonly string[]) {
       order by prerequisite.career_card_id,prerequisite.position`,
     [cardIds],
   );
-  const byCard = new Map<string, Array<Record<string, unknown>>>();
   for (const row of result.rows) {
     const values = byCard.get(row.career_card_id) ?? [];
     values.push({ courseId: row.course_id, courseSlug: row.slug, courseTitle: row.title, rationale: row.rationale });
@@ -368,14 +370,16 @@ async function loadPrerequisites(cardIds: readonly string[]) {
   return byCard;
 }
 
-export async function listCareerAdminCards() {
+export async function listCareerAdminCards(status: "draft" | "published" | "retired" | null = null) {
   const result = await pool.query<CareerCardRow>(
     `select card.*,author.name author_name,publisher.name publisher_name
        from career_card card
        join "user" author on author.id = card.authored_by
        left join "user" publisher on publisher.id = card.published_by
+      where $1::text is null or card.status = $1
       order by case card.status when 'draft' then 0 when 'published' then 1 else 2 end,
                lower(card.technology),lower(card.title),card.id`,
+    [status],
   );
   const prerequisites = await loadPrerequisites(result.rows.map((row) => row.id));
   return result.rows.map((row) => ({
@@ -418,13 +422,16 @@ type PrerequisiteEvidence = {
   masteredConcepts: number; totalConcepts: number; satisfied: boolean;
 };
 
-async function learnerPrerequisiteEvidence(userId: string, prerequisite: Record<string, unknown>): Promise<PrerequisiteEvidence> {
-  const courseId = String(prerequisite.courseId);
-  const result = await pool.query<{
-    course_slug: string; course_title: string; version: string | null; verified: boolean;
-    enrollment_id: string | null; enrollment_status: string | null; completed_at: Date | null;
-    total_concepts: string | number; mastered_concepts: string | number;
-  }>(
+type CourseEvidenceRow = {
+  course_id: string; course_slug: string; course_title: string; version: string | null; verified: boolean;
+  enrollment_id: string | null; enrollment_status: string | null; completed_at: Date | null;
+  total_concepts: string | number; mastered_concepts: string | number;
+};
+
+/** One read for all courses: the same course is often a prerequisite of many cards. */
+async function learnerCourseEvidence(userId: string, courseIds: readonly string[]) {
+  if (!courseIds.length) return new Map<string, CourseEvidenceRow>();
+  const result = await pool.query<CourseEvidenceRow>(
     `with current_course as (
        select course.id,course.slug course_slug,course.title course_title,version.id version_id,version.version,
               coalesce(version.stage='verified' and version.approved_by is not null and version.published_at is not null
@@ -434,21 +441,23 @@ async function learnerPrerequisiteEvidence(userId: string, prerequisite: Record<
          from course
          left join curriculum_publication_pointer pointer on pointer.course_id=course.id
          left join course_version version on version.id=pointer.current_course_version_id
-        where course.id=$2
+        where course.id=any($2::uuid[])
      ), selected_enrollment as (
-       select enrollment.* from enrollment,current_course
-        where enrollment.user_id=$1 and enrollment.course_version_id=current_course.version_id
-        order by case enrollment.status when 'completed' then 0 else 1 end,
+       select distinct on (current_course.id) current_course.id course_id,
+              enrollment.id,enrollment.status,enrollment.completed_at
+         from current_course
+         join enrollment on enrollment.user_id=$1 and enrollment.course_version_id=current_course.version_id
+        order by current_course.id,case enrollment.status when 'completed' then 0 else 1 end,
                  enrollment.completed_at desc nulls last,enrollment.created_at desc,enrollment.id
-        limit 1
      ), covered as (
-       select distinct link.concept_id
+       select distinct current_course.id course_id,link.concept_id
          from current_course
          join course_module module on module.course_version_id=current_course.version_id
          join lesson on lesson.module_id=module.id
          join lesson_concept link on link.lesson_id=lesson.id
      )
-     select current_course.course_slug,current_course.course_title,current_course.version,current_course.verified,
+     select current_course.id course_id,current_course.course_slug,current_course.course_title,
+            current_course.version,current_course.verified,
             selected_enrollment.id enrollment_id,selected_enrollment.status enrollment_status,
             selected_enrollment.completed_at,count(covered.concept_id)::int total_concepts,
             count(covered.concept_id) filter (where exists (
@@ -459,20 +468,25 @@ async function learnerPrerequisiteEvidence(userId: string, prerequisite: Record<
                    where evidence.user_id=$1 and evidence.enrollment_id=selected_enrollment.id
                      and evidence.concept_id=covered.concept_id and evidence.validity='valid')
             ))::int mastered_concepts
-       from current_course left join selected_enrollment on true left join covered on true
-      group by current_course.course_slug,current_course.course_title,current_course.version,current_course.verified,
+       from current_course
+       left join selected_enrollment on selected_enrollment.course_id=current_course.id
+       left join covered on covered.course_id=current_course.id
+      group by current_course.id,current_course.course_slug,current_course.course_title,current_course.version,current_course.verified,
                selected_enrollment.id,selected_enrollment.status,selected_enrollment.completed_at`,
-    [userId, courseId],
+    [userId, courseIds],
   );
-  const row = result.rows[0];
+  return new Map(result.rows.map((row) => [row.course_id, row]));
+}
+
+function prerequisiteEvidence(prerequisite: CareerPrerequisite, row: CourseEvidenceRow | undefined): PrerequisiteEvidence {
   const total = Number(row?.total_concepts ?? 0);
   const mastered = Number(row?.mastered_concepts ?? 0);
   const verified = row?.verified === true;
   return {
-    courseId,
-    courseSlug: row?.course_slug ?? String(prerequisite.courseSlug),
-    courseTitle: row?.course_title ?? String(prerequisite.courseTitle),
-    rationale: String(prerequisite.rationale),
+    courseId: prerequisite.courseId,
+    courseSlug: row?.course_slug ?? prerequisite.courseSlug,
+    courseTitle: row?.course_title ?? prerequisite.courseTitle,
+    rationale: prerequisite.rationale,
     version: row?.version ?? null,
     verified,
     enrollmentId: row?.enrollment_id ?? null,
@@ -488,9 +502,14 @@ export async function listLearnerCareerRecommendations(userId: string, now = new
   if (!userId.trim() || !Number.isFinite(now.getTime())) throw new CareerGuidanceError("NOT_FOUND");
   const actor = await pool.query(`select 1 from "user" where id=$1 and status='active'`, [userId]);
   if (!actor.rows[0]) throw new CareerGuidanceError("NOT_FOUND");
-  const cards = (await listCareerAdminCards()).filter((card) => card.status === "published");
-  const recommendations = await Promise.all(cards.map(async (card) => {
-    const evidence = await Promise.all(card.prerequisites.map((prerequisite) => learnerPrerequisiteEvidence(userId, prerequisite)));
+  const cards = await listCareerAdminCards("published");
+  const courseEvidence = await learnerCourseEvidence(
+    userId,
+    [...new Set(cards.flatMap((card) => card.prerequisites.map((prerequisite) => prerequisite.courseId)))],
+  );
+  const recommendations = cards.map((card) => {
+    const evidence = card.prerequisites.map((prerequisite) =>
+      prerequisiteEvidence(prerequisite, courseEvidence.get(prerequisite.courseId)));
     const satisfied = evidence.filter((item) => item.satisfied).length;
     const readiness = evidence.length === 0 ? "explore" : satisfied === evidence.length ? "ready" : satisfied > 0 ? "building" : "locked";
     const freshMarket = card.market && new Date(card.market.expiresAt) > now ? card.market : null;
@@ -505,7 +524,7 @@ export async function listLearnerCareerRecommendations(userId: string, now = new
       marketNotice: card.market && !freshMarket ? "Market note hidden until an administrator reviews a fresh source." : null,
       publishedAt: card.publishedAt,
     };
-  }));
+  });
   const rank: Record<string, number> = { ready: 0, building: 1, explore: 2, locked: 3 };
   recommendations.sort((left, right) => rank[left.readiness]! - rank[right.readiness]!
     || left.technology.localeCompare(right.technology) || left.title.localeCompare(right.title) || left.id.localeCompare(right.id));

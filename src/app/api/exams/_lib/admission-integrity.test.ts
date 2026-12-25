@@ -77,6 +77,7 @@ vi.mock("@/lib/db/client", async () => {
   
   const executor = {
     select: () => chain({ kind: "select", table: null }),
+    selectDistinctOn: () => chain({ kind: "select", table: null }),
     insert: (table: unknown) => chain({ kind: "insert", table: tableName(table) }),
     update: (table: unknown) => chain({ kind: "update", table: tableName(table) }),
     delete: (table: unknown) => chain({ kind: "delete", table: tableName(table) }),

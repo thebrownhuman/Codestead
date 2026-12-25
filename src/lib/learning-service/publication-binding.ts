@@ -1,6 +1,7 @@
 import {
   isExamEligibleItem,
   parseAssessmentBank,
+  type AssessmentBank,
   type DeterministicAssessmentItem,
 } from "@/lib/content";
 
@@ -100,6 +101,26 @@ function canonicalSpecification(item: DeterministicAssessmentItem): JsonRecord {
   }
 }
 
+/**
+ * Parsed banks by their loaded content object. One bank holds the items of many
+ * activities, and checking the whole bank again for each of them is slow. An
+ * entry goes away with the content object it belongs to.
+ */
+const parsedBanks = new WeakMap<JsonRecord, AssessmentBank | null>();
+
+function parsedBank(artifactContent: JsonRecord): AssessmentBank | null {
+  const known = parsedBanks.get(artifactContent);
+  if (known !== undefined) return known;
+  let bank: AssessmentBank | null = null;
+  try {
+    bank = parseAssessmentBank(artifactContent, "runtime:reviewed-activity-bank");
+  } catch {
+    // A bank that does not match the schema has no reviewed items.
+  }
+  parsedBanks.set(artifactContent, bank);
+  return bank;
+}
+
 export function reviewedAuthoredActivitySpecification(
   specification: JsonRecord,
   artifactContent: JsonRecord,
@@ -107,20 +128,17 @@ export function reviewedAuthoredActivitySpecification(
 ): JsonRecord | null {
   const authoredItemId = specification.authoredItemId;
   if (typeof authoredItemId !== "string" || !authoredItemId.trim()) return null;
-  try {
-    const bank = parseAssessmentBank(artifactContent, "runtime:reviewed-activity-bank");
-    const item = bank.items.find((candidate) => candidate.id === authoredItemId);
-    if (
-      !item
-      || !isExamEligibleItem(bank, item)
-      || (expectedSkillId !== undefined && (
-        bank.skillId !== expectedSkillId || item.skillId !== expectedSkillId
-      ))
-    ) return null;
-    return canonicalSpecification(item);
-  } catch {
-    return null;
-  }
+  const bank = parsedBank(artifactContent);
+  const item = bank?.items.find((candidate) => candidate.id === authoredItemId);
+  if (
+    !bank
+    || !item
+    || !isExamEligibleItem(bank, item)
+    || (expectedSkillId !== undefined && (
+      bank.skillId !== expectedSkillId || item.skillId !== expectedSkillId
+    ))
+  ) return null;
+  return canonicalSpecification(item);
 }
 
 /**

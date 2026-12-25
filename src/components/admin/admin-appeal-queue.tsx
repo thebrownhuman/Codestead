@@ -21,6 +21,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 
 import { formatDateTime, humanize, requestAdminJson } from "./admin-utils";
 import styles from "./admin.module.css";
+import { EvidenceDisclosure } from "./evidence-disclosure";
 import { StatusPill } from "./status-pill";
 
 type AppealDecision = "needs_learner_input" | "upheld" | "overturned";
@@ -358,25 +359,24 @@ export function AdminAppealQueue({
                 <div className={styles.panelHead}><div><Wrench size={18} /><span><strong>Corrective static re-analysis</strong><small>Version {detail.projectCorrection.revision} · no AI or repository execution</small></span></div><StatusPill status={detail.projectCorrection.status ?? "unknown"} /></div>
                 <p className={detail.projectCorrection.evidenceHash === null || detail.projectCorrection.evidenceHashValid ? styles.hashGood : styles.hashBad}><ShieldCheck size={14} /> Evidence {detail.projectCorrection.evidenceHash === null ? "pending" : detail.projectCorrection.evidenceHashValid ? "hash verified" : "hash invalid"}; effective projection {detail.projectCorrection.projectionApplied === null ? "pending" : detail.projectCorrection.projectionApplied ? "updated" : "left on a newer review"}.</p>
                 {detail.projectCorrection.lastErrorCode && <p className={styles.inlineError}>Failed safely: {humanize(detail.projectCorrection.lastErrorCode)}. The original and effective review were not changed.</p>}
-                <details className={styles.evidenceDisclosure}><summary>Correction evidence and append-only timeline</summary><pre>{readableJson({ evidence: detail.projectCorrection.evidence, timeline: detail.projectCorrection.timeline })}</pre></details>
+                <EvidenceDisclosure summary="Correction evidence and append-only timeline">{() => <pre>{readableJson({ evidence: detail.projectCorrection!.evidence, timeline: detail.projectCorrection!.timeline })}</pre>}</EvidenceDisclosure>
                 <Link className="button button-secondary" href={`/admin/project-review-corrections?correction=${encodeURIComponent(detail.projectCorrection.id)}`}>Open correction operations</Link>
               </article>}
 
               {!detail.target.projectReviewId && <article className={styles.panel}>
                 <div className={styles.panelHead}><div><FileSearch size={18} /><span><strong>Original assessment evidence</strong><small>Public question form only; hidden grading evidence is withheld</small></span></div></div>
                 {detail.publicForm?.items.map((item) => (
-                  <details className={styles.evidenceDisclosure} key={item.id}>
-                    <summary>{item.title || item.id}</summary>
+                  <EvidenceDisclosure key={item.id} summary={item.title || item.id}>{() => <>
                     <p>{item.prompt}</p>
                     {detail.answers.filter((answer) => answer.itemId === item.id).map((answer) => <pre key={`${answer.itemId}-${answer.revision}`}>{readableJson(answer.answer)}</pre>)}
-                  </details>
+                  </>}</EvidenceDisclosure>
                 )) ?? <p className={styles.mutedText}>No assessment form was attached.</p>}
-                {detail.originalResult && <details className={styles.evidenceDisclosure}><summary>Original deterministic result</summary><pre>{readableJson(detail.originalResult)}</pre></details>}
+                {detail.originalResult && <EvidenceDisclosure summary="Original deterministic result">{() => <pre>{readableJson(detail.originalResult)}</pre>}</EvidenceDisclosure>}
               </article>}
 
               {detail.codeSubmissions.length > 0 && <article className={styles.panel}>
                 <div className={styles.panelHead}><div><Code2 size={18} /><span><strong>Submitted source</strong><small>Runtime image digests bind the execution environment</small></span></div></div>
-                {detail.codeSubmissions.map((submission) => <details className={styles.evidenceDisclosure} key={submission.id}><summary>{submission.language} · {humanize(submission.status)}</summary><small>Source hash {submission.sourceHash} · runtime {submission.runtimeImageDigest}{submission.sourceTruncated ? " · display truncated" : ""}</small><pre>{submission.sourceCode}</pre></details>)}
+                {detail.codeSubmissions.map((submission) => <EvidenceDisclosure key={submission.id} summary={<>{submission.language} · {humanize(submission.status)}</>}>{() => <><small>Source hash {submission.sourceHash} · runtime {submission.runtimeImageDigest}{submission.sourceTruncated ? " · display truncated" : ""}</small><pre>{submission.sourceCode}</pre></>}</EvidenceDisclosure>)}
               </article>}
 
               <article className={styles.panel}>

@@ -51,7 +51,7 @@ export function SecuritySettingsPanel() {
         if (!verified.ok) throw new Error("The authenticator code was not accepted.");
       }
       const response = await fetch("/api/security/change-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ currentPassword, newPassword }) });
-      const body = await response.json();
+      const body = await response.json().catch(() => ({}));
       if (body.code === "FRESH_MFA_REQUIRED") throw new Error("Enter your current authenticator code to change your password.");
       if (!response.ok || body.ok !== true) throw new Error(typeof body.error === "string" ? body.error : "Password change could not be completed.");
       setOpen(false); setMessage("Password changed. Other sessions were revoked.");

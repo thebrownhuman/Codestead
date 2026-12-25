@@ -6,9 +6,12 @@ import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, PDFHexString, PDFName, PDFOperator, PDFOperatorNames, PDFString, beginText, endText, setFontAndSize, setTextMatrix, showText, rgb } from "pdf-lib";
 import QRCode from "qrcode";
 
-let bundledFont: Promise<Buffer> | undefined;
+type BundledFont = Readonly<{ data: Buffer; parsed: ReturnType<typeof fontkit.create> }>;
+let bundledFont: Promise<BundledFont> | undefined;
+/** Parsing takes most of the time of one PDF, and the parsed font is only read: each PDF makes its own subset. */
 function loadFont() {
   return bundledFont ??= readFile(path.join(process.cwd(), "src/lib/certificates/fonts/NotoSansDevanagari.ttf"))
+    .then((data) => ({ data, parsed: fontkit.create(data) }))
     .catch((error) => { bundledFont = undefined; throw error; });
 }
 
@@ -24,9 +27,8 @@ type PdfCertificate = Readonly<{
 
 export async function renderCertificatePdf(certificate: PdfCertificate): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  pdf.registerFontkit(fontkit);
-  const fontData = await loadFont();
-  const shapingFont = fontkit.create(fontData);
+  const { data: fontData, parsed: shapingFont } = await loadFont();
+  pdf.registerFontkit({ create: () => shapingFont });
   const font = await pdf.embedFont(fontData, { subset: true });
   const characterSet = new Set(font.getCharacterSet());
   const page = pdf.addPage([842, 595]);
