@@ -201,7 +201,7 @@ function assertProjectArtifact(itemId: string, artifact: BrowserProjectArtifact)
   };
   const expectedScripts = { dev: "vite", build: "vite build", preview: "vite preview", test: "vitest run" };
   const expectedDependencies = { react: "19.2.7", "react-dom": "19.2.7", "react-router": "8.0.1" };
-  const expectedDevDependencies = { "@testing-library/react": "16.3.2", "@testing-library/user-event": "14.6.1", jsdom: "30.1.3", typescript: "5.9.3", vite: "8.1.4", vitest: "4.1.10" };
+  const expectedDevDependencies = { "@testing-library/react": "16.3.2", "@testing-library/user-event": "14.6.1", jsdom: "30.1.3", typescript: "5.9.3", vite: "8.1.4", vitest: "5.1.2" };
   if (!isDeepStrictEqual(manifest.scripts, expectedScripts) ||
       !isDeepStrictEqual(manifest.dependencies, expectedDependencies) ||
       !isDeepStrictEqual(manifest.devDependencies, expectedDevDependencies)) {
