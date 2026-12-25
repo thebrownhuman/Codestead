@@ -54,6 +54,35 @@ describe("administrator session controls feedback", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("The session action failed.");
   });
 
+  it("does not report a revoke when a success status carries an HTML page", async () => {
+    await revokeWith(vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/sessions")) return json(sessions);
+      if (url === "/api/security/fresh-mfa") return json({ ok: true });
+      if (url.endsWith("/revoke")) return new Response("<html>Sign in</html>", { status: 200 });
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The session action failed.");
+  });
+
+  it("still reports the revoke when only the refresh after it fails", async () => {
+    let lists = 0;
+    await revokeWith(vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/sessions")) {
+        lists += 1;
+        return lists === 1 ? json(sessions) : json({ error: "Database is restarting." }, { status: 503 });
+      }
+      if (url === "/api/security/fresh-mfa") return json({ ok: true });
+      if (url.endsWith("/revoke")) return json({ ok: true });
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    expect(await screen.findByText(
+      "Session revoked. The learner was notified. This list could not be refreshed; reload the page to see the change.",
+    )).toBeInTheDocument();
+    expect(screen.queryByText("Database is restarting.")).not.toBeInTheDocument();
+  });
+
   it("shows a successful revoke as a polite status", async () => {
     await revokeWith(vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

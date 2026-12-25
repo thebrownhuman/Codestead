@@ -153,7 +153,8 @@ export async function requestAdminJson<T>(
     },
   }));
   const body = (await response.json().catch(() => null)) as { error?: string; check?: string } | null;
-  if (!response.ok) {
+  // A proxy or sign-in page can answer 200 without JSON; that is no answer either.
+  if (!response.ok || !body) {
     throw new AdminApiError(body?.error ?? "The administrator service did not respond.", response.status,
       typeof body?.check === "string" ? body.check : undefined);
   }

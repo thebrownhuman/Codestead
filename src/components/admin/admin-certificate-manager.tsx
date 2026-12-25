@@ -3,6 +3,8 @@
 import { Award, RefreshCw, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { readJsonBody } from "@/lib/http/json-body";
+import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 import styles from "@/components/milestones/milestones.module.css";
 import { withStepUp } from "./step-up-request";
 
@@ -31,8 +33,8 @@ export function AdminCertificateManager() {
 
   const load = useCallback(async () => {
     const response = await fetch("/api/admin/certificates", { cache: "no-store" });
-    const body = await response.json() as { certificates?: Certificate[]; error?: string };
-    if (!response.ok || !body.certificates) throw new Error(body.error ?? "CERTIFICATE_LOAD_FAILED");
+    const body = await readJsonBody<{ certificates: Certificate[]; error: string }>(response);
+    if (!response.ok || !body?.certificates) throw new Error(body?.error ?? "CERTIFICATE_LOAD_FAILED");
     setCertificates(body.certificates);
   }, []);
 
@@ -40,8 +42,8 @@ export function AdminCertificateManager() {
     let active = true;
     void fetch("/api/admin/certificates", { cache: "no-store" })
       .then(async (response) => {
-        const body = await response.json() as { certificates?: Certificate[]; error?: string };
-        if (!response.ok || !body.certificates) throw new Error(body.error ?? "CERTIFICATE_LOAD_FAILED");
+        const body = await readJsonBody<{ certificates: Certificate[]; error: string }>(response);
+        if (!response.ok || !body?.certificates) throw new Error(body?.error ?? "CERTIFICATE_LOAD_FAILED");
         if (active) setCertificates(body.certificates);
       })
       .catch((cause: unknown) => {
@@ -64,12 +66,12 @@ export function AdminCertificateManager() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requestId: crypto.randomUUID(), reason: reason.trim() }),
       }));
-      const body = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "CERTIFICATE_REVOCATION_FAILED");
-      await load();
+      const body = await readJsonBody<{ error: string }>(response);
+      if (!response.ok || !body) throw new Error(body?.error ?? "CERTIFICATE_REVOCATION_FAILED");
       setSelectedId(null);
       setReason("");
-      setMessage("Certificate revoked. Its public verifier now shows only the revoked state; the reason stays private.");
+      const refreshNote = await refreshAfterChange(load);
+      setMessage(`Certificate revoked. Its public verifier now shows only the revoked state; the reason stays private.${refreshNote}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "CERTIFICATE_REVOCATION_FAILED");
     } finally {

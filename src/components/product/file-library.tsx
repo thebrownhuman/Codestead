@@ -3,6 +3,7 @@
 import { Download, FileUp, HardDrive, ShieldCheck, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { readJsonBody } from "@/lib/http/json-body";
 import styles from "./product-pages.module.css";
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -41,9 +42,11 @@ export function FileLibrary() {
 
   const fetchLibrary = useCallback(async (signal?: AbortSignal) => {
     const response = await fetch("/api/files", { cache: "no-store", signal });
-    const body = (await response.json()) as FileLibraryResponse & { error?: string };
-    if (!response.ok) throw new Error(body.error ?? "Stored files are temporarily unavailable.");
-    return body;
+    const body = await readJsonBody<FileLibraryResponse & { error: string }>(response);
+    if (!response.ok || !body?.files || !body.quota) {
+      throw new Error(body?.error ?? "Stored files are temporarily unavailable.");
+    }
+    return { files: body.files, uploadsEnabled: body.uploadsEnabled === true, quota: body.quota };
   }, []);
 
   useEffect(() => {
@@ -81,8 +84,8 @@ export function FileLibrary() {
         headers: { "Idempotency-Key": uploadRequestRef.current.key },
         body: form,
       });
-      const body = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "The file could not be stored.");
+      const body = await readJsonBody<{ error: string }>(response);
+      if (!response.ok || !body) throw new Error(body?.error ?? "The file could not be stored.");
       uploadRequestRef.current = null;
       if (inputRef.current) inputRef.current.value = "";
       setLibrary(await fetchLibrary());
@@ -101,11 +104,11 @@ export function FileLibrary() {
     try {
       const response = await fetch(`/api/files/${encodeURIComponent(fileId)}`, { method: "DELETE" });
       if (!response.ok) {
-        const body = (await response.json()) as { code?: string; error?: string };
-        if (body.code === "FILE_DELETE_COMMIT_AMBIGUOUS") {
+        const body = await readJsonBody<{ code: string; error: string }>(response);
+        if (body?.code === "FILE_DELETE_COMMIT_AMBIGUOUS") {
           throw new Error("Deletion outcome is uncertain. Retry deleting this same file.");
         }
-        throw new Error(body.error ?? "The file could not be deleted.");
+        throw new Error(body?.error ?? "The file could not be deleted.");
       }
       setPendingDelete(null);
       setLibrary(await fetchLibrary());

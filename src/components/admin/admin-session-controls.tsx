@@ -4,6 +4,8 @@ import { Laptop, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
+import { readJsonBody } from "@/lib/http/json-body";
+import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 
 import { formatDateTime, requestAdminJson } from "./admin-utils";
 import styles from "./admin.module.css";
@@ -82,8 +84,8 @@ export function AdminSessionControls({ learnerId }: { readonly learnerId: string
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     }));
-    const result = (await response.json().catch(() => ({}))) as { error?: string };
-    if (!response.ok) throw new Error(result.error ?? "The session action failed.");
+    const result = await readJsonBody<{ error: string }>(response);
+    if (!response.ok || !result) throw new Error(result?.error ?? "The session action failed.");
   }
 
   async function revoke(sessionId: string) {
@@ -94,10 +96,10 @@ export function AdminSessionControls({ learnerId }: { readonly learnerId: string
         `/api/admin/learners/${encodeURIComponent(learnerId)}/sessions/${encodeURIComponent(sessionId)}/revoke`,
         { reason },
       );
-      setMessage({ text: "Session revoked. The learner was notified.", error: false });
       setTotp("");
       setReason("");
-      await load();
+      const refreshNote = await refreshAfterChange(load);
+      setMessage({ text: `Session revoked. The learner was notified.${refreshNote}`, error: false });
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : "The session could not be revoked.", error: true });
     } finally {
@@ -113,10 +115,10 @@ export function AdminSessionControls({ learnerId }: { readonly learnerId: string
         `/api/admin/session-revocation-requests/${encodeURIComponent(requestId)}/decision`,
         { decision, reason },
       );
-      setMessage({ text: `Revocation request ${decision}. The learner was notified.`, error: false });
       setTotp("");
       setReason("");
-      await load();
+      const refreshNote = await refreshAfterChange(load);
+      setMessage({ text: `Revocation request ${decision}. The learner was notified.${refreshNote}`, error: false });
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : "The request could not be decided.", error: true });
     } finally {

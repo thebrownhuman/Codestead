@@ -192,7 +192,7 @@ const OUTBOX_WRITE =
   /\b(?:insert\s+into|copy(?:\s+\w+)*\s+|merge\s+into)\s+(?:"?public"?\s*\.\s*)?"?email_outbox"?(?![a-z0-9_])/iu;
 const OUTBOX_TOKEN = /(?:^|[^a-z0-9_])email_outbox(?![a-z0-9_])/iu;
 const ROUTINE_CALL =
-  /\b(?:call|from|select(?:\s+\*)?\s+from)\s+(?:"?public"?\s*\.\s*)?"?enqueue_backup_status_mail_authority"?\s*\(/iu;
+  /\b(?:call|from|perform|select)\s+(?:"?public"?\s*\.\s*)?"?enqueue_backup_status_mail_authority"?\s*\(/iu;
 const DELIVERY_RELEASE_CALL =
   /\b(?:from|select(?:\s+\*)?\s+from|select)\s+(?:"?public"?\s*\.\s*)?"?release_email_outbox_delivery"?\s*\(/iu;
 const RELEASE_IDENTITY_FIELDS = Object.freeze([

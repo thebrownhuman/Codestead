@@ -13,6 +13,7 @@ import { db } from "@/lib/db/client";
 import { session } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/http/authz";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { authorizePrivilegedAction, type PrivilegedAction } from "@/lib/security/privileged-access";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
@@ -98,7 +99,7 @@ export async function POST(request: NextRequest) {
           action: privilegedAction,
         });
         if (!gate.allowed) {
-          await writeAuditEvent({
+          await writeAuditEventSafely({
             actorUserId: authz.session.user.id,
             action: `career_card.${parsed.data.action}`,
             resourceType: "career_card",
@@ -107,7 +108,7 @@ export async function POST(request: NextRequest) {
             reason: parsed.data.reason,
             correlationId: parsed.data.requestId,
             metadata: { denialCode: gate.code, expectedVersion: parsed.data.expectedVersion },
-          }).catch(() => undefined);
+          });
           return NextResponse.json({ error: gate.code }, { status: 403, headers: noStore });
         }
       }
@@ -139,7 +140,7 @@ export async function POST(request: NextRequest) {
             expiresAt: new Date(parsed.data.market.expiresAt),
           } : null,
         });
-        const completionAuditRecorded = await writeAuditEvent({
+        const completionAuditRecorded = (await writeAuditEventSafely({
           actorUserId: authz.session.user.id,
           action: `career_card.${result.event}`,
           resourceType: "career_card",
@@ -148,7 +149,7 @@ export async function POST(request: NextRequest) {
           reason: parsed.data.reason,
           correlationId: parsed.data.requestId,
           metadata: { rowVersion: result.rowVersion, replayed: result.replayed, prerequisiteCount: parsed.data.prerequisites.length, marketClaimIncluded: Boolean(parsed.data.market) },
-        }).then(() => true).catch(() => false);
+        })) !== null;
         const cardsResult = await listCareerAdminCards()
           .then((cards) => ({ cards, readWarning: null as string | null }))
           .catch(() => ({ cards: null, readWarning: "The change completed, but the refreshed card list is temporarily unavailable." }));
@@ -164,7 +165,7 @@ export async function POST(request: NextRequest) {
         }, { status: result.event === "created" ? 201 : 200, headers: noStore });
       } catch (error) {
         const code = error instanceof CareerGuidanceError ? error.code : "CAREER_MUTATION_FAILED";
-        await writeAuditEvent({
+        await writeAuditEventSafely({
           actorUserId: authz.session.user.id,
           action: `career_card.${parsed.data.action}`,
           resourceType: "career_card",
@@ -173,7 +174,7 @@ export async function POST(request: NextRequest) {
           reason: parsed.data.reason,
           correlationId: parsed.data.requestId,
           metadata: { errorCode: code, expectedVersion: parsed.data.expectedVersion },
-        }).catch(() => undefined);
+        });
         return NextResponse.json({ error: code }, { status: errorStatus(code), headers: noStore });
       }
     },

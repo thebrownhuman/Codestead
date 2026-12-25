@@ -18,7 +18,7 @@ import {
 import { db } from "@/lib/db/client";
 import { session } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/http/authz";
-import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { authorizePrivilegedAction, type PrivilegedAction } from "@/lib/security/privileged-access";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
@@ -101,7 +101,7 @@ async function recordDenied(input: {
   code: string;
   outcome?: "denied" | "failure";
 }) {
-  await writeAuditEvent({
+  await writeAuditEventSafely({
     actorUserId: input.actorUserId,
     action: `credential.${input.action}`,
     resourceType: "provider_credential",
@@ -109,7 +109,7 @@ async function recordDenied(input: {
     reason: input.reason,
     outcome: input.outcome ?? "denied",
     metadata: { errorCode: input.code },
-  }).catch(() => undefined);
+  });
 }
 
 async function execute(
@@ -186,14 +186,14 @@ export async function PATCH(
   if (jsonBody.response?.status === 413) return jsonBody.response;
   const body = patchSchema.safeParse(jsonBody.value);
   if (!credentialIdSchema.safeParse(id).success || !body.success) {
-    await writeAuditEvent({
+    await writeAuditEventSafely({
       actorUserId: authz.session.user.id,
       action: "credential.admin_mutation",
       resourceType: "provider_credential",
       reason: "Invalid administrator credential operation request",
       outcome: "denied",
       metadata: { errorCode: "INVALID_REQUEST" },
-    }).catch(() => undefined);
+    });
     return operationJson(
       { error: credentialIdSchema.safeParse(id).success ? "Invalid credential operation." : "Credential not found." },
       credentialIdSchema.safeParse(id).success ? 400 : 404,
@@ -259,14 +259,14 @@ export async function DELETE(
   if (jsonBody.response?.status === 413) return jsonBody.response;
   const body = deleteSchema.safeParse(jsonBody.value);
   if (!credentialIdSchema.safeParse(id).success || !body.success) {
-    await writeAuditEvent({
+    await writeAuditEventSafely({
       actorUserId: authz.session.user.id,
       action: "credential.delete",
       resourceType: "provider_credential",
       reason: "Invalid administrator credential deletion request",
       outcome: "denied",
       metadata: { errorCode: "INVALID_REQUEST" },
-    }).catch(() => undefined);
+    });
     return operationJson(
       { error: credentialIdSchema.safeParse(id).success ? "A learner and specific reason are required." : "Credential not found." },
       credentialIdSchema.safeParse(id).success ? 400 : 404,

@@ -19,13 +19,28 @@ are disabled, so a login redirect or unexpected host does not silently pass.
    copied from `.env.example`. Replace placeholders, keep `AUTH_REQUIRED=true`,
    set `APP_URL` and `NEXT_PUBLIC_APP_URL` to the same origin as `BASE_URL`, then
    run `npm run db:local` and `npm run bootstrap:admin`. Use console mail.
-2. For the legacy runner, follow [runner setup](../services/runner/README.md)
-   and [runtime image setup](../services/runner/runtime/README.md). Build its
-   digest-pinned images, set `RUNNER_BASE_URL=http://127.0.0.1:4100` and matching
-   `RUNNER_SHARED_SECRET`, and explicitly set `CODE_RUNNER_PROVIDER=legacy` in
-   the **application** environment. Start `npm run runner:local` in another
-   terminal. The load script cannot select or prove the app's backend; this
-   setting is required to exercise the legacy service rather than Piston.
+2. The application runs learner code only through Piston. Build the image and
+   start a disposable local container with the same limits as
+   `infra/piston/test-image.mjs`. `--privileged` is for your own machine only;
+   production uses Kata and never sets it.
+
+   ```bash
+   node infra/piston/prepare.mjs
+   node infra/piston/build.mjs codestead-piston:local
+   docker run -d --name codestead-piston-local --privileged --cgroupns=private \
+     -p 127.0.0.1:2000:2000 --tmpfs /piston/jobs --tmpfs /tmp:exec \
+     --tmpfs /var/local/lib/isolate:exec -e PISTON_DISABLE_NETWORKING=true \
+     -e PISTON_RUN_TIMEOUT=3000 -e PISTON_COMPILE_TIMEOUT=10000 \
+     -e PISTON_RUN_MEMORY_LIMIT=268435456 -e PISTON_COMPILE_MEMORY_LIMIT=536870912 \
+     -e PISTON_MAX_CONCURRENT_JOBS=2 -e PISTON_OUTPUT_MAX_SIZE=65536 \
+     -e PISTON_MAX_PROCESS_COUNT=32 codestead-piston:local
+   docker image inspect --format '{{index .RepoDigests 0}}' codestead-piston:local
+   ```
+
+   In the **application** environment set `CODE_RUNNER_PROVIDER=piston`,
+   `PISTON_URL=http://127.0.0.1:2000` and `PISTON_IMAGE` to the
+   `codestead-piston@sha256:...` value the last command prints. Remove the
+   container with `docker rm -f codestead-piston-local` when finished.
 3. Start the app with `npm run dev`. For useful latency measurements, first
    build and use `npm run build` / `npm start` with your local stack configured
    for that mode; development compilation distorts latency. Warm the pages

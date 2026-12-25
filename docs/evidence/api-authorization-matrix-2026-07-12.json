@@ -276,7 +276,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "d235216a4652ae94527a3a644a017cc963e5f6db7e83017381498b688bf2e49b"
+      "operationSourceSha256": "12bf43f579cfecd8ed858d4c088d12666a450e401f70472985a1a668133faaf1"
     },
     {
       "operation": "GET /api/admin/assessment-corrections/[correctionId]",
@@ -315,7 +315,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "83031656f38d22e4ca269cc4bdaabf9c40ae1db38fe4b8804bf33edd6b92fd00"
+      "operationSourceSha256": "cffa3c6acbf0656a8603da3619b36337842a986759bb3a97c2ba2470c1d46443"
     },
     {
       "operation": "GET /api/admin/career",
@@ -341,7 +341,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "ea3d8a98a849aeba12e24065c1296e936b042f2f8b4cbe135bed7a265bbc8617"
+      "operationSourceSha256": "dd9f5dc0ead2bbe932320611ab7a4b93f9fe3df5ad894ed7f4d7fad0eca38a27"
     },
     {
       "operation": "POST /api/admin/certificates/[certificateId]/revoke",
@@ -354,7 +354,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "5158223ae5b33c71cbc7e98b8c9e6818af4cbf349d8551d57b13b2cbdf656adc"
+      "operationSourceSha256": "d45940db2167f711bd3628f258ba3c5ec916e030d29ad1d7f06b3b22bb3dc63c"
     },
     {
       "operation": "GET /api/admin/certificates",
@@ -393,7 +393,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "5b8bc869fd76a443249064798a63b77d1f1d89bd03a9ca70e4b0c2ab0d3d752e"
+      "operationSourceSha256": "6ef79a0182dd7b8f07bb68b8dff41291f14b95e2c3ffdc54144ee6fc998ee8ac"
     },
     {
       "operation": "POST /api/admin/credentials/[id]/reveal",
@@ -406,7 +406,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "8d957969645f93eab4b00e78cf5ef5ad1d78c6077cb0b9acffe9c3a08d0bea36"
+      "operationSourceSha256": "38fa658d4e3504e376916ba7fbaf36216f480f5bf706ec446669d1110b782b69"
     },
     {
       "operation": "DELETE /api/admin/credentials/[id]",
@@ -419,7 +419,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "4b1e051bcdc72d69985f616b227113c58e3c1e5cb76b746bd779e83edc8cc5b7"
+      "operationSourceSha256": "1cb1ecb5af08f80c651e52eab58f39edd9ce78d6bfe0b1c023f48b870bd1f936"
     },
     {
       "operation": "PATCH /api/admin/credentials/[id]",
@@ -432,7 +432,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "8306bc31b59ca37575f46d81679544056964706b5013bec84087aaf8b1405f7b"
+      "operationSourceSha256": "87caf1562fc4e191d7be371a5e498f0197d6d06db30593e64b6f34e6543a18ea"
     },
     {
       "operation": "POST /api/admin/curriculum/artifacts/[artifactId]/review",
@@ -445,7 +445,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "0b8bb4b412e804d6a7644b118a23dc17b1bc9f2c3c29f3b108bdd66a93664199"
+      "operationSourceSha256": "51b1886b466564f409dff3bc120cdf44023cee8adcb8f32a4274e39bb71602de"
     },
     {
       "operation": "GET /api/admin/curriculum/artifacts/[artifactId]",
@@ -497,7 +497,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "1c68896187adceb03f5fde59df06dad9cf6e166676165d86e9029709b15b6e30"
+      "operationSourceSha256": "8a4f4df5345b9f4b967cc9df9b9b8a3a4d0cd3bbaf12b24a45676662b7f6f5ac"
     },
     {
       "operation": "POST /api/admin/curriculum/versions/[versionId]/approve",
@@ -510,7 +510,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "d0bcfe79f47ef35a3a80bd0deeea7e2c63334cb74b0c8aa928a2fd560f2f1c1a"
+      "operationSourceSha256": "5635b4fdb3572073bbc6e2ecd2fb299e77ae9ad625a1db3b9e553e3921979b37"
     },
     {
       "operation": "GET /api/admin/curriculum/versions/[versionId]/artifacts",
@@ -588,7 +588,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "57c26b326acf32716f34f7ab3d995d0b8960e07b8717beceebe95d95acdebd85"
+      "operationSourceSha256": "7df25ae0b4110d9d447b54ad1dbea58800ab715fa765776df49d692593f677fd"
     },
     {
       "operation": "POST /api/admin/curriculum/versions/[versionId]/retire",
@@ -601,7 +601,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "eecc1a3e132ee5e264f247c13aad26576da0193fd9bf2c27aef7d60c08c14184"
+      "operationSourceSha256": "88cb13c4e285661c1910f06c7a75e70fb841dffe13f185bbc5f13b7300574730"
     },
     {
       "operation": "GET /api/admin/dashboard/learners/[learnerId]",
@@ -692,7 +692,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "4fa6c1a6ec1475f0d7f1423c8a429cfeedac088a51db096ef09d4a674a32d0c2"
+      "operationSourceSha256": "d56ec8aadeeec04854df1e1356283ed5822fa7ab617f4613578df931eeae9eb8"
     },
     {
       "operation": "POST /api/admin/learners/[learnerId]/delete-account",
@@ -705,7 +705,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "5d54b2ef42eca8bee0fcebc311946ed394ce65665043cb7565ad0cb255f594b2"
+      "operationSourceSha256": "9c000787d984ca9ba05b366daa9253f9e72380937a3ca3d41e100b040fb24c97"
     },
     {
       "operation": "GET /api/admin/learners/[learnerId]/inactivity-preference",
@@ -744,7 +744,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "0f00228f0e8ac9ee4c69f843d737d555e853dc5f7e3947700d3d4807847278f6"
+      "operationSourceSha256": "0e04a06966e877b50aeb9b4fe4156bd42373b90d58716cd7fd5d6ba104ff00e8"
     },
     {
       "operation": "POST /api/admin/learners/[learnerId]/plans/[enrollmentId]/revert",
@@ -887,7 +887,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "b69f026dd14e8a2dff83c0e91858d0bb9e64cb7fdfb0f6c616378de71b0fa475"
+      "operationSourceSha256": "4eba831c2a7d5e0ea495e6044c139ba70d5e8d2278dd448590845dc17668655d"
     },
     {
       "operation": "GET /api/admin/module-projects",
@@ -913,7 +913,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "284e3aed74fb2be54f766fa9ae18aecc484298a7e08f7476f0e4cb1ccddf5458"
+      "operationSourceSha256": "b1200c57d3c24824b080c01b66a01c6f1935dc2e72e32b3d565d5da1e3edbdf5"
     },
     {
       "operation": "GET /api/admin/project-review-corrections/[correctionId]",
@@ -1199,7 +1199,7 @@
       "admin": "allowed",
       "objectAuthorization": "session-user",
       "ownershipProof": "identifier bound by userId: authz.session!.user.id",
-      "operationSourceSha256": "1dbd583a2275bedc3d54426d40a303e7a85029994cf5a8dfcb84bc21b1585b2d"
+      "operationSourceSha256": "dd6348731f20b5fe1c851b33f810bbd58636df7f64552f89e3da301ff7ee4bf2"
     },
     {
       "operation": "GET /api/code/interactive/[sessionId]/authorize",
@@ -1290,7 +1290,7 @@
       "admin": "allowed",
       "objectAuthorization": "session-user",
       "ownershipProof": "identifier bound by actorUserId: authz.session.user.id",
-      "operationSourceSha256": "5be333aea89526bab69beb7fd18aeac49598472978c793df0f8c1029c41787d5"
+      "operationSourceSha256": "bcdd7c3492df7419a4b103859146b4f078a2b88ec2f1261799129cc11d58dac7"
     },
     {
       "operation": "GET /api/community/profile",
@@ -1914,7 +1914,7 @@
       "admin": "allowed",
       "objectAuthorization": "session-user",
       "ownershipProof": "identifier bound by userId: authz.session!.user.id",
-      "operationSourceSha256": "24e395d72f4c7704621456f5549f02cfe8815cb7624dae0345e6a1920ac21008"
+      "operationSourceSha256": "fcbcf7e2b4e026cdd514f0f8cbd5a5a4d50c64ccd0bfa757c8b871baaaf2cbd3"
     },
     {
       "operation": "GET /api/monitoring/envelope",
@@ -2070,7 +2070,7 @@
       "admin": "allowed",
       "objectAuthorization": "session-user",
       "ownershipProof": "identifier bound by userId: authz.session.user.id",
-      "operationSourceSha256": "5fbc22f487d4343fae6ae3e5b50c5fe15ee86bdc0c1e58fce9a1b2e3b9dd5352"
+      "operationSourceSha256": "81a3eec69d61fef5c0f123a634444065212da0ef1d28476de9d9bf88246cf373"
     },
     {
       "operation": "GET /api/privacy/consents",

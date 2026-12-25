@@ -5,6 +5,7 @@ import { z } from "zod";
 import { CertificateError, issueCourseCertificate, listCertificateCandidates, listOwnCertificates } from "@/lib/certificates/service";
 import { requireAuth } from "@/lib/http/authz";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
 const noStore = { "Cache-Control": "private, no-store, max-age=0", "X-Robots-Tag": "noindex, nofollow" };
@@ -60,7 +61,7 @@ export async function POST(request: NextRequest) {
         result = await issueCourseCertificate({ userId: authz.session!.user.id, ...parsed.data });
       } catch (error) {
         const code = error instanceof CertificateError ? error.code : "CERTIFICATE_ISSUE_FAILED";
-        await writeAuditEvent({
+        await writeAuditEventSafely({
           actorUserId: authz.session!.user.id,
           subjectUserId: authz.session!.user.id,
           action: "certificate.issue",
@@ -69,11 +70,11 @@ export async function POST(request: NextRequest) {
           outcome: "failure",
           correlationId: parsed.data.requestId,
           metadata: { errorCode: code },
-        }).catch(() => undefined);
+        });
         return NextResponse.json({ error: code }, { status: status(code), headers: noStore });
       }
 
-      const completionAuditRecorded = await writeAuditEvent({
+      const completionAuditRecorded = (await writeAuditEventSafely({
         actorUserId: authz.session!.user.id,
         subjectUserId: authz.session!.user.id,
         action: "certificate.issue",
@@ -82,7 +83,7 @@ export async function POST(request: NextRequest) {
         outcome: "success",
         correlationId: parsed.data.requestId,
         metadata: { enrollmentId: parsed.data.enrollmentId, replayed: result.replayed, reusedExisting: "reusedExisting" in result && result.reusedExisting === true },
-      }).then(() => true).catch(() => false);
+      })) !== null;
       return NextResponse.json({
         result,
         completionAuditRecorded,

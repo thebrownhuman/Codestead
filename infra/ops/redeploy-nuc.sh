@@ -49,6 +49,9 @@ Environment overrides (all optional, defaults match the NUC pilot):
   DEPLOY_STATE_FILE     Where this script records the last commit it actually
                         deployed (default /var/lib/learncoding/redeploy-nuc/deployed-revision)
   HEALTH_WAIT_SECONDS   Seconds to wait for /health/ready (default 180)
+  RELEASE_LOCK_FILE     Lock shared with release, rollback, start and ingress
+                        recovery (default /run/lock/codestead-release.lock)
+  RELEASE_LOCK_WAIT_SECONDS  Seconds to wait for that lock (default 200)
 
 This script must run as root on the NUC. It never deletes volumes or data,
 and never touches any Compose project other than $COMPOSE_PROJECT.
@@ -122,6 +125,10 @@ trivy_image="${TRIVY_IMAGE:-docker.io/aquasec/trivy@sha256:bcc376de8d77cfe086a91
 deploy_state_file="${DEPLOY_STATE_FILE:-/var/lib/learncoding/redeploy-nuc/deployed-revision}"
 health_wait_seconds="${HEALTH_WAIT_SECONDS:-180}"
 [[ "$health_wait_seconds" =~ ^[1-9][0-9]*$ ]] || fatal "HEALTH_WAIT_SECONDS must be a positive integer"
+release_lock_file="${RELEASE_LOCK_FILE:-/run/lock/codestead-release.lock}"
+# One ingress recovery run may hold the lock for up to 180 seconds.
+release_lock_wait_seconds="${RELEASE_LOCK_WAIT_SECONDS:-200}"
+[[ "$release_lock_wait_seconds" =~ ^[1-9][0-9]*$ ]] || fatal "RELEASE_LOCK_WAIT_SECONDS must be a positive integer"
 
 # The seven reviewed application image identities. Never add, remove, or
 # rename an entry here without also updating compose.yaml and docs/deployment.md.
@@ -219,7 +226,22 @@ echo "== redeploy-nuc: target sha=$target_sha repo=$repo_root scan=$scan dry_run
 
 [[ -d "$repo_root/.git" ]] || fatal "$repo_root is not a git checkout"
 
-git_repo() { git -C "$repo_root" "$@"; }
+# Descriptor 9 is the release lock; git may leave a maintenance process behind
+# that would otherwise keep it held after this script ends.
+git_repo() { git -C "$repo_root" "$@" 9<&-; }
+
+# The ingress recovery timer runs every minute from this checkout and restarts
+# services it finds unhealthy, so it must stand down from the checkout change
+# until the new containers are healthy. The kernel drops the lock on any exit.
+if [[ "$dry_run" == true ]]; then
+  echo "+ (hold the release lock $release_lock_file until the deploy ends)" >&2
+elif [[ -f "$release_lock_file" && ! -L "$release_lock_file" ]]; then
+  exec 9<"$release_lock_file"
+  flock --exclusive --wait "$release_lock_wait_seconds" 9 \
+    || fatal "a release, rollback, start or ingress recovery holds the release lock $release_lock_file; try again when it ends"
+else
+  echo "no release lock at $release_lock_file: ingress recovery is not installed on this host"
+fi
 
 dirty_tracked="$(capture git_repo status --porcelain=v1 --untracked-files=no)"
 [[ -z "$dirty_tracked" ]] || fatal "refusing to redeploy: $repo_root has uncommitted tracked changes:

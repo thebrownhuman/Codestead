@@ -18,6 +18,16 @@ describe("admin support queue", () => {
     await selectOption(userEvent.setup(), screen.getByLabelText("Request status"), "resolved");
     await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/admin/learning-requests?queue=support&status=resolved", expect.anything()));
   });
+  it("says the request was marked fixed when only the list reload fails", async () => {
+    let fixed = false;
+    vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+      if (init?.method === "POST") { fixed = true; return Response.json({ ok: true }); }
+      return fixed ? Response.json({ error: "Database is restarting." }, { status: 503 }) : Response.json({ requests: [item] });
+    }));
+    render(<AdminSupportRequestQueue />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark fixed" }));
+    expect(await screen.findByText(/^Request marked fixed\. This list could not be refreshed/u)).toBeInTheDocument();
+  });
   it("renders a recoverable fetch error", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Connection failed")));
     render(<AdminSupportRequestQueue />);

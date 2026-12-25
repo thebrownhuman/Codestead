@@ -109,6 +109,25 @@ describe("TutorView server-owned thread lifecycle", () => {
     vi.restoreAllMocks();
   });
 
+  it.each([
+    ["the conversation list", "/api/ai/threads?", "Tutor history is unavailable."],
+    ["one conversation", `/api/ai/threads/${ACTIVE}`, "That tutor thread is unavailable."],
+  ])("says so when %s answers with a page instead of data", async (_label, failingUrl, message) => {
+    vi.stubGlobal("fetch", vi.fn(async (input) => {
+      const url = String(input);
+      if (url.startsWith("/api/credentials")) return response({ credentials: [{ status: "active" }] });
+      if (url.startsWith(failingUrl)) return new Response("<html></html>", { status: 200 });
+      return response({ threads: summaries, nextCursor: null });
+    }));
+    const user = userEvent.setup();
+    render(<TutorView />);
+    if (failingUrl.endsWith(ACTIVE)) {
+      await user.click(await screen.findByRole("button", { name: /Loop bounds/u }));
+    }
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByLabelText("Message Codestead")).toBeInTheDocument();
+  });
+
   it("reads owned history, shows per-message provenance, and archives/reopens without browser storage", async () => {
     let status: "active" | "archived" = "active";
     let statusUpdatedAt = UPDATED;

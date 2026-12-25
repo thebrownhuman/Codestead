@@ -11,7 +11,7 @@ import {
   PracticeRecoveryAdminError,
   resolveQuarantinedPracticeRunnerJob,
 } from "@/lib/runner/practice-recovery-admin";
-import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { authorizePrivilegedAction } from "@/lib/security/privileged-access";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
@@ -34,7 +34,7 @@ async function auditDenied(input: {
   code: string;
   outcome?: "denied" | "failure";
 }) {
-  await writeAuditEvent({
+  await writeAuditEventSafely({
     actorUserId: input.actorUserId,
     action: "runner.practice.quarantine.resolve",
     resourceType: "runner_job",
@@ -43,7 +43,7 @@ async function auditDenied(input: {
     outcome: input.outcome ?? "denied",
     correlationId: input.requestId,
     metadata: { code: input.code, officialEvidenceChanged: false },
-  }).catch(() => undefined);
+  });
 }
 
 function errorResponse(error: PracticeRecoveryAdminError) {

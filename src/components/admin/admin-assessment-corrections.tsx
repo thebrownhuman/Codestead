@@ -6,6 +6,7 @@ import { AlertTriangle, FileCheck2, Play, RefreshCw, ShieldCheck, Wrench } from 
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
+import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 
 import { formatDateTime, humanize, requestAdminJson } from "./admin-utils";
 import styles from "./admin.module.css";
@@ -215,15 +216,24 @@ export function AdminAssessmentCorrections({ initialAppealId = "" }: { readonly 
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ requestId: requestRef.current.id, ...payload }),
       });
-      setMessage(`Reviewed correction created. ${body.report.affectedCount} exact attempt${body.report.affectedCount === 1 ? "" : "s"} will be regraded after you queue it.`);
       setSelectedId(body.report.id);
       setTotp("");
       requestRef.current = null;
-      await load();
+      const refreshNote = await refreshAfterChange(load);
+      setMessage(`Reviewed correction created. ${body.report.affectedCount} exact attempt${body.report.affectedCount === 1 ? "" : "s"} will be regraded after you queue it.${refreshNote}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Correction creation failed safely.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function refresh() {
+    setError(null);
+    try {
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Correction queue could not be loaded.");
     }
   }
 
@@ -247,14 +257,16 @@ export function AdminAssessmentCorrections({ initialAppealId = "" }: { readonly 
           reason: queueReason.trim(),
         }),
       });
-      setMessage("Automatic deterministic regrading is queued. The isolated regrade worker will process at most two jobs per batch.");
       setTotp("");
       setQueueReason("");
-      await load();
-      const refreshed = await requestAdminJson<{ detail: CorrectionDetail }>(
-        `/api/admin/assessment-corrections/${encodeURIComponent(detail.correction.id)}`,
-      );
-      setDetail(refreshed.detail);
+      const refreshNote = await refreshAfterChange(async () => {
+        await load();
+        const refreshed = await requestAdminJson<{ detail: CorrectionDetail }>(
+          `/api/admin/assessment-corrections/${encodeURIComponent(detail.correction.id)}`,
+        );
+        setDetail(refreshed.detail);
+      });
+      setMessage(`Automatic deterministic regrading is queued. The isolated regrade worker will process at most two jobs per batch.${refreshNote}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Correction queueing failed safely.");
     } finally {
@@ -268,7 +280,7 @@ export function AdminAssessmentCorrections({ initialAppealId = "" }: { readonly 
         <div><span className={styles.eyebrow}>Immutable grading repair</span><h1>Assessment <span>corrections</span></h1><p>Bind a human-reviewed replacement to an overturned appeal, preview every exact affected form, and append superseding deterministic results.</p></div>
         <div className={styles.headActions}>
           <label className={styles.compactField}>Queue<Select aria-label="Correction queue scope" value={scope} onChange={(event) => setScope(event.target.value as typeof scope)}><option value="open">Open</option><option value="all">All</option></Select></label>
-          <button className="button button-secondary" onClick={() => void load()} type="button"><RefreshCw size={14} /> Refresh</button>
+          <button className="button button-secondary" onClick={() => void refresh()} type="button"><RefreshCw size={14} /> Refresh</button>
         </div>
       </header>
       {error && <p className={styles.inlineError} role="alert">{error}</p>}

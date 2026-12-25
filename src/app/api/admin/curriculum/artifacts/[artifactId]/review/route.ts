@@ -7,6 +7,7 @@ import { CurriculumAdminError, reviewCurriculumArtifact } from "@/lib/curriculum
 import { curriculumReviewChecklistSchema } from "@/lib/curriculum-publication/contracts";
 import { requireAdmin } from "@/lib/http/authz";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
 import { authorizeCurriculumAdmin, curriculumErrorStatus } from "../../../authorization";
@@ -34,7 +35,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     await writeAuditEvent({ actorUserId: authz.session.user.id, action: "curriculum.review", resourceType: "curriculum_artifact", resourceId: artifactId, reason: body.data.reason, outcome: "allowed", metadata: { phase: "pre_mutation", decision: body.data.decision, expectedVersion: body.data.expectedVersion } });
     try {
       const report = await reviewCurriculumArtifact({ actorUserId: authz.session.user.id, artifactId, ...body.data });
-      const completionAuditRecorded = await writeAuditEvent({ actorUserId: authz.session.user.id, action: "curriculum.review", resourceType: "curriculum_artifact", resourceId: artifactId, reason: body.data.reason, outcome: "success", metadata: { decision: report.decision, rowVersion: report.rowVersion, replayed: report.replayed } }).then(() => true).catch(() => false);
+      const completionAuditRecorded = (await writeAuditEventSafely({ actorUserId: authz.session.user.id, action: "curriculum.review", resourceType: "curriculum_artifact", resourceId: artifactId, reason: body.data.reason, outcome: "success", metadata: { decision: report.decision, rowVersion: report.rowVersion, replayed: report.replayed } })) !== null;
       return adminJson({ report, completionAuditRecorded });
     } catch (error) {
       const code = error instanceof CurriculumAdminError ? error.code : "REVIEW_FAILED";

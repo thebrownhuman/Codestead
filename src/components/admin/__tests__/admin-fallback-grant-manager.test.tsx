@@ -82,6 +82,41 @@ describe("administrator fallback grant manager", () => {
     expect(JSON.stringify(create?.body)).not.toMatch(/ciphertext|api.?key|wrappedDataKey/i);
   });
 
+  it("still reports the grant when only the refresh after it fails", async () => {
+    let lists = 0;
+    const created: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("/api/admin/fallback-grants?")) {
+        lists += 1;
+        return lists === 1
+          ? json({ grants: [], availableCredentials: [credential], availableModels, learnerConsent: { adminFallbackAi: true, providers: { nvidia_nim: true } } })
+          : json({ error: "Database is restarting." }, { status: 503 });
+      }
+      if (url === "/api/security/fresh-mfa") return json({ ok: true });
+      if (url === "/api/admin/fallback-grants") {
+        created.push(String(init?.body));
+        return json({ grant: { id: "grant-1" } }, { status: 201 });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    const user = userEvent.setup();
+    render(<AdminFallbackGrantManager learnerId="learner-1" />);
+
+    await user.click(await screen.findByLabelText("Administrator credential"));
+    await screen.findByRole("option", { name: /Admin NIM/i });
+    await user.keyboard("{Escape}");
+    await user.type(screen.getByLabelText(/authenticator code/i), "123456");
+    await user.type(screen.getByLabelText("Recorded reason"), "Temporary course support budget");
+    await user.click(screen.getByRole("button", { name: "Grant capped fallback" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Capped fallback access granted. The learner was notified. This list could not be refreshed; reload the page to see the change.",
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(created).toHaveLength(1);
+  });
+
   it("requires local MFA and reason validation before any grant mutation", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).startsWith("/api/admin/fallback-grants?")) {

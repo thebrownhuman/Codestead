@@ -618,6 +618,8 @@ test("an outbox write in an unknown text file type is still found", () => {
   for (const [relativePath, source, expected] of [
     ["docs/page.mdx", "insert into email_outbox (id) values (1)", /prohibited-direct-text-writer:docs\/page\.mdx/u],
     ["scripts/job.unknownext", "perform * from public.enqueue_backup_status_mail_authority('k', 'ok')", /prohibited-text-routine-delegation:scripts\/job\.unknownext/u],
+    ["scripts/bare.unknownext", "select public.enqueue_backup_status_mail_authority('k', 'ok')", /prohibited-text-routine-delegation:scripts\/bare\.unknownext/u],
+    ["scripts/plain.unknownext", "perform enqueue_backup_status_mail_authority('k', 'ok')", /prohibited-text-routine-delegation:scripts\/plain\.unknownext/u],
   ]) {
     const root = fixtureRoot();
     try {

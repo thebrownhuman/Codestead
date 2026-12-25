@@ -149,6 +149,9 @@ fake_bin="$work/bin"
 mkdir -p "$fake_bin"
 export TEST_REAL_GIT="$real_git" TEST_REAL_NODE="$real_node"
 export TEST_COMPOSE_TRACE="$work/compose-trace"
+export RELEASE_LOCK_FILE="$work/codestead-release.lock" RELEASE_LOCK_WAIT_SECONDS=1
+export TEST_LOCK_TRACE="$work/lock-trace"
+: >"$RELEASE_LOCK_FILE"
 cat >"$fake_bin/git" <<'EOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
@@ -193,6 +196,10 @@ cat >"$fake_bin/docker" <<'EOF'
 set -Eeuo pipefail
 [[ "$1" == compose ]] || exit 64
 printf '%s\t%s\n' "${SENTRY_RELEASE-}" "$*" >>"$TEST_COMPOSE_TRACE"
+# The ingress recovery timer stands down only while this lock is held.
+if [[ -f "$RELEASE_LOCK_FILE" ]]; then
+  if flock --nonblock "$RELEASE_LOCK_FILE" true 9<&-; then echo free; else echo held; fi >>"$TEST_LOCK_TRACE"
+fi
 # No daemon is contacted. By default ps reports no unhealthy services and exec
 # succeeds. TEST_HEALTH=new-bad makes the services unhealthy while compose.env
 # names the newly built images; TEST_HEALTH=never keeps them unhealthy;
@@ -227,6 +234,22 @@ cat >"$fake_bin/sleep" <<'EOF'
 exec /bin/sleep 0.1
 EOF
 chmod 0700 "$fake_bin"/*
+
+# --- a deploy never overlaps ingress recovery, a start or another release ----
+
+env_before="$(cat "$fake_compose_env")"
+: >"$TEST_COMPOSE_TRACE"
+exec 7<"$RELEASE_LOCK_FILE"
+flock --exclusive 7
+if deploy_output="$(PATH="$fake_bin:$PATH" REPO_ROOT="$fake_repo" BUILD_ROOT="$work/build" \
+  bash "$script" --no-scan "${head_sha:0:7}" 2>&1 7<&-)"; then
+  fail "deploy ran while another transaction held the release lock"
+fi
+exec 7<&-
+grep -qF "holds the release lock" <<<"$deploy_output" || fail "deploy did not name the held release lock:
+$deploy_output"
+[[ ! -s "$TEST_COMPOSE_TRACE" && "$(cat "$fake_compose_env")" == "$env_before" ]] \
+  || fail "deploy changed the stack without the release lock"
 
 for stored_release in "" "previous-release"; do
   sed -i "s/^SENTRY_RELEASE=.*/SENTRY_RELEASE=$stored_release/" "$fake_compose_env"
@@ -323,8 +346,8 @@ $deploy_output"
   || fail "automatic rollback left compose.env with a mode the validator refuses"
 [[ "$(grep -c -- ' up -d --no-build --pull never --no-deps app ' "$TEST_COMPOSE_TRACE")" == 2 ]] \
   || fail "automatic rollback did not restart the services on the previous images"
-grep -- ' up -d --no-build --pull never --no-deps app ' "$TEST_COMPOSE_TRACE" | tail -n 1 \
-  | grep -q "^$migration_sha"$'\t' || fail "rollback did not run with the previous release as SENTRY_RELEASE"
+grep -q "^$migration_sha"$'\t' < <(grep -- ' up -d --no-build --pull never --no-deps app ' "$TEST_COMPOSE_TRACE" | tail -n 1) \
+  || fail "rollback did not run with the previous release as SENTRY_RELEASE"
 grep -qF -- "rolled back to the previous images" <<<"$deploy_output" \
   || fail "automatic rollback did not report its outcome"
 [[ "$(<"$DEPLOY_STATE_FILE")" == "$migration_sha" ]] || fail "a failed deploy changed the deploy-state record"
@@ -382,5 +405,16 @@ rm -f "$DEPLOY_STATE_FILE"
 deploy_output="$(PATH="$fake_bin:$PATH" REPO_ROOT="$fake_repo" BUILD_ROOT="$work/build"   bash "$script" --no-scan "${head_sha:0:7}" 2>&1)" || fail "piston-profile deploy failed:
 $deploy_output"
 grep -qF -- '--no-deps app mail-worker reward-worker regrade-worker exam-finalization-worker practice-runner-recovery-worker project-review-correction-worker file-erasure-worker piston' "$TEST_COMPOSE_TRACE"   || fail "piston-profile deploy did not restart piston"
+
+[[ -s "$TEST_LOCK_TRACE" ]] || fail "no Compose call was checked for the release lock"
+if grep -q free "$TEST_LOCK_TRACE"; then fail "a Compose call ran without the release lock"; fi
+flock --nonblock "$RELEASE_LOCK_FILE" true || fail "the release lock was still held after the deploy"
+
+# A host without the release units has no lock file and no recovery timer.
+rm -f "$RELEASE_LOCK_FILE"
+deploy_output="$(PATH="$fake_bin:$PATH" REPO_ROOT="$fake_repo" BUILD_ROOT="$work/build" \
+  bash "$script" --no-scan --no-migrate "${head_sha:0:7}" 2>&1)" || fail "deploy without a lock file failed:
+$deploy_output"
+[[ ! -e "$RELEASE_LOCK_FILE" ]] || fail "deploy created the release lock file itself"
 
 echo "redeploy-nuc-ok"

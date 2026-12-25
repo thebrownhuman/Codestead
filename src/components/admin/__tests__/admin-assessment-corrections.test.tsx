@@ -129,6 +129,25 @@ describe("administrator assessment corrections", () => {
     expect(calls[queueIndex]?.body?.requestId).toMatch(/^[0-9a-f-]{36}$/i);
   });
 
+  it("still reports the queued regrade when only the reload fails", async () => {
+    let queued = false;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/security/fresh-mfa") return json({ ok: true });
+      if (url.endsWith("/queue")) { queued = true; return json({ report: summary }); }
+      if (queued) return Response.json({ error: "Database is restarting." }, { status: 503 });
+      return url.includes("?") ? json({ corrections: [summary] }) : json({ detail: detail() });
+    }));
+    const user = userEvent.setup();
+    render(<AdminAssessmentCorrections />);
+    await screen.findByText("Asha Learner · not queued");
+    await user.type(screen.getByLabelText("Correction queue reason"), "Queue every exact impact after completing the reviewed replacement evidence.");
+    await user.type(screen.getByLabelText("Queue correction authenticator code"), "123456");
+    await user.click(screen.getByRole("button", { name: /Queue all exact impacts/i }));
+    expect(await screen.findByText(/regrading is queued.*could not be refreshed/iu)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("validates replacement JSON locally before requesting fresh MFA", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

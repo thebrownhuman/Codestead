@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireAuth } from "@/lib/http/authz";
 import { loadOwnPublicPortfolioSettings, PublicPortfolioError, updatePublicPortfolio } from "@/lib/portfolio/service";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
 const noStore = { "Cache-Control": "private, no-store, max-age=0", "X-Robots-Tag": "noindex, nofollow" };
@@ -79,7 +80,7 @@ export async function PATCH(request: NextRequest) {
       }
       try {
         const result = await updatePublicPortfolio({ userId: authz.session.user.id, ...parsed.data });
-        const completionAuditRecorded = await writeAuditEvent({
+        const completionAuditRecorded = (await writeAuditEventSafely({
           actorUserId: authz.session.user.id,
           subjectUserId: authz.session.user.id,
           action: `public_portfolio.${result.event}`,
@@ -88,7 +89,7 @@ export async function PATCH(request: NextRequest) {
           outcome: "success",
           correlationId: parsed.data.requestId,
           metadata: { ...auditMetadata, rowVersion: result.rowVersion, replayed: result.replayed },
-        }).then(() => true).catch(() => false);
+        })) !== null;
         const settingsResult = await loadOwnPublicPortfolioSettings(authz.session.user.id)
           .then((settings) => ({ settings, warning: null as string | null }))
           .catch(() => ({
@@ -107,7 +108,7 @@ export async function PATCH(request: NextRequest) {
         }, { headers: noStore });
       } catch (error) {
         const code = error instanceof PublicPortfolioError ? error.code : "PORTFOLIO_UPDATE_FAILED";
-        await writeAuditEvent({
+        await writeAuditEventSafely({
           actorUserId: authz.session.user.id,
           subjectUserId: authz.session.user.id,
           action: "public_portfolio.update",
@@ -116,7 +117,7 @@ export async function PATCH(request: NextRequest) {
           outcome: "failure",
           correlationId: parsed.data.requestId,
           metadata: { ...auditMetadata, errorCode: code },
-        }).catch(() => undefined);
+        });
         return NextResponse.json({ error: code }, { status: status(code), headers: noStore });
       }
     },

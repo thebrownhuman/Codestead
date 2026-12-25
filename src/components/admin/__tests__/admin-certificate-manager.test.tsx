@@ -48,4 +48,19 @@ describe("administrator certificate manager", () => {
     expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ reason: "Verified integrity correction" });
     expect(await screen.findByText(/reason stays private/i)).toBeInTheDocument();
   });
+
+  it("still reports the revocation when only the list reload fails", async () => {
+    let revoked = false;
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") { revoked = true; return Response.json({ result: { replayed: false } }); }
+      return revoked ? Response.json({ error: "Database is restarting." }, { status: 503 }) : Response.json({ certificates: [certificate] });
+    }));
+    const user = userEvent.setup();
+    render(<AdminCertificateManager />);
+    await user.click(await screen.findByRole("button", { name: /review revocation/i }));
+    await user.type(screen.getByLabelText(/private administrative reason/i), "Verified integrity correction");
+    await user.click(screen.getByRole("button", { name: /confirm permanent revocation/i }));
+    expect(await screen.findByText(/^Certificate revoked\..*could not be refreshed/u)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });

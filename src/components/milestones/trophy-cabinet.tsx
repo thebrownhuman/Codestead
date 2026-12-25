@@ -4,6 +4,7 @@ import { Award, ExternalLink, EyeOff, RefreshCw, ShieldCheck, Trophy } from "luc
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { readJsonBody } from "@/lib/http/json-body";
 import styles from "./milestones.module.css";
 
 type TrophyItem = {
@@ -32,8 +33,8 @@ export function TrophyCabinet() {
     setLoading(true); setError(null);
     try {
       const response = await fetch("/api/trophies", { cache: "no-store" });
-      const body = await response.json() as { cabinet?: Cabinet; error?: string };
-      if (!response.ok || !body.cabinet) throw new Error(body.error ?? "Trophies could not be loaded.");
+      const body = await readJsonBody<{ cabinet: Cabinet; error: string }>(response);
+      if (!response.ok || !body?.cabinet) throw new Error(body?.error ?? "Trophies could not be loaded.");
       setCabinet(body.cabinet);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Trophies could not be loaded."); }
     finally { setLoading(false); }

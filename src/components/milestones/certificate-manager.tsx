@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { buildLinkedInCertificateUrl } from "@/lib/certificates/linkedin";
+import { readJsonBody } from "@/lib/http/json-body";
+import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 
 import styles from "./milestones.module.css";
 
@@ -31,8 +33,8 @@ export function CertificateManager({ organizationName }: { organizationName: str
     setError(null);
     try {
       const response = await fetch("/api/certificates", { cache: "no-store" });
-      const body = await response.json() as { certificates?: Certificate[]; candidates?: Candidate[]; error?: string };
-      if (!response.ok) throw new Error(body.error ?? "CERTIFICATE_LOAD_FAILED");
+      const body = await readJsonBody<{ certificates: Certificate[]; candidates: Candidate[]; error: string }>(response);
+      if (!response.ok || !body) throw new Error(body?.error ?? "CERTIFICATE_LOAD_FAILED");
       setCertificates(body.certificates ?? []);
       setCandidates(body.candidates ?? []);
     } catch (loadError) {
@@ -44,8 +46,8 @@ export function CertificateManager({ organizationName }: { organizationName: str
     let active = true;
     void fetch("/api/certificates", { cache: "no-store" })
       .then(async (response) => {
-        const body = await response.json() as { certificates?: Certificate[]; candidates?: Candidate[]; error?: string };
-        if (!response.ok) throw new Error(body.error ?? "CERTIFICATE_LOAD_FAILED");
+        const body = await readJsonBody<{ certificates: Certificate[]; candidates: Candidate[]; error: string }>(response);
+        if (!response.ok || !body) throw new Error(body?.error ?? "CERTIFICATE_LOAD_FAILED");
         if (!active) return;
         setCertificates(body.certificates ?? []);
         setCandidates(body.candidates ?? []);
@@ -67,10 +69,10 @@ export function CertificateManager({ organizationName }: { organizationName: str
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requestId: crypto.randomUUID(), enrollmentId }),
       });
-      const body = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "CERTIFICATE_ISSUE_FAILED");
-      setMessage("Verified certificate issued. Its evidence snapshot is now immutable.");
-      await load();
+      const body = await readJsonBody<{ error: string }>(response);
+      if (!response.ok || !body) throw new Error(body?.error ?? "CERTIFICATE_ISSUE_FAILED");
+      const refreshNote = await refreshAfterChange(load);
+      setMessage(`Verified certificate issued. Its evidence snapshot is now immutable.${refreshNote}`);
     } catch (issueError) {
       setError(issueError instanceof Error ? issueError.message : "CERTIFICATE_ISSUE_FAILED");
     } finally { setIssuing(null); }

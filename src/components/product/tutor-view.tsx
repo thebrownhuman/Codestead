@@ -210,15 +210,16 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
         headers: { accept: "application/json" },
         cache: "no-store",
       });
-      const body = await jsonBody<ThreadListResponse>(response);
-      if (!response.ok) throw new Error(body.error ?? "Tutor history is unavailable.");
+      const body = await jsonBody<Partial<ThreadListResponse>>(response);
+      const loaded = body.threads;
+      if (!response.ok || !loaded) throw new Error(body.error ?? "Tutor history is unavailable.");
       setThreads((current) => {
-        if (!append) return body.threads;
+        if (!append) return loaded;
         const byId = new Map(current.map((thread) => [thread.id, thread]));
-        for (const thread of body.threads) byId.set(thread.id, thread);
+        for (const thread of loaded) byId.set(thread.id, thread);
         return [...byId.values()];
       });
-      setThreadCursor(body.nextCursor);
+      setThreadCursor(body.nextCursor ?? null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Tutor history is unavailable.");
     } finally {
@@ -234,12 +235,12 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
       headers: { accept: "application/json" },
       cache: "no-store",
     })
-      .then(async (response) => ({ response, body: await jsonBody<ThreadListResponse>(response) }))
+      .then(async (response) => ({ response, body: await jsonBody<Partial<ThreadListResponse>>(response) }))
       .then(({ response, body }) => {
-        if (!response.ok) throw new Error(body.error ?? "Tutor history is unavailable.");
+        if (!response.ok || !body.threads) throw new Error(body.error ?? "Tutor history is unavailable.");
         if (!active) return;
         setThreads(body.threads);
-        setThreadCursor(body.nextCursor);
+        setThreadCursor(body.nextCursor ?? null);
       })
       .catch((cause: unknown) => {
         if (active) setError(cause instanceof Error ? cause.message : "Tutor history is unavailable.");
@@ -270,12 +271,12 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
         headers: { accept: "application/json" },
         cache: "no-store",
       });
-      const body = await jsonBody<ThreadReadResponse>(response);
-      if (!response.ok) throw new Error(body.error ?? "That tutor thread is unavailable.");
+      const body = await jsonBody<Partial<ThreadReadResponse>>(response);
+      if (!response.ok || !body.thread || !body.messages) throw new Error(body.error ?? "That tutor thread is unavailable.");
       if (sequence !== readSequence.current) return;
       setSelectedThread(body.thread);
       setMessages(body.messages);
-      setMessageCursor(body.nextCursor);
+      setMessageCursor(body.nextCursor ?? null);
       closeHistory();
     } catch (cause) {
       if (sequence === readSequence.current) {
@@ -300,14 +301,15 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
         headers: { accept: "application/json" },
         cache: "no-store",
       });
-      const body = await jsonBody<ThreadReadResponse>(response);
-      if (!response.ok) throw new Error(body.error ?? "Older messages are unavailable.");
+      const body = await jsonBody<Partial<ThreadReadResponse>>(response);
+      const older = body.messages;
+      if (!response.ok || !body.thread || !older) throw new Error(body.error ?? "Older messages are unavailable.");
       setSelectedThread(body.thread);
       setMessages((current) => {
         const seen = new Set(current.map((message) => message.id));
-        return [...body.messages.filter((message) => !seen.has(message.id)), ...current];
+        return [...older.filter((message) => !seen.has(message.id)), ...current];
       });
-      setMessageCursor(body.nextCursor);
+      setMessageCursor(body.nextCursor ?? null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Older messages are unavailable.");
     } finally {

@@ -8,6 +8,7 @@ import { db } from "@/lib/db/client";
 import { session } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/http/authz";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { authorizePrivilegedAction } from "@/lib/security/privileged-access";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
@@ -50,7 +51,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         action: "certificate.revoke",
       });
       if (!gate.allowed) {
-        await writeAuditEvent({
+        await writeAuditEventSafely({
           actorUserId: authz.session.user.id,
           action: "certificate.revoke",
           resourceType: "course_certificate",
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           reason: parsed.data.reason,
           correlationId: parsed.data.requestId,
           metadata: { denialCode: gate.code },
-        }).catch(() => undefined);
+        });
         return NextResponse.json({ error: gate.code }, { status: 403, headers: noStore });
       }
       try {
@@ -85,7 +86,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           certificateId,
           ...parsed.data,
         });
-        const completionAuditRecorded = await writeAuditEvent({
+        const completionAuditRecorded = (await writeAuditEventSafely({
           actorUserId: authz.session.user.id,
           action: "certificate.revoke",
           resourceType: "course_certificate",
@@ -94,7 +95,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           reason: parsed.data.reason,
           correlationId: parsed.data.requestId,
           metadata: { replayed: result.replayed },
-        }).then(() => true).catch(() => false);
+        })) !== null;
         return NextResponse.json({
           result,
           completionAuditRecorded,
@@ -104,7 +105,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         }, { headers: noStore });
       } catch (error) {
         const code = error instanceof CertificateError ? error.code : "CERTIFICATE_REVOCATION_FAILED";
-        await writeAuditEvent({
+        await writeAuditEventSafely({
           actorUserId: authz.session.user.id,
           action: "certificate.revoke",
           resourceType: "course_certificate",
@@ -113,7 +114,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           reason: parsed.data.reason,
           correlationId: parsed.data.requestId,
           metadata: { errorCode: code },
-        }).catch(() => undefined);
+        });
         const status = code === "NOT_FOUND" ? 404 : code === "ADMIN_REQUIRED" ? 403 : code === "INVALID_REQUEST" ? 400 : 409;
         return NextResponse.json({ error: code }, { status, headers: noStore });
       }

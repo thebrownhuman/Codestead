@@ -21,6 +21,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import type { ExamCatalogEntry } from "@/lib/exams/contracts";
+import { readJsonBody } from "@/lib/http/json-body";
 
 import styles from "./exams.module.css";
 
@@ -78,9 +79,9 @@ export function ExamCatalog() {
       setLoading(true);
       try {
         const response = await fetch("/api/exams", { cache: "no-store" });
-        const body = await response.json() as { exams?: readonly ExamCatalogEntry[]; error?: string };
-        if (!response.ok) throw new Error(body.error ?? "Could not load exams.");
-        if (!cancelled) setExams(body.exams ?? []);
+        const body = await readJsonBody<{ exams: readonly ExamCatalogEntry[]; error: string }>(response);
+        if (!response.ok || !body?.exams) throw new Error(body?.error ?? "Could not load exams.");
+        if (!cancelled) setExams(body.exams);
       } catch (loadError) {
         if (!cancelled) setError(loadError instanceof Error ? loadError.message : "Could not load exams.");
       } finally {
@@ -136,16 +137,12 @@ export function ExamCatalog() {
           },
         }),
       });
-      const body = await response.json() as {
-        exam?: { sessionId: string };
-        error?: string;
-        sessionId?: string;
-      };
+      const body = await readJsonBody<{ exam: { sessionId: string }; error: string; sessionId: string }>(response);
       if (!response.ok) {
-        if (body.sessionId) router.push(`/exams/${body.sessionId}`);
-        throw new Error(body.error ?? "The exam could not be started.");
+        if (body?.sessionId) router.push(`/exams/${body.sessionId}`);
+        throw new Error(body?.error ?? "The exam could not be started.");
       }
-      if (!body.exam) throw new Error("The exam session was not returned.");
+      if (!body?.exam) throw new Error("The exam session was not returned.");
       router.push(`/exams/${body.exam.sessionId}`);
     } catch (startError) {
       setError(startError instanceof Error ? startError.message : "The exam could not be started.");

@@ -10,6 +10,7 @@ import {
   transitionModuleProjectTemplate,
 } from "@/lib/projects/module-project-service";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
 const decisionSchema = z.object({
@@ -70,7 +71,7 @@ export async function POST(
       });
     } catch (error) {
       const code = error instanceof ModuleProjectError ? error.code : "MODULE_PROJECT_DECISION_FAILED";
-      await writeAuditEvent({
+      await writeAuditEventSafely({
         actorUserId: authz.session.user.id,
         action: "module_project.review",
         resourceType: "module_project_template",
@@ -79,10 +80,10 @@ export async function POST(
         outcome: "failure",
         correlationId: parsed.data.requestId,
         metadata: { targetStage: parsed.data.targetStage, expectedVersion: parsed.data.expectedVersion, errorCode: code },
-      }).catch(() => undefined);
+      });
       return adminJson({ error: code }, status(code));
     }
-    const completionAuditRecorded = await writeAuditEvent({
+    const completionAuditRecorded = (await writeAuditEventSafely({
       actorUserId: authz.session.user.id,
       action: "module_project.review",
       resourceType: "module_project_template",
@@ -91,7 +92,7 @@ export async function POST(
       outcome: "success",
       correlationId: parsed.data.requestId,
       metadata: { targetStage: parsed.data.targetStage, rowVersion: result.rowVersion, replayed: result.replayed },
-    }).then(() => true).catch(() => false);
+    })) !== null;
     return adminJson({
       result,
       completionAuditRecorded,

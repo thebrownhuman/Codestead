@@ -6,6 +6,7 @@ import { BookOpenCheck, CheckCircle2, FileSearch, RefreshCw, ShieldCheck, Upload
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
+import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 import styles from "./module-projects.module.css";
 
 type Template = {
@@ -64,12 +65,20 @@ export function AdminModuleProjects() {
     await json("/api/security/fresh-mfa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: totp }) });
   }
 
+  async function refresh() {
+    setError(null);
+    try { await load(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Load failed."); }
+  }
+
   async function mutate(fingerprint: string, operation: () => Promise<unknown>, success: string) {
     setBusy(fingerprint); setError(null); setNotice(null);
     try {
       await authorize();
       await operation();
-      requestRef.current = null; setTotp(""); setNotice(success); await load();
+      requestRef.current = null; setTotp("");
+      const refreshNote = await refreshAfterChange(load);
+      setNotice(`${success}${refreshNote}`);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Operation failed safely."); }
     finally { setBusy(null); }
   }
@@ -93,7 +102,7 @@ export function AdminModuleProjects() {
   return <main className={styles.adminStudio}>
     <header className={styles.hero}>
       <div><span className={styles.eyebrow}>Human project publication</span><h1>Module project review</h1><p>Every generated brief begins as a draft. Review the learner scenario, milestones, normal/boundary/failure checks, and solution-free promise before learners can see it as ready.</p></div>
-      <button className="button button-secondary" onClick={() => void load()} type="button"><RefreshCw size={15} /> Refresh</button>
+      <button className="button button-secondary" onClick={() => void refresh()} type="button"><RefreshCw size={15} /> Refresh</button>
     </header>
     <p className={styles.safeNotice}><ShieldCheck size={17} /><span>Promotion is MFA-protected, version-checked, and bound to the exact current course publication. A template cannot award mastery, badges, XP, coins, or certificates.</span></p>
     {error ? <p className={styles.error} role="alert">{error}</p> : null}{notice ? <p className={styles.success} role="status">{notice}</p> : null}
