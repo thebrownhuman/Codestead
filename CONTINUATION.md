@@ -347,11 +347,11 @@ npm --version
 npm ci
 ```
 
-Local development requires a populated `.env`, PostgreSQL, and migration/bootstrap setup:
+Local development requires a populated `.env` and Docker for the local PostgreSQL database:
 
 ```powershell
 Copy-Item .env.example .env
-npm run db:migrate
+npm run db:local
 npm run bootstrap:admin
 npm run dev
 ```
