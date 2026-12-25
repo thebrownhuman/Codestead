@@ -4,6 +4,7 @@ import { BadgeCheck, ExternalLink, GitBranch as Github, RefreshCw, ShieldCheck, 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { readJsonBody } from "@/lib/http/json-body";
 import styles from "./milestones.module.css";
 
 type Choice = { id: string; title: string; selected: boolean; summary?: string; status?: string; githubUrl?: string; description?: string; icon?: string; version?: string };
@@ -59,8 +60,8 @@ export function PortfolioEditor() {
   const load = useCallback(async () => {
     setError(null);
     const response = await fetch("/api/portfolio", { cache: "no-store" });
-    const body = await response.json() as { settings?: Settings; error?: string };
-    if (!response.ok || !body.settings) throw new Error(body.error ?? "PORTFOLIO_LOAD_FAILED");
+    const body = await readJsonBody<{ settings: Settings; error: string }>(response);
+    if (!response.ok || !body?.settings) throw new Error(body?.error ?? "PORTFOLIO_LOAD_FAILED");
     apply(body.settings);
     setRefreshPending(false);
     setWarning(null);
@@ -70,8 +71,8 @@ export function PortfolioEditor() {
     let active = true;
     void fetch("/api/portfolio", { cache: "no-store" })
       .then(async (response) => {
-        const body = await response.json() as { settings?: Settings; error?: string };
-        if (!response.ok || !body.settings) throw new Error(body.error ?? "PORTFOLIO_LOAD_FAILED");
+        const body = await readJsonBody<{ settings: Settings; error: string }>(response);
+        if (!response.ok || !body?.settings) throw new Error(body?.error ?? "PORTFOLIO_LOAD_FAILED");
         if (active) apply(body.settings);
       })
       .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "PORTFOLIO_LOAD_FAILED"); });
@@ -99,8 +100,8 @@ export function PortfolioEditor() {
           selectedCertificateIds: certificates,
         }),
       });
-      const body = await response.json() as MutationResponse;
-      if (!response.ok || !body.result) throw new Error(body.error ?? "PORTFOLIO_UPDATE_FAILED");
+      const body = await readJsonBody<MutationResponse>(response);
+      if (!response.ok || !body?.result) throw new Error(body?.error ?? "PORTFOLIO_UPDATE_FAILED");
       if (body.settings) {
         if (withdraw) setSettings({ ...settings, profile: body.settings.profile });
         else apply(body.settings);

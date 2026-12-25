@@ -108,4 +108,15 @@ describe("administrator API client", () => {
       status: 403,
     });
   });
+
+  it("rejects a successful answer that is not JSON instead of handing out null", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>Sign in</html>", { status: 200 })));
+
+    const promise = requestAdminJson("/api/admin/dashboard");
+    await expect(promise).rejects.toBeInstanceOf(AdminApiError);
+    await expect(promise).rejects.toMatchObject({
+      message: "The administrator service did not respond.",
+      status: 200,
+    });
+  });
 });

@@ -3,6 +3,8 @@
 import { BookPlus, CheckCircle2, RefreshCw, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { refreshAfterChange } from "@/lib/http/refresh-after-change";
+
 import { formatDateTime, requestAdminJson } from "./admin-utils";
 import styles from "./admin.module.css";
 import { EmptyState, ErrorState, LoadingState, StatusPill } from "./status-pill";
@@ -67,7 +69,8 @@ export function AdminLearningRequestQueue() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ decision, reason }),
       });
-      await load();
+      const refreshNote = await refreshAfterChange(load);
+      if (refreshNote) setError(`Request ${decision}.${refreshNote}`);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Decision failed.";
       setError(message === "FRESH_MFA_REQUIRED" ? "Verify fresh MFA before deciding a curriculum request." : message);

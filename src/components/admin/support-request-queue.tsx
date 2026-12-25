@@ -3,6 +3,7 @@
 import { Select } from "@/components/ui/select";
 
 import { useCallback, useEffect, useState } from "react";
+import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 import { decodeSupportDetails } from "@/lib/learning-requests/support-contract";
 import { formatDateTime, requestAdminJson } from "./admin-utils";
 import { EmptyState, ErrorState, LoadingState } from "./status-pill";
@@ -37,7 +38,8 @@ export function AdminSupportRequestQueue() {
     setBusy(id); setError(null);
     try {
       await requestAdminJson(`/api/admin/learning-requests/${encodeURIComponent(id)}/decision`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision: "fixed", reply: replies[id]?.trim() ?? "" }) });
-      await load();
+      const refreshNote = await refreshAfterChange(load);
+      if (refreshNote) setError(`Request marked fixed.${refreshNote}`);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "The request could not be marked fixed."); }
     finally { setBusy(null); }
   }

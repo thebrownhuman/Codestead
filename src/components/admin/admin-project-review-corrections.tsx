@@ -6,6 +6,7 @@ import { FileSearch, RefreshCw, ShieldCheck, Wrench } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
+import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 
 import { formatDateTime, humanize, requestAdminJson } from "./admin-utils";
 import styles from "./admin.module.css";
@@ -147,14 +148,23 @@ export function AdminProjectReviewCorrections() {
         }),
       });
       setSelectedId(body.correction.id);
-      setMessage(`Correction was durably queued for ${body.execution.worker}. The original and effective reviews remain unchanged until verified worker completion.`);
       setTotp("");
       requestRef.current = null;
-      await load();
+      const refreshNote = await refreshAfterChange(load);
+      setMessage(`Correction was durably queued for ${body.execution.worker}. The original and effective reviews remain unchanged until verified worker completion.${refreshNote}`);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Correction could not be queued.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function refresh() {
+    setError(null);
+    try {
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Corrections could not be loaded.");
     }
   }
 
@@ -177,13 +187,15 @@ export function AdminProjectReviewCorrections() {
           body: JSON.stringify({ requestId: crypto.randomUUID(), reason: retryReason }),
         },
       );
-      setMessage(`Retry ${body.report.duplicate ? "was already" : "is now"} durably queued for ${body.execution.worker}.`);
       setTotp("");
-      const refreshed = await requestAdminJson<{ detail: CorrectionDetail }>(
-        `/api/admin/project-review-corrections/${encodeURIComponent(detail.correction.id)}`,
-      );
-      setDetail(refreshed.detail);
-      await load();
+      const refreshNote = await refreshAfterChange(async () => {
+        const refreshed = await requestAdminJson<{ detail: CorrectionDetail }>(
+          `/api/admin/project-review-corrections/${encodeURIComponent(detail.correction.id)}`,
+        );
+        setDetail(refreshed.detail);
+        await load();
+      });
+      setMessage(`Retry ${body.report.duplicate ? "was already" : "is now"} durably queued for ${body.execution.worker}.${refreshNote}`);
     } catch (retryError) {
       setError(retryError instanceof Error ? retryError.message : "Correction retry failed safely.");
     } finally {
@@ -196,7 +208,7 @@ export function AdminProjectReviewCorrections() {
       <div><span className={styles.eyebrow}>Append-only evidence</span><h1>Project review <span>corrections</span></h1><p>Re-analyze the exact pinned commit with static rules. Original findings remain immutable; no AI or repository execution is permitted.</p></div>
       <div className={styles.headActions}>
         <label className={styles.compactField}>Queue<Select aria-label="Correction queue scope" onChange={(event) => setScope(event.target.value as typeof scope)} value={scope}><option value="actionable">Needs action</option><option value="all">All</option></Select></label>
-        <button aria-label="Refresh corrections" className="button button-secondary" onClick={() => void load()} type="button"><RefreshCw size={14} /> Refresh</button>
+        <button aria-label="Refresh corrections" className="button button-secondary" onClick={() => void refresh()} type="button"><RefreshCw size={14} /> Refresh</button>
       </div>
     </header>
     {error && <p className={styles.inlineError} role="alert">{error}</p>}

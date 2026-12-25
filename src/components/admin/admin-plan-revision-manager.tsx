@@ -6,6 +6,7 @@ import { GitCompareArrows, History, ListRestart, Route } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
+import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 
 import { formatDateTime, humanize, requestAdminJson } from "./admin-utils";
 import styles from "./admin.module.css";
@@ -316,12 +317,12 @@ export function AdminPlanRevisionManager({ learnerId }: { readonly learnerId: st
           body: JSON.stringify(body),
         },
       );
-      await loadHistoryAndLatest();
       setTotp("");
       setReason("");
       setNote("");
       setPreview(null);
-      setMessage("A new append-only plan revision was saved, audited, and sent to the learner.");
+      const refreshNote = await refreshAfterChange(loadHistoryAndLatest);
+      setMessage(`A new append-only plan revision was saved, audited, and sent to the learner.${refreshNote}`);
     } catch (error) {
       setIsError(true);
       setMessage(errorMessage(error, "The plan revision could not be saved."));
@@ -353,11 +354,11 @@ export function AdminPlanRevisionManager({ learnerId }: { readonly learnerId: st
           }),
         },
       );
-      await loadHistoryAndLatest();
       setTotp("");
       setReason("");
       setPreview(null);
-      setMessage(`Revision ${revision} was restored as a new append-only revision. The learner was notified.`);
+      const refreshNote = await refreshAfterChange(loadHistoryAndLatest);
+      setMessage(`Revision ${revision} was restored as a new append-only revision. The learner was notified.${refreshNote}`);
     } catch (error) {
       setIsError(true);
       setMessage(errorMessage(error, "The plan could not be reverted."));

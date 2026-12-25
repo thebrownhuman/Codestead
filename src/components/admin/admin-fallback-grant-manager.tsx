@@ -6,6 +6,8 @@ import { KeyRound, ShieldAlert, WalletCards } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
+import { readJsonBody } from "@/lib/http/json-body";
+import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 
 import { credentialTail, formatDateTime, humanize, requestAdminJson } from "./admin-utils";
 import styles from "./admin.module.css";
@@ -185,13 +187,13 @@ export function AdminFallbackGrantManager({ learnerId }: { readonly learnerId: s
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ...command, requestId }),
       }));
-      const body = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Fallback access could not be granted.");
+      const body = await readJsonBody<{ error: string }>(response);
+      if (!response.ok || !body) throw new Error(body?.error ?? "Fallback access could not be granted.");
       pendingCreate.current = null;
-      setMessage("Capped fallback access granted. The learner was notified.");
       setTotp("");
       setReason("");
-      await load();
+      const refreshNote = await refreshAfterChange(load);
+      setMessage(`Capped fallback access granted. The learner was notified.${refreshNote}`);
     } catch (error) {
       setIsError(true);
       setMessage(error instanceof Error ? error.message : "Fallback access could not be granted.");
@@ -217,13 +219,13 @@ export function AdminFallbackGrantManager({ learnerId }: { readonly learnerId: s
           body: JSON.stringify({ reason, requestId }),
         },
       ));
-      const body = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Fallback access could not be revoked.");
+      const body = await readJsonBody<{ error: string }>(response);
+      if (!response.ok || !body) throw new Error(body?.error ?? "Fallback access could not be revoked.");
       pendingRevocations.current.delete(grantId);
-      setMessage("Fallback access revoked. The learner was notified.");
       setTotp("");
       setReason("");
-      await load();
+      const refreshNote = await refreshAfterChange(load);
+      setMessage(`Fallback access revoked. The learner was notified.${refreshNote}`);
     } catch (error) {
       setIsError(true);
       setMessage(error instanceof Error ? error.message : "Fallback access could not be revoked.");

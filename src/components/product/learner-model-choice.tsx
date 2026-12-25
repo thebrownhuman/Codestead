@@ -1,8 +1,13 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import type { learnerModelSettings } from "@/lib/ai/learner-model-choice";
+import { readJsonBody } from "@/lib/http/json-body";
 
 type Settings = ReturnType<typeof learnerModelSettings>;
+function isSettings(body: Partial<Settings> | null): body is Settings {
+  return Array.isArray(body?.models);
+}
+
 export function LearnerModelChoice() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [key, setKey] = useState("");
@@ -13,8 +18,8 @@ export function LearnerModelChoice() {
     return Promise.resolve()
       .then(() => fetch("/api/settings/ai-model", { cache: "no-store", signal }))
       .then(async (response) => {
-        const body = await response.json() as Settings;
-        if (!response.ok || !Array.isArray(body.models)) throw new Error();
+        const body = await readJsonBody<Settings>(response);
+        if (!response.ok || !isSettings(body)) throw new Error();
         if (signal?.aborted) return;
         setSettings(body); setKey(body.selectedKey ?? ""); setError(null);
       })
@@ -31,8 +36,8 @@ export function LearnerModelChoice() {
     setBusy(true); setError(null); setSaved(false);
     try {
       const response = await fetch("/api/settings/ai-model", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: key || null }) });
-      const body = await response.json() as Settings & { error?: string };
-      if (!response.ok || !Array.isArray(body.models)) throw new Error(body.error ?? "AI model preference could not be saved.");
+      const body = await readJsonBody<Settings & { error: string }>(response);
+      if (!response.ok || !isSettings(body)) throw new Error(body?.error ?? "AI model preference could not be saved.");
       setSettings(body); setKey(body.selectedKey ?? ""); setSaved(true);
     } catch (failure) { setError(failure instanceof Error ? failure.message : "AI model preference could not be saved."); }
     finally { setBusy(false); }

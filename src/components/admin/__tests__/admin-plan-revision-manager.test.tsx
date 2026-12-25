@@ -234,6 +234,28 @@ describe("administrator plan revision manager", () => {
     expect(JSON.stringify(revertCall?.body)).not.toMatch(/mastery|password|api.?key/i);
   });
 
+  it("still reports the restored revision when only the reload fails", async () => {
+    let reverted = false;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/security/fresh-mfa") return json({ ok: true });
+      if (url.endsWith("/revert")) { reverted = true; return json({ revision: revision(3) }, { status: 201 }); }
+      if (reverted) return json({ error: "Database is restarting." }, { status: 503 });
+      if (url.endsWith("/plans")) return json(history(2));
+      return json(url.endsWith("?revision=1") ? detail(1, 2) : detail(2, 2));
+    }));
+    const user = userEvent.setup();
+    render(<AdminPlanRevisionManager learnerId={learnerId} />);
+    await screen.findByText("Variables");
+    await user.click(screen.getByRole("button", { name: "Review & revert" }));
+    await screen.findByRole("heading", { name: "Revert diff and downstream impact" });
+    await user.type(screen.getByLabelText("Recorded reason"), "Return to the initial mentor-approved sequence.");
+    await user.type(screen.getByLabelText("Current six-digit authenticator code"), "654321");
+    await user.click(screen.getByRole("button", { name: "Revert revision 1 as new" }));
+    expect(await screen.findByText(/Revision 1 was restored.*could not be refreshed/u)).toBeInTheDocument();
+    expect(screen.queryByText(/Database is restarting/u)).not.toBeInTheDocument();
+  });
+
   it("surfaces history failures without rendering synthetic plan data", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json(
       { error: "Learning-plan history is temporarily unavailable." },

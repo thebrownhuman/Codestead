@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { readJsonBody } from "@/lib/http/json-body";
 import styles from "./module-projects.module.css";
 
 type Brief = {
@@ -96,8 +97,8 @@ export function ModuleProjectStudio() {
     setLoading(true); setError(null);
     try {
       const response = await fetch("/api/module-projects", { cache: "no-store" });
-      const body = await response.json() as { projects?: ModuleProject[]; error?: string };
-      if (!response.ok || !body.projects) throw new Error(body.error ?? "Module projects could not be loaded.");
+      const body = await readJsonBody<{ projects: ModuleProject[]; error: string }>(response);
+      if (!response.ok || !body?.projects) throw new Error(body?.error ?? "Module projects could not be loaded.");
       setItems(body.projects);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Module projects could not be loaded.");
@@ -125,11 +126,12 @@ export function ModuleProjectStudio() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requestId, templateId: item.templateId }),
       });
-      const body = await response.json() as { result?: { project: ModuleProject["project"] }; error?: string };
-      if (!response.ok || !body.result?.project) throw new Error(body.error ?? "Project could not be started.");
+      const body = await readJsonBody<{ result: { project: ModuleProject["project"] }; error: string }>(response);
+      const project = body?.result?.project;
+      if (!response.ok || !project) throw new Error(body?.error ?? "Project could not be started.");
       requestIds.current.delete(item.templateId);
       setItems((current) => current.map((entry) => entry.templateId === item.templateId
-        ? { ...entry, state: "started", reason: "Your learner-owned project already exists.", project: body.result!.project }
+        ? { ...entry, state: "started", reason: "Your learner-owned project already exists.", project }
         : entry));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Project could not be started.");

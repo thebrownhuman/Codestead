@@ -3,6 +3,8 @@
 import { BriefcaseBusiness, ExternalLink, Plus, RefreshCw, Send, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { readJsonBody } from "@/lib/http/json-body";
+import { refreshAfterChange } from "@/lib/http/refresh-after-change";
 import styles from "@/components/milestones/milestones.module.css";
 import { withStepUp } from "./step-up-request";
 
@@ -20,6 +22,12 @@ type FormState = {
   marketObservedAt: string; marketReviewedAt: string; marketExpiresAt: string;
 };
 
+async function readCareerPayload(response: Response): Promise<Payload> {
+  const body = await readJsonBody<Payload & { error: string }>(response);
+  if (!response.ok || !body?.cards || !body.courses) throw new Error(body?.error ?? "CAREER_LOAD_FAILED");
+  return { cards: body.cards, courses: body.courses };
+}
+
 const blank = (): FormState => ({ cardId: null, expectedVersion: 0, slug: "", path: "", technology: "", title: "", summary: "", futureScope: "", reason: "Administrator authored and reviewed this career guidance.", prerequisiteRationales: {}, marketEnabled: false, marketClaim: "", marketSourceUrl: "", marketRegion: "", marketObservedAt: "", marketReviewedAt: "", marketExpiresAt: "" });
 function localDateTime(iso: string) { const date = new Date(iso); const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000); return local.toISOString().slice(0,16); }
 function isoDateTime(value: string) { const date = new Date(value); if (!Number.isFinite(date.getTime())) throw new Error("Enter valid market dates."); return date.toISOString(); }
@@ -33,11 +41,9 @@ export function AdminCareerGuidance() {
 
   const load = useCallback(async () => {
     const response = await fetch("/api/admin/career", { cache: "no-store" });
-    const body = await response.json() as Payload & { error?: string };
-    if (!response.ok) throw new Error(body.error ?? "CAREER_LOAD_FAILED");
-    setData(body);
+    setData(await readCareerPayload(response));
   }, []);
-  useEffect(() => { let active = true; void fetch("/api/admin/career",{cache:"no-store"}).then(async response => { const body=await response.json() as Payload & {error?:string}; if(!response.ok) throw new Error(body.error??"CAREER_LOAD_FAILED"); if(active)setData(body); }).catch((cause:unknown)=>{if(active)setError(cause instanceof Error?cause.message:"CAREER_LOAD_FAILED");}); return()=>{active=false;}; },[]);
+  useEffect(() => { let active = true; void fetch("/api/admin/career",{cache:"no-store"}).then(async response => { const payload=await readCareerPayload(response); if(active)setData(payload); }).catch((cause:unknown)=>{if(active)setError(cause instanceof Error?cause.message:"CAREER_LOAD_FAILED");}); return()=>{active=false;}; },[]);
 
   function choose(card: Card) {
     setError(null); setMessage(null);
@@ -51,18 +57,19 @@ export function AdminCareerGuidance() {
     try {
       const market = form.marketEnabled ? { claim: form.marketClaim, sourceUrl: form.marketSourceUrl, region: form.marketRegion, observedAt: isoDateTime(form.marketObservedAt), reviewedAt: isoDateTime(form.marketReviewedAt), expiresAt: isoDateTime(form.marketExpiresAt) } : null;
       const response = await withStepUp(() => fetch("/api/admin/career", { method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ requestId:crypto.randomUUID(),cardId:form.cardId,expectedVersion:form.expectedVersion,action,slug:form.slug,path:form.path,technology:form.technology,title:form.title,summary:form.summary,futureScope:form.futureScope,reason:form.reason,market,prerequisites:Object.entries(form.prerequisiteRationales).map(([courseId,rationale])=>({courseId,rationale})) }) }));
-      const body = await response.json() as { cards?: Card[]; result?: { cardId:string }; error?: string };
-      if(!response.ok) throw new Error(body.error??"CAREER_MUTATION_FAILED");
-      await load();
-      const updated=(body.cards??[]).find((card)=>card.id===body.result?.cardId);
+      const body = await readJsonBody<{ cards: Card[]; result: { cardId:string }; error: string }>(response);
+      if(!response.ok || !body?.result) throw new Error(body?.error??"CAREER_MUTATION_FAILED");
+      const cardId=body.result.cardId;
+      const refreshNote = await refreshAfterChange(load);
+      const updated=(body.cards??[]).find((card)=>card.id===cardId);
       if(updated) choose(updated); else setForm(blank());
-      setMessage(action==="publish"?"Career card published from administrator-reviewed content.":action==="retire"?"Career card retired.":"Draft saved. Publishing remains a separate action.");
+      setMessage(`${action==="publish"?"Career card published from administrator-reviewed content.":action==="retire"?"Career card retired.":"Draft saved. Publishing remains a separate action."}${refreshNote}`);
     } catch(cause) { setError(cause instanceof Error?cause.message:"CAREER_MUTATION_FAILED"); }
     finally { setBusy(false); }
   }
 
   return <div className={styles.page}>
-    <header className={styles.hero}><div><span className={styles.eyebrow}>Career editorial desk</span><h1>Publish paths, not predictions.</h1><p>Author prerequisites and future scope. Market-demand language is optional, sourced, regional, dated, expiring, and attributable to the administrator.</p></div><div className={styles.heroActions}><button className="button button-secondary" onClick={()=>setForm(blank())} type="button"><Plus size={15}/> New draft</button><button className="button button-secondary" onClick={()=>void load().catch((cause:unknown)=>setError(cause instanceof Error?cause.message:"CAREER_LOAD_FAILED"))} type="button"><RefreshCw size={15}/> Refresh</button></div></header>
+    <header className={styles.hero}><div><span className={styles.eyebrow}>Career editorial desk</span><h1>Publish paths, not predictions.</h1><p>Author prerequisites and future scope. Market-demand language is optional, sourced, regional, dated, expiring, and attributable to the administrator.</p></div><div className={styles.heroActions}><button className="button button-secondary" onClick={()=>setForm(blank())} type="button"><Plus size={15}/> New draft</button><button className="button button-secondary" onClick={()=>{setError(null);void load().catch((cause:unknown)=>setError(cause instanceof Error?cause.message:"CAREER_LOAD_FAILED"));}} type="button"><RefreshCw size={15}/> Refresh</button></div></header>
     <aside className={styles.notice}><ShieldCheck size={19}/><span>A card cannot publish when any prerequisite lacks a current verified course version, or when a market claim lacks a source URL, region, observation/review/expiry dates, and administrator identity.</span></aside>
     <div className={styles.adminLayout}>
       <section className={`${styles.panel} card ${styles.adminList}`}><div className={styles.panelHead}><div><h2>Editorial queue</h2><p>{data?.cards.length??0} cards</p></div></div><div className={styles.collection}>{data?.cards.map(card=><button aria-current={form.cardId===card.id} key={card.id} onClick={()=>choose(card)} type="button"><strong>{card.title}</strong><br/><small>{card.technology} · {card.status} · v{card.rowVersion}</small></button>)}</div></section>
