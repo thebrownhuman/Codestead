@@ -15,7 +15,7 @@ const schema = z.object({
   requestId: z.uuid(),
   // Omit to approve every artifact of the version.
   artifactIds: z.array(z.uuid()).min(1).max(2_000).optional(),
-  reason: z.string().trim().min(8).max(500),
+  reason: z.string().trim().min(20).max(500),
 }).strict();
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ versionId: string }> }) {
@@ -27,7 +27,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const jsonBody = await readBoundedJson(request);
     if (jsonBody.response?.status === 413) return secureAdminResponse(jsonBody.response);
     const body = schema.safeParse(jsonBody.value);
-    if (!body.success) return adminJson({ error: "Provide a request id, a reason, and optional artifact ids." }, 400);
+    if (!body.success) return adminJson({ error: "Provide a request id, a reason of at least 20 characters, and optional artifact ids." }, 400);
     const gate = await authorizeCurriculumAdmin({ actorUserId: authz.session.user.id, sessionId: authz.session.session.id, actorRole: authz.account.role, reason: body.data.reason, action: "curriculum.review" });
     if (!gate.allowed) return adminJson({ error: gate.code }, 403);
     const scope = body.data.artifactIds ? "selected" : "all";

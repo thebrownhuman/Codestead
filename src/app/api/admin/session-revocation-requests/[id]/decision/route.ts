@@ -14,6 +14,7 @@ import {
 import { requireAdmin } from "@/lib/http/authz";
 import { isUuid } from "@/lib/http/uuid";
 import { notifyRevocationDecision } from "@/lib/session-notifications";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import {
   writeAuditEvent,
   writeAuditEventInTransaction,
@@ -235,7 +236,7 @@ export async function POST(
     return adminJson({ error: "This request has already been decided differently." }, 409);
   }
   if (outcome.kind === "replay") {
-    await writeAuditEvent({
+    await writeAuditEventSafely({
       actorUserId: authz.session.user.id,
       subjectUserId: outcome.userId,
       action: "session.revocation_decide",

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { readJsonBody } from "@/lib/http/json-body";
 import { refreshAfterChange } from "@/lib/http/refresh-after-change";
+import { serverWarning } from "@/lib/http/server-warning";
 import styles from "@/components/milestones/milestones.module.css";
 import { withStepUp } from "./step-up-request";
 
@@ -71,7 +72,7 @@ export function AdminCertificateManager() {
       setSelectedId(null);
       setReason("");
       const refreshNote = await refreshAfterChange(load);
-      setMessage(`Certificate revoked. Its public verifier now shows only the revoked state; the reason stays private.${refreshNote}`);
+      setMessage(`Certificate revoked. Its public verifier now shows only the revoked state; the reason stays private.${serverWarning(body)}${refreshNote}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "CERTIFICATE_REVOCATION_FAILED");
     } finally {

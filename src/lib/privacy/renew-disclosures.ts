@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db/client";
 import { consentRecord, user } from "@/lib/db/schema";
 import { lockUserAuthority } from "@/lib/security/user-authority-lock";
-import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { disclosureRenewalDecisions, ENROLLMENT_DISCLOSURE_VERSION, getCurrentConsentsFrom } from "./consent";
 
 export async function renewDisclosures(userId: string, requestId: string) {
@@ -20,7 +20,7 @@ export async function renewDisclosures(userId: string, requestId: string) {
     return { replayed: inserted.length === 0, purposes: decisions.map((row) => row.purpose) };
   });
   if (!result) return NextResponse.json({ error: "Your disclosures could not be renewed. Refresh and review your account status." }, { status: 409 });
-  await writeAuditEvent({ actorUserId: userId, subjectUserId: userId, action: "consent.disclosures_renewed",
+  await writeAuditEventSafely({ actorUserId: userId, subjectUserId: userId, action: "consent.disclosures_renewed",
     resourceType: "consent", resourceId: "retention_policy", outcome: "success",
     metadata: { policyVersion: ENROLLMENT_DISCLOSURE_VERSION, ...result } });
   return NextResponse.json({ ok: true, ...result }, { headers: { "Cache-Control": "private, no-store" } });

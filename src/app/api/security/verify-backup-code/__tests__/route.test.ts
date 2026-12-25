@@ -61,6 +61,16 @@ describe("session recovery-code verification", () => {
     expect(JSON.stringify(mocks.writeAuditEvent.mock.calls)).not.toContain(code);
   });
 
+  it("accepts the spent code when only its audit entry fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.writeAuditEvent.mockRejectedValueOnce(new Error("audit store unavailable"));
+    const response = await POST(request("recovery-code-1234"));
+    expect(response.status).toBe(200);
+    expect(mocks.set).toHaveBeenCalledWith({ mfaVerifiedAt: expect.any(Date) });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("audit.write_failed"));
+    log.mockRestore();
+  });
+
   it("audits denial without retaining the submitted recovery code", async () => {
     const code = "invalid-recovery-code";
     mocks.verifyBackupCode.mockRejectedValueOnce(new Error("invalid"));

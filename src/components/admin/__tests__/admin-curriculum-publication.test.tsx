@@ -70,7 +70,6 @@ describe("administrator curriculum editorial queue", () => {
       const url = String(input);
       if (url === "/api/admin/curriculum") return json({ candidates: [{ ...candidates[0], stage: "verified", isCurrent: true, examAvailability: { open: false, reason: "missing release evidence" }, notRunReports: [] }], reviewQueue: { total: 0, courseCount: 0, statusCounts: [], courseCounts: [], items: [] } });
       if (url.endsWith("/artifacts")) return json({ artifacts: [] });
-      if (url.endsWith("/owner-review")) return json({ reviewedArtifactIds: [] });
       if (url.endsWith("/evidence") && init?.method === "POST") return json({ report: { evidenceVersion: 1 } });
       throw new Error(`Unexpected request: ${url}`);
     });
@@ -284,17 +283,8 @@ describe("administrator curriculum editorial queue", () => {
       if (url === `/api/admin/curriculum/versions/${versionDraft}/artifacts`) return json({ artifacts: [artifactFor(draftItem)] });
       if (url === `/api/admin/curriculum/versions/${versionCurrent}/artifacts`) return json({ artifacts: [] });
       if (url === `/api/admin/curriculum/versions/${versionPrior}/artifacts`) return json({ artifacts: [] });
-      if (url === `/api/admin/curriculum/versions/${versionDraft}/owner-review`) {
-        if (method === "POST") {
-          queue = { ...queue, total: 0, statusCounts: [], items: [] };
-          return json({ updated: 1, reviewedArtifactIds: [artifactDraft] });
-        }
-        return json({ reviewedArtifactIds: [] });
-      }
-      if (url === `/api/admin/curriculum/versions/${versionCurrent}/owner-review`) return json({ reviewedArtifactIds: [] });
-      if (url === `/api/admin/curriculum/versions/${versionPrior}/owner-review`) return json({ reviewedArtifactIds: [] });
       if (url === `/api/admin/curriculum/artifacts/${artifactDraft}`) return json({ detail: detailFor(draftItem) });
-      if (url === "/api/admin/curriculum/stage" && method === "POST") return json({ ok: true });
+      if (url === "/api/admin/curriculum/stage" && method === "POST") return json({ ok: true, warning: "The staging audit entry could not be saved." });
       if (url === `/api/admin/curriculum/versions/${versionDraft}/gate?target=verified`) {
         return json({ gate: { allowed: true, issues: [], warnings: [{ code: "RUNTIME_LESSON_MISSING", artifactKey: "python.variables", message: "Runtime lesson missing." }], reportHash: "hash-ok" } });
       }
@@ -318,6 +308,7 @@ describe("administrator curriculum editorial queue", () => {
       "/api/admin/curriculum/stage",
       expect.objectContaining({ method: "POST" }),
     ));
+    expect(await screen.findByText(/The staging audit entry could not be saved\.$/)).toBeInTheDocument();
 
     expect(screen.queryByText("Reviewed")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Approve all/i }));
@@ -367,7 +358,6 @@ describe("administrator curriculum editorial queue", () => {
         reviewQueue: { total: 0, courseCount: 0, statusCounts: [], courseCounts: [], items: [] },
       });
       if (/\/versions\/[^/]+\/artifacts$/.test(url)) return json({ artifacts: [] });
-      if (/\/versions\/[^/]+\/owner-review$/.test(url)) return json({ reviewedArtifactIds: [] });
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -396,7 +386,6 @@ describe("administrator curriculum editorial queue", () => {
         reviewQueue: { total: 0, courseCount: 0, statusCounts: [], courseCounts: [], items: [] },
       });
       if (url === `/api/admin/curriculum/versions/${versionOne}/artifacts`) return json({ artifacts: [] });
-      if (url === `/api/admin/curriculum/versions/${versionOne}/owner-review`) return json({ reviewedArtifactIds: [] });
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -421,7 +410,6 @@ describe("administrator curriculum editorial queue", () => {
         reviewQueue: { total: 0, courseCount: 0, statusCounts: [], courseCounts: [], items: [] },
       });
       if (url === `/api/admin/curriculum/versions/${versionOne}/artifacts`) return json({ artifacts: [] });
-      if (url === `/api/admin/curriculum/versions/${versionOne}/owner-review`) return json({ reviewedArtifactIds: [] });
       if (url === "/api/admin/curriculum/stage" && method === "POST") {
         return new Response(JSON.stringify({ error: "FRESH_MFA_REQUIRED" }), { status: 401, headers: { "content-type": "application/json" } });
       }
@@ -449,7 +437,6 @@ describe("administrator curriculum editorial queue", () => {
         reviewQueue: { total: 0, courseCount: 0, statusCounts: [], courseCounts: [], items: [] },
       });
       if (url === `/api/admin/curriculum/versions/${versionOne}/artifacts`) return json({ artifacts: [] });
-      if (url === `/api/admin/curriculum/versions/${versionOne}/owner-review`) return json({ reviewedArtifactIds: [] });
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -481,8 +468,6 @@ describe("administrator curriculum editorial queue", () => {
       });
       if (url === `/api/admin/curriculum/versions/${versionOne}/artifacts`) return json({ artifacts: [artifactFor(queueItems[0]!)] });
       if (url === `/api/admin/curriculum/versions/${versionTwo}/artifacts`) return json({ artifacts: [] });
-      if (url === `/api/admin/curriculum/versions/${versionOne}/owner-review`) return json({ reviewedArtifactIds: [] });
-      if (url === `/api/admin/curriculum/versions/${versionTwo}/owner-review`) return json({ reviewedArtifactIds: [] });
       if (url === `/api/admin/curriculum/artifacts/${artifactOne}`) return json({ detail: detailFor(queueItems[0]!) });
       if (url === `/api/admin/curriculum/artifacts/${artifactOne}/review` && method === "POST") return json({ ok: true });
       throw new Error(`Unexpected request: ${url}`);

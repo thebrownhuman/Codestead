@@ -59,13 +59,13 @@
       "file": "src/app/api/exams/_lib/service.ts",
       "purpose": "exam sessions and answers",
       "anchors": 4,
-      "sourceSha256": "599fd7c9d87781159b826f0d524760eab386038d019255f3de92ca42f35a424c"
+      "sourceSha256": "7daa748e5729efd71ffd2ccf7d776444bf203a4e9b560e8ef39965342e4aa646"
     },
     {
       "file": "src/lib/learning-service/drizzle-store.ts",
       "purpose": "learning sessions and attempts",
       "anchors": 4,
-      "sourceSha256": "0f8a72128c713c52487f154bf6dac466fdc4a8fd01eccad5b565e1adccd9c77a"
+      "sourceSha256": "a564a992ded3d535e98df8b80cd32e1737cc63d16eb685bbd26d55fb8b87f6a5"
     },
     {
       "file": "src/lib/daily-review/service.ts",
@@ -113,13 +113,13 @@
       "file": "src/lib/projects/module-project-service.ts",
       "purpose": "exact-version learner-owned module-project eligibility and idempotent start",
       "anchors": 4,
-      "sourceSha256": "3b4824dc8e7b30a85c75ca1ff2c2842045cfdba4b61b3b3b74cd72712208b8e4"
+      "sourceSha256": "51567c96dd908b2766f6c8ba65b0627bfa6e3d11f503adfb429f072f6530902e"
     },
     {
       "file": "src/lib/achievements/trophy-cabinet.ts",
       "purpose": "learner-owned certificate and independent mastery trophy projection",
       "anchors": 3,
-      "sourceSha256": "97e18c644acd82affed768be0ed8dec584750ebaec45f127f16acfc432a4817a"
+      "sourceSha256": "3e53ad303a76b11ed51be0dde4d697691639b2bc952dbc4e9bef1fa7e4c97c43"
     },
     {
       "file": "src/lib/preferences/profile-settings.ts",
@@ -178,7 +178,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "c7f1a42dd804e665a2963a5dcc70cfd64a76f326b995f9a2368309dba0c3dede"
+      "operationSourceSha256": "a618bbf46a29e3328617567a05caa434b884762a6b21ec596679c36cb287f0a1"
     },
     {
       "operation": "POST /api/admin/access-requests/[id]/reject",
@@ -191,7 +191,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "8a6908dd3a41e5a326c8215c9cff1a2b43bd099455b4464f38b54368287116b9"
+      "operationSourceSha256": "4e0daed80faebd9edcc0ab5d77b42a9ef08876735ae13903235e3c1bc4d688da"
     },
     {
       "operation": "GET /api/admin/access-requests",
@@ -516,7 +516,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "5635b4fdb3572073bbc6e2ecd2fb299e77ae9ad625a1db3b9e553e3921979b37"
+      "operationSourceSha256": "c25cac23daf324cd10073edcd7e3c97afd025f67da293c493dbf2d124e8c5508"
     },
     {
       "operation": "GET /api/admin/curriculum/versions/[versionId]/artifacts",
@@ -815,7 +815,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "bb2f07b8ce979e40c2ae5faed310f47fafc0db6e5a006997e98f48d9db25d15e"
+      "operationSourceSha256": "b3f052fb1f71a8fb6e4704975d277b59cc6c2cf663b6d68d95e51e4ac84c91fb"
     },
     {
       "operation": "GET /api/admin/learners/[learnerId]/sessions",
@@ -997,7 +997,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "a11473ebdca01af806836958555d8a48861fd531ae8688c5b49d00ad60522ab1"
+      "operationSourceSha256": "f0d0f5188670112f9dbe8e89c29c06ebebc89ff8c5952a45fdd11d1ca304ff48"
     },
     {
       "operation": "GET /api/admin/session-revocation-requests",
@@ -1374,7 +1374,7 @@
       "admin": "allowed",
       "objectAuthorization": "session-user",
       "ownershipProof": "identifier bound by eq(providerCredential.userId, authz.session.user.id)",
-      "operationSourceSha256": "c85f9d98919c6c84d9e4e6ffcc582fe1f9363f525ccf7c13cf54ba4015ec8d79"
+      "operationSourceSha256": "3f19379245327d9781f4aae429df5b92c9c0050415ea3b9007e2f5a5a7380e56"
     },
     {
       "operation": "PATCH /api/credentials/[id]",
@@ -1387,7 +1387,7 @@
       "admin": "allowed",
       "objectAuthorization": "session-user",
       "ownershipProof": "identifier bound by eq(providerCredential.userId, authz.session.user.id)",
-      "operationSourceSha256": "e21c3ed3e52b48d5719d13406dbad6025e384bf2b6e78e69a25e864b8e3819db"
+      "operationSourceSha256": "42e1ce9fe733b2439b5f89a30ae0e8844528e7880045c20f16e0c4958145bac4"
     },
     {
       "operation": "GET /api/credentials",
@@ -1413,7 +1413,7 @@
       "admin": "allowed",
       "objectAuthorization": "session-user",
       "ownershipProof": "all user context is derived from authz.session.user.id",
-      "operationSourceSha256": "43794639a99eb3ffdaa759104b92792da06fb5f73344b5ead282c08ccb5a5814"
+      "operationSourceSha256": "6a4bdbf2d204f69451a79df59d951cabc9f7d365ebd4f03f7d613688834bead6"
     },
     {
       "operation": "GET /api/drafts",
@@ -2128,7 +2128,7 @@
       "admin": "allowed",
       "objectAuthorization": "session-user",
       "ownershipProof": "all user context is derived from authz.session.user.id",
-      "operationSourceSha256": "2db9103476eb4426b56144270a202a19d913bed7d4a410d8bf034a7d0dff1995"
+      "operationSourceSha256": "00ac3cf3aea78149fc5723d5efedf808338ac33ec2530dfdbb2195ba6fa7875c"
     },
     {
       "operation": "POST /api/projects/[id]/review",
@@ -2206,7 +2206,7 @@
       "admin": "allowed",
       "objectAuthorization": "session-user",
       "ownershipProof": "all user context is derived from authz.session.user.id",
-      "operationSourceSha256": "1074c373f7cdf6fea69f2e819b08bbe9de61e92c5b2724728b201a2d2ee88282"
+      "operationSourceSha256": "233073e33502a9a81c2a6e6cfb96fe08b78c3470b007a1b20be134487e8d9ffb"
     },
     {
       "operation": "POST /api/projects",
@@ -2258,7 +2258,7 @@
       "admin": "allowed",
       "objectAuthorization": "session-user",
       "ownershipProof": "all user context is derived from authz.session.user.id",
-      "operationSourceSha256": "a7e8a0a72226134f07d4a9a4f1677d4fb5a1b6448eb7f456f517565cd101f2a8"
+      "operationSourceSha256": "794974da384a505ddd20565344f4c1929c9ce18d3c237368cf9959ef34e21e2e"
     },
     {
       "operation": "GET /api/security/password-status",
@@ -2284,7 +2284,7 @@
       "admin": "allowed",
       "objectAuthorization": "public-input",
       "ownershipProof": "validated public request",
-      "operationSourceSha256": "bd1f18b2fa523ca2d70569acf76620f9ec937f84aabff6ec61effb5f6e21d781"
+      "operationSourceSha256": "335d0805f6b689bf280c72fdb9b7bf64037b7fa4f9cbfd722441d6ab4ae8f7e5"
     },
     {
       "operation": "POST /api/security/verify-backup-code",
@@ -2297,7 +2297,7 @@
       "admin": "allowed",
       "objectAuthorization": "session-user",
       "ownershipProof": "all user context is derived from authz.session.user.id",
-      "operationSourceSha256": "7e647d765aaaf3d20123f4a41daa93a30abed8837652c9bcf1955dbec69cd98b"
+      "operationSourceSha256": "688bc01fb3c409482849eae2b332ef5ba03a2dd43bc957774ad0fdb09802d65f"
     },
     {
       "operation": "GET /api/session-revocation-requests",
@@ -2336,7 +2336,7 @@
       "admin": "allowed",
       "objectAuthorization": "session-user",
       "ownershipProof": "identifier bound by userId: authz.session.user.id",
-      "operationSourceSha256": "ea63981d9a82d01db8f5038cdcb3aef954c7200f785a12ffe372ea336414468b"
+      "operationSourceSha256": "b8f7a2fb8cff6376b75c5a871e14bd65bb393c6cc9734db8e710bec626b92a76"
     },
     {
       "operation": "DELETE /api/sessions",
@@ -2349,7 +2349,7 @@
       "admin": "allowed",
       "objectAuthorization": "session-user",
       "ownershipProof": "all user context is derived from authz.session.user.id",
-      "operationSourceSha256": "5929a156c1ddb9ce459bb7fb86470fa9a1020415d6b5096a908e5f4968e589ba"
+      "operationSourceSha256": "192906c8c3580529e814d3f3e15693eff3fcbec261cf0e67b8cfc52cc23b29f0"
     },
     {
       "operation": "GET /api/sessions",

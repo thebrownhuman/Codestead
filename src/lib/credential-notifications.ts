@@ -16,12 +16,30 @@ const actionLabel = {
   delete: "deleted",
 } as const;
 
-export async function notifyCredentialChanged(input: {
+type CredentialChange = {
   userId: string;
   provider: string;
   action: keyof typeof actionLabel;
   idempotencySeed: string;
-}) {
+};
+
+/**
+ * Tells the owner that a credential changed. The change is already saved when
+ * this runs, so a failed notice is logged and never turns it into an error.
+ */
+export async function notifyCredentialChanged(input: CredentialChange) {
+  try {
+    await sendCredentialNotice(input);
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: "credential.notice_failed",
+      action: input.action,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    }));
+  }
+}
+
+async function sendCredentialNotice(input: CredentialChange) {
   const [owner] = await db
     .select({ email: user.email, name: user.name })
     .from(user)

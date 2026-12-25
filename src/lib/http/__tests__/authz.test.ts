@@ -100,6 +100,7 @@ describe("protected request authorization", () => {
     const result = await requireAuth();
     const response = mustResponse(result.response);
     expect(response.status).toBe(403);
+    expect(response.headers.get("x-codestead-session")).toBe("denied");
     expect(await responseBody(response)).toMatchObject({ code });
   });
 
@@ -122,6 +123,7 @@ describe("protected request authorization", () => {
     const blocked = await requireAuth();
     const response = mustResponse(blocked.response);
     expect(response.status).toBe(403);
+    expect(response.headers.get("x-codestead-session")).toBe("denied");
     expect(await responseBody(response)).toEqual({
       error: "Change the temporary password before using this feature.",
       code: "PASSWORD_CHANGE_REQUIRED",
@@ -140,6 +142,7 @@ describe("protected request authorization", () => {
     const blocked = await requireAuth();
     const response = mustResponse(blocked.response);
     expect(response.status).toBe(403);
+    expect(response.headers.get("x-codestead-session")).toBe("denied");
     expect(await responseBody(response)).toEqual({
       error: "Complete the authenticator challenge before using this feature.",
       code: "MFA_CHALLENGE_REQUIRED",

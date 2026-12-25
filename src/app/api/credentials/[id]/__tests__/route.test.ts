@@ -310,6 +310,26 @@ describe("credential mutation API", () => {
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
+  it("reports a saved change or deletion when only its audit entry fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.writeAuditEvent.mockRejectedValueOnce(new Error("audit store unavailable"));
+    const changed = await PATCH(request({ action: "test", requestId }), context);
+    expect(changed.status).toBe(200);
+    mocks.writeAuditEvent.mockRejectedValueOnce(new Error("audit store unavailable"));
+    const removed = await DELETE(
+      new NextRequest("https://learn.test/api/credentials/credential-1", {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ requestId }),
+      }),
+      context,
+    );
+    expect(removed.status).toBe(204);
+    expect(mocks.notifyCredentialChanged).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("audit.write_failed"));
+    log.mockRestore();
+  });
+
   it("gates deletion with MFA and binds the delete to the authenticated learner", async () => {
     const response = await DELETE(
       new NextRequest("https://learn.test/api/credentials/credential-1", {

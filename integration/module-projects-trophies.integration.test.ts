@@ -246,6 +246,22 @@ describe("module projects and trophy evidence in real PostgreSQL", () => {
 
   it("shows only exact evidence trophies and preserves revocation truth", async () => {
     await addIndependentMastery();
+    // Evidence that names no attempt must neither match nor fail the page.
+    await pool.query(
+      `with badge as (
+         insert into achievement (slug,title,description,icon,rule_version,rule)
+         select 'other-evidence-' || n,title,description,icon,rule_version,rule
+           from achievement, generate_series(1,3) n where id=$1
+         returning id,slug
+       )
+       insert into user_achievement (user_id,achievement_id,evidence_id,visibility,awarded_at)
+       select $2,id,case slug
+           when 'other-evidence-1' then 'exam-attempt:not-a-uuid'
+           when 'other-evidence-2' then 'manual-award:' || $3::text
+           else 'short'
+         end,'private',$4 from badge`,
+      [ACHIEVEMENT, LEARNER, ATTEMPT, NOW],
+    );
     const earned = await listOwnTrophyCabinet(LEARNER);
     expect(earned.trophies).toHaveLength(1);
     expect(earned.trophies[0]).toMatchObject({ kind: "module_mastery", status: "earned", visibility: "private" });

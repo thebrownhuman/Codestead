@@ -49,6 +49,18 @@ describe("administrator certificate manager", () => {
     expect(await screen.findByText(/reason stays private/i)).toBeInTheDocument();
   });
 
+  it("passes on the server's note about a revocation it could not fully record", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => Response.json(init?.method === "POST"
+      ? { result: { replayed: false }, warning: "The audit entry could not be saved." }
+      : { certificates: [certificate] })));
+    const user = userEvent.setup();
+    render(<AdminCertificateManager />);
+    await user.click(await screen.findByRole("button", { name: /review revocation/i }));
+    await user.type(screen.getByLabelText(/private administrative reason/i), "Verified integrity correction");
+    await user.click(screen.getByRole("button", { name: /confirm permanent revocation/i }));
+    expect(await screen.findByText(/^Certificate revoked\..*The audit entry could not be saved\.$/u)).toBeInTheDocument();
+  });
+
   it("still reports the revocation when only the list reload fails", async () => {
     let revoked = false;
     vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {

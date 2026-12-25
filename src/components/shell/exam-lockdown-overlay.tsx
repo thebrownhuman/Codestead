@@ -12,6 +12,7 @@ import {
   purgeDraftRecoveryData,
   withBrowserRecoveryRepository,
 } from "@/lib/browser-durability/lifecycle";
+import { isSessionDenial } from "@/lib/browser-durability/session-denial";
 
 import { ModalDialog } from "@/components/ui/modal-dialog";
 
@@ -89,7 +90,7 @@ export function ExamLockdownOverlay({
 
   const refresh = useCallback(async (signal?: AbortSignal): Promise<ExamCheckResult> => {
     const response = await fetch("/api/exams/active", { cache: "no-store", signal });
-    if (response.status === 401 || response.status === 403) return { kind: "auth-denied" };
+    if (isSessionDenial(response)) return { kind: "auth-denied" };
     if (!response.ok) return { kind: "unavailable" };
     const exam = activeExamFromBody(await response.json().catch(() => undefined));
     return exam === undefined

@@ -159,6 +159,17 @@ describe("credential collection API", () => {
     );
   });
 
+  it("returns the saved key when only its audit entry fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.writeAuditEvent.mockRejectedValueOnce(new Error("audit store unavailable"));
+    const response = await POST(request());
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({ credential: { status: "active" } });
+    expect(mocks.notifyCredentialChanged).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("audit.write_failed"));
+    log.mockRestore();
+  });
+
   it("accepts Google's AQ key format without exposing the key", async () => {
     const googleSecret = "AQ." + "syntheticValue".repeat(3);
     const response = await POST(new NextRequest("https://learn.test/api/credentials", {

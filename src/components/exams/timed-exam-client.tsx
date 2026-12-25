@@ -31,6 +31,7 @@ import {
   purgeBrowserRecoveryData,
   withBrowserRecoveryRepository,
 } from "@/lib/browser-durability/lifecycle";
+import { isSessionDenial } from "@/lib/browser-durability/session-denial";
 import { useDraftCacheNamespace } from "@/lib/drafts/browser-cache-context";
 import type {
   ClientExamEventType,
@@ -104,7 +105,7 @@ async function boundedFinalSubmit(sessionId: string, controller: AbortController
       method: "POST",
       signal: controller.signal,
     }), controller.signal);
-    if (response.status === 401 || response.status === 403) {
+    if (isSessionDenial(response)) {
       return { response, body: undefined };
     }
     const body = await abortableSubmitStep(response.json() as Promise<unknown>, controller.signal);
@@ -170,7 +171,7 @@ function ExamResultPanel({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ clientRequestId: crypto.randomUUID(), category, reason }),
       });
-      if (response.status === 401 || response.status === 403) {
+      if (isSessionDenial(response)) {
         await onAuthDenial();
         return;
       }
@@ -206,7 +207,7 @@ function ExamResultPanel({
           message: normalized,
         }),
       });
-      if (response.status === 401 || response.status === 403) {
+      if (isSessionDenial(response)) {
         await onAuthDenial();
         return;
       }
@@ -442,7 +443,7 @@ function ActiveExam({
     submitAbortControllerRef.current = submitController;
     try {
       const { response, body } = await boundedFinalSubmit(exam.sessionId, submitController);
-      if (response.status === 401 || response.status === 403) {
+      if (isSessionDenial(response)) {
         await onAuthDenial();
         return;
       }
@@ -499,7 +500,7 @@ function ActiveExam({
     const interval = setInterval(() => {
       void fetch(`/api/exams/${exam.sessionId}/heartbeat`, { method: "POST" })
         .then(async (response) => {
-          if (response.status === 401 || response.status === 403) {
+          if (isSessionDenial(response)) {
             await onAuthDenial();
             return;
           }
@@ -625,7 +626,7 @@ function ActiveExam({
           clientRequestId: crypto.randomUUID(),
         }),
       });
-      if (response.status === 401 || response.status === 403) {
+      if (isSessionDenial(response)) {
         await onAuthDenial();
         return;
       }
@@ -1019,7 +1020,7 @@ export function TimedExamClient({
     try {
       const response = await fetch(`/api/exams/${sessionId}`, { cache: "no-store" });
       const receivedAtMs = Date.now();
-      if (response.status === 401 || response.status === 403) {
+      if (isSessionDenial(response)) {
         await handleAuthDenial();
         return false;
       }

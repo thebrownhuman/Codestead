@@ -11,7 +11,7 @@ import { db } from "@/lib/db/client";
 import { providerCredential } from "@/lib/db/schema";
 import { requireAuth } from "@/lib/http/authz";
 import { isUuid } from "@/lib/http/uuid";
-import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import {
   openCredential,
   parseMasterKey,
@@ -248,7 +248,7 @@ export async function PATCH(
           wrappingKey.fill(0);
         }
       }
-      await writeAuditEvent({
+      await writeAuditEventSafely({
         actorUserId: authz.session.user.id,
         subjectUserId: authz.session.user.id,
         action: `credential.${body.data.action}`,
@@ -311,7 +311,7 @@ export async function DELETE(
         )
         .returning({ id: providerCredential.id, provider: providerCredential.provider });
       if (!deleted[0]) return NextResponse.json({ error: "Credential not found." }, { status: 404 });
-      await writeAuditEvent({
+      await writeAuditEventSafely({
         actorUserId: authz.session.user.id,
         subjectUserId: authz.session.user.id,
         action: "credential.delete",

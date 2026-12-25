@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ProjectRevisionDialog } from "./project-revision-dialog";
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import { useConfirm } from "@/components/ui/use-confirm";
+import type { ReviewFindingSummary } from "@/lib/projects/review-finding-summary";
 import styles from "./product-pages.module.css";
 
 type ProjectReview = {
@@ -23,12 +24,10 @@ type ProjectReview = {
   commitSha: string;
   analyzerVersion: string;
   rubricVersion: string;
-  analysisProvenance: Record<string, unknown>;
-  findings: Array<Record<string, unknown>>;
+  findingCount: number;
   findingsHash: string | null;
   status: string;
   createdAt: string;
-  qualityAssessment: ProjectReviewQualityAssessment | null;
   appeal: { id: string; status: string | null } | null;
   correction: {
     id: string;
@@ -86,8 +85,8 @@ type Project = {
     commitSha: string;
     analyzerVersion: string;
     rubricVersion: string;
-    provenance: Record<string, unknown>;
-    findings: Array<Record<string, unknown>>;
+    findingCount: number;
+    findingSummary: ReviewFindingSummary[];
     findingsHash: string;
     revision: number;
     updatedAt: string;
@@ -96,29 +95,6 @@ type Project = {
 };
 
 type AppealTarget = { projectId: string; reviewId: string; projectTitle: string };
-
-const FINDING_CATEGORY_LABELS = {
-  "likely-bug": "Likely bug",
-  security: "Security",
-  testing: "Testing",
-  documentation: "Documentation",
-  maintainability: "Maintainability",
-} as const;
-
-function deterministicFindingSummary(findings: Array<Record<string, unknown>>) {
-  return findings.flatMap((finding) => {
-    const category = typeof finding.category === "string" && Object.hasOwn(FINDING_CATEGORY_LABELS, finding.category)
-      ? finding.category as keyof typeof FINDING_CATEGORY_LABELS
-      : null;
-    if (finding.origin !== "deterministic_static" || !category || typeof finding.message !== "string") return [];
-    return [{
-      category: FINDING_CATEGORY_LABELS[category],
-      message: finding.message.slice(0, 500),
-      path: typeof finding.path === "string" ? finding.path.slice(0, 300) : null,
-      line: Number.isSafeInteger(finding.line) && Number(finding.line) > 0 ? Number(finding.line) : null,
-    }];
-  }).slice(0, 5);
-}
 
 export function ProjectsView() {
   const { confirm, confirmDialog } = useConfirm();
@@ -299,7 +275,7 @@ export function ProjectsView() {
                 <h3>{item.title}</h3>
                 <p>{item.summary}</p>
                 {item.effectiveReview && <p className={styles.fileSafety}>
-                  <Sparkles size={14} /> Effective review v{item.effectiveReview.revision}: commit {item.effectiveReview.commitSha.slice(0, 12)}; {item.effectiveReview.findings.length} findings; {item.effectiveReview.correctionId ? "corrective re-analysis" : "original static review"}. No AI or repository execution.
+                  <Sparkles size={14} /> Effective review v{item.effectiveReview.revision}: commit {item.effectiveReview.commitSha.slice(0, 12)}; {item.effectiveReview.findingCount} findings; {item.effectiveReview.correctionId ? "corrective re-analysis" : "original static review"}. No AI or repository execution.
                 </p>}
                 {item.effectiveReview?.qualityAssessment && <section
                   aria-label={`Deterministic code quality review for ${item.title}`}
@@ -325,10 +301,10 @@ export function ProjectsView() {
                       <small>{category.findingCount} {category.findingCount === 1 ? "finding" : "findings"}</small>
                     </li>)}
                   </ul>
-                  {deterministicFindingSummary(item.effectiveReview.findings).length > 0 && <details>
+                  {item.effectiveReview.findingSummary.length > 0 && <details>
                     <summary>Review findings and suggested improvements</summary>
                     <ul className={styles.qualityFindings}>
-                      {deterministicFindingSummary(item.effectiveReview.findings).map((finding, index) => <li key={`${finding.category}-${finding.path ?? "repository"}-${finding.line ?? 0}-${index}`}>
+                      {item.effectiveReview.findingSummary.map((finding, index) => <li key={`${finding.category}-${finding.path ?? "repository"}-${finding.line ?? 0}-${index}`}>
                         <strong>{finding.category}</strong>
                         <span>{finding.message}</span>
                         {finding.path && <small>{finding.path}{finding.line ? `, line ${finding.line}` : ""}</small>}
@@ -343,7 +319,7 @@ export function ProjectsView() {
                 </section>}
                 {item.reviews?.length ? <div className={styles.reviewList}>
                   {item.reviews.map((review) => <div className={styles.reviewRow} key={review.id}>
-                    <div><strong>Original commit {review.commitSha.slice(0, 12)}</strong><small>{review.analyzerVersion} · {review.rubricVersion} · {review.findings.length} findings · {review.status}</small>
+                    <div><strong>Original commit {review.commitSha.slice(0, 12)}</strong><small>{review.analyzerVersion} · {review.rubricVersion} · {review.findingCount} findings · {review.status}</small>
                       {review.correction && <small>Correction v{review.correction.revision}: {review.correction.status}{review.correction.projectionApplied === true ? " · effective" : review.correction.projectionApplied === false ? " · newer review remains effective" : ""}</small>}
                     </div>
                     {review.appeal

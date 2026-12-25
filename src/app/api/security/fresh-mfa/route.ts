@@ -10,6 +10,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/client";
 import { session, twoFactor, user } from "@/lib/db/schema";
 import { requireAuth } from "@/lib/http/authz";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { writeAuditEvent } from "@/lib/security/audit-writer";
 import { withRateLimit } from "@/lib/security/rate-limit";
 
@@ -101,7 +102,7 @@ export async function POST(request: NextRequest) {
         });
         return NextResponse.json({ error: "The authenticator code was not accepted." }, { status: 403 });
       }
-      await writeAuditEvent({
+      await writeAuditEventSafely({
         actorUserId: authz.session.user.id,
         action: "mfa.fresh_assertion",
         resourceType: "session",

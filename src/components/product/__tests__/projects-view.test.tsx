@@ -53,12 +53,12 @@ function projectPayload(appeal: { id: string; status: string } | null = null) {
         commitSha,
         analyzerVersion: "static-review-v2",
         rubricVersion: "static-project-review-rubric-v2",
-        provenance: { analysisMode: "deterministic_static", aiUsed: false },
-        findings: [{
-          origin: "deterministic_static",
-          ruleId: "testing.missing-tests",
-          category: "testing",
+        findingCount: 7,
+        findingSummary: [{
+          category: "Testing",
           message: "Add repeatable normal, boundary, and failure checks.",
+          path: null,
+          line: null,
         }],
         findingsHash: "a".repeat(64),
         revision: 1,
@@ -70,12 +70,10 @@ function projectPayload(appeal: { id: string; status: string } | null = null) {
         commitSha,
         analyzerVersion: "static-review-v2",
         rubricVersion: "static-project-review-rubric-v2",
-        analysisProvenance: { analysisMode: "deterministic_static", aiUsed: false },
-        findings: [{ rule: "secret-scan" }],
+        findingCount: 1,
         findingsHash: "a".repeat(64),
         status: "complete",
         createdAt: "2026-07-12T09:00:00.000Z",
-        qualityAssessment,
         appeal,
         correction: null,
       }],
@@ -139,6 +137,7 @@ describe("learner project-review appeals", () => {
 
     const review = await screen.findByRole("region", { name: "Deterministic code quality review for Portfolio API" });
     expect(review).toHaveTextContent("88/100");
+    expect(screen.getByText(/Effective review v1: commit abcdef123456; 7 findings;/)).toBeInTheDocument();
     expect(review).toHaveTextContent("Pinned to commit abcdef123456");
     expect(screen.getByLabelText("Static quality score: 88 out of 100")).toHaveAttribute("value", "88");
     expect(screen.getByRole("list", { name: "Quality category breakdown" })).toHaveTextContent("Testing14/20");

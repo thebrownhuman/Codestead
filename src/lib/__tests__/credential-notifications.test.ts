@@ -50,6 +50,19 @@ describe("credential security notifications", () => {
     expect(serialized).not.toMatch(/nvapi-|api[_-]?key|secret/i);
   });
 
+  it.each(["values", "enqueueEmail"] as const)("logs a failed notice instead of failing the saved change (%s)", async (part) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks[part].mockRejectedValueOnce(new TypeError("learner@example.test refused"));
+    await expect(notifyCredentialChanged({
+      userId: "learner-1",
+      provider: "openai",
+      action: "add",
+      idempotencySeed: "credential-3:add",
+    })).resolves.toBeUndefined();
+    expect(log.mock.calls).toEqual([[JSON.stringify({ event: "credential.notice_failed", action: "add", errorName: "TypeError" })]]);
+    log.mockRestore();
+  });
+
   it("does not enqueue a notice for a missing owner", async () => {
     mocks.limit.mockReset().mockResolvedValue([]);
     await notifyCredentialChanged({

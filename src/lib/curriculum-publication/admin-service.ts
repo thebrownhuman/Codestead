@@ -489,7 +489,7 @@ export async function approveCurriculumArtifactsAsOwner(input: {
   if (
     !UUID_PATTERN.test(input.courseVersionId)
     || !UUID_PATTERN.test(input.requestId)
-    || reason.length < 8
+    || reason.length < 20
     || (input.artifactIds && (input.artifactIds.length === 0 || input.artifactIds.some((id) => !UUID_PATTERN.test(id))))
   ) throw new CurriculumAdminError("INVALID_REQUEST");
   const client = await pool.connect();
@@ -523,31 +523,40 @@ export async function approveCurriculumArtifactsAsOwner(input: {
     if (!artifacts.rows.length || (input.artifactIds && artifacts.rows.length !== new Set(input.artifactIds).size)) {
       throw new CurriculumAdminError("NOT_FOUND");
     }
-    const approvedIds: string[] = [];
-    for (const artifact of artifacts.rows) {
+    const approvals = artifacts.rows.flatMap((artifact) => {
       if (hashCurriculumValue(artifact.content) !== artifact.content_hash) throw new CurriculumAdminError("HUMAN_APPROVAL_BLOCKED");
       if (
         artifact.review_status === "approved"
         && artifact.latest_decision === "approved"
         && artifact.latest_hash === artifact.content_hash
-      ) continue;
-      const resultingVersion = Number(artifact.row_version) + 1;
+      ) return [];
+      return [{
+        artifact_id: artifact.id,
+        content_hash: artifact.content_hash,
+        reviewed_item_ids: expectedReviewItemIds(artifact),
+        resulting_version: Number(artifact.row_version) + 1,
+      }];
+    });
+    if (approvals.length) {
       await client.query(
         `insert into curriculum_review_event
           (artifact_id, reviewer_user_id, reviewer_kind, decision, request_id,
            content_hash, checklist, reviewed_item_ids, reason, resulting_version, occurred_at)
-         values ($1, $2, 'human', 'approved', $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9)`,
-        [artifact.id, input.actorUserId, input.requestId, artifact.content_hash, JSON.stringify(OWNER_APPROVAL_CHECKLIST),
-          JSON.stringify(expectedReviewItemIds(artifact)), reason, resultingVersion, now],
+         select approval.artifact_id, $1::text, 'human', 'approved', $2::uuid,
+                approval.content_hash, $3::jsonb, approval.reviewed_item_ids, $4::text, approval.resulting_version, $5::timestamptz
+           from jsonb_to_recordset($6::jsonb) as approval
+             (artifact_id uuid, content_hash text, reviewed_item_ids jsonb, resulting_version bigint)`,
+        [input.actorUserId, input.requestId, JSON.stringify(OWNER_APPROVAL_CHECKLIST), reason, now, JSON.stringify(approvals)],
       );
-      await client.query(
-        `update curriculum_artifact set review_status = 'approved', row_version = row_version + 1, updated_at = $2 where id = $1`,
-        [artifact.id, now],
+      const updated = await client.query(
+        `update curriculum_artifact set review_status = 'approved', row_version = row_version + 1, updated_at = $2
+          where id = any($1::uuid[])`,
+        [approvals.map((approval) => approval.artifact_id), now],
       );
-      approvedIds.push(artifact.id);
+      if (updated.rowCount !== approvals.length) throw new CurriculumAdminError("WRITE_CONFLICT");
     }
     await client.query("commit");
-    return { courseVersionId: input.courseVersionId, approvedCount: approvedIds.length, alreadyApprovedCount: artifacts.rows.length - approvedIds.length } as const;
+    return { courseVersionId: input.courseVersionId, approvedCount: approvals.length, alreadyApprovedCount: artifacts.rows.length - approvals.length } as const;
   } catch (error) {
     await client.query("rollback").catch(() => undefined);
     throw error;

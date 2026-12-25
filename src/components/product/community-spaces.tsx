@@ -17,6 +17,8 @@ import {
   useState,
 } from "react";
 
+import { serverWarning } from "@/lib/http/server-warning";
+
 import styles from "./community-spaces.module.css";
 import { ExamCapabilityUnavailable, isExamCapabilityError, type ExamCapabilityError } from "./exam-capability-unavailable";
 
@@ -76,11 +78,14 @@ function usePhoneLayout() {
   return phone;
 }
 
-function assertCommunityPayloads(discussion: DiscussionPayload, battles: BattlePayload) {
-  if (!Array.isArray(discussion.groups) || !Array.isArray(discussion.posts)
-    || !Array.isArray(battles.battles) || !Array.isArray(battles.sources)) {
-    throw new Error("Community spaces returned an invalid safe response.");
-  }
+const INVALID_PAYLOAD = "Community spaces returned an invalid safe response.";
+
+function assertDiscussionPayload(discussion: DiscussionPayload) {
+  if (!Array.isArray(discussion.groups) || !Array.isArray(discussion.posts)) throw new Error(INVALID_PAYLOAD);
+}
+
+function assertBattlePayload(battles: BattlePayload) {
+  if (!Array.isArray(battles.battles) || !Array.isArray(battles.sources)) throw new Error(INVALID_PAYLOAD);
 }
 
 function formatTime(value: string) {
@@ -150,6 +155,7 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
   const logicalRequestIds = useRef(new Map<string, { fingerprint: string; requestId: string }>());
   const selectedGroupRef = useRef("");
   const loadGeneration = useRef(0);
+  const battleGeneration = useRef(0);
   const [examError, setExamError] = useState<ExamCapabilityError | null>(null);
   const requestJson = useCallback(async <T,>(url: string, init?: RequestInit): Promise<T> => {
     try {
@@ -187,7 +193,20 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
     document.getElementById(`community-tab-${next}`)?.focus();
   }
 
-  const load = useCallback(async (groupId?: string, append = false, cursor?: string | null) => {
+  const loadBattles = useCallback(async () => {
+    const generation = ++battleGeneration.current;
+    const isCurrent = () => generation === battleGeneration.current;
+    try {
+      const next = await requestJson<BattlePayload>("/api/battles");
+      if (!isCurrent()) return;
+      assertBattlePayload(next);
+      setBattles(next);
+    } catch (cause) {
+      if (isCurrent()) throw cause;
+    }
+  }, [requestJson]);
+
+  const loadDiscussion = useCallback(async (groupId?: string, append = false, cursor?: string | null) => {
     if (groupId && selectedGroupRef.current && groupId !== selectedGroupRef.current) return;
     const generation = ++loadGeneration.current;
     const isCurrent = () => generation === loadGeneration.current
@@ -198,19 +217,15 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
     if (groupId) query.set("groupId", groupId);
     if (cursor) query.set("cursor", cursor);
     try {
-      const [nextDiscussion, nextBattles] = await Promise.all([
-        requestJson<DiscussionPayload>(`/api/community/discussions?${query}`),
-        requestJson<BattlePayload>("/api/battles"),
-      ]);
+      const nextDiscussion = await requestJson<DiscussionPayload>(`/api/community/discussions?${query}`);
       if (!isCurrent()) return;
-      assertCommunityPayloads(nextDiscussion, nextBattles);
+      assertDiscussionPayload(nextDiscussion);
       setDiscussion((current) => {
         if (!isCurrent()) return current;
         if (!append || !current) return nextDiscussion;
         const seen = new Set(current.posts.map((post) => post.id));
         return { ...nextDiscussion, posts: [...current.posts, ...nextDiscussion.posts.filter((post) => !seen.has(post.id))] };
       });
-      setBattles(nextBattles);
       if (!selectedGroupRef.current) {
         selectedGroupRef.current = nextDiscussion.groups[0]?.id ?? "";
         setSelectedGroup(selectedGroupRef.current);
@@ -224,11 +239,17 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
     }
   }, [requestJson]);
 
-  const loadSafely = useCallback((groupId?: string, append = false, cursor?: string | null) => {
-    void load(groupId, append, cursor).catch((cause: unknown) => {
-      setError(cause instanceof Error ? cause.message : "Community spaces could not be refreshed.");
-    });
-  }, [load]);
+  const showLoadError = useCallback((cause: unknown) => {
+    setError(cause instanceof Error ? cause.message : "Community spaces could not be refreshed.");
+  }, []);
+
+  const loadDiscussionSafely = useCallback((groupId?: string, append = false, cursor?: string | null) => {
+    void loadDiscussion(groupId, append, cursor).catch(showLoadError);
+  }, [loadDiscussion, showLoadError]);
+
+  const refreshAll = useCallback((groupId?: string) => {
+    void Promise.all([loadDiscussion(groupId), loadBattles()]).catch(showLoadError);
+  }, [loadBattles, loadDiscussion, showLoadError]);
 
   useEffect(() => {
     let active = true;
@@ -239,7 +260,8 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
       fetchJson<BattlePayload>("/api/battles"),
     ]).then(([nextDiscussion, nextBattles]) => {
       if (!isCurrent()) return;
-      assertCommunityPayloads(nextDiscussion, nextBattles);
+      assertDiscussionPayload(nextDiscussion);
+      assertBattlePayload(nextBattles);
       setDiscussion(nextDiscussion);
       setBattles(nextBattles);
       selectedGroupRef.current = nextDiscussion.groups[0]?.id ?? "";
@@ -254,7 +276,7 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
       if (isExamCapabilityError(cause)) setExamError(cause);
       setError(cause instanceof Error ? cause.message : "Community spaces are unavailable.");
     });
-    return () => { active = false; loadGeneration.current += 1; };
+    return () => { active = false; loadGeneration.current += 1; battleGeneration.current += 1; };
   }, []);
 
   async function mutate(payload: Record<string, unknown>, success: string) {
@@ -263,7 +285,7 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
       await requestJson("/api/community/discussions", { method: "POST", body: JSON.stringify(payload) });
       setNotice(success);
       try {
-        await load(selectedGroup || undefined);
+        await loadDiscussion(selectedGroup || undefined);
       } catch {
         setError("Your change was saved, but the latest community view could not refresh. Use Refresh to reconcile it.");
       }
@@ -387,7 +409,7 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
       completeRequest(requestKey);
       formElement.reset();
       try {
-        await load(selectedGroup || undefined);
+        await loadBattles();
       } catch {
         setError("The battle was created, but the challenge board could not refresh. Use Refresh to reconcile it.");
       }
@@ -402,8 +424,10 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
       await requestJson(`/api/battles/${battleId}`, { method: "POST", body: JSON.stringify(payload) });
       setNotice(success);
       try {
-        await load(selectedGroup || undefined);
-        setDetail(await requestJson<BattleDetail>(`/api/battles/${battleId}`));
+        await Promise.all([
+          loadBattles(),
+          requestJson<BattleDetail>(`/api/battles/${battleId}`).then(setDetail),
+        ]);
       } catch {
         setError("Your battle action was saved, but the board could not refresh. Use Refresh to reconcile it.");
       }
@@ -449,14 +473,14 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
       const reason = action === "hide" ? "Content hidden after administrator review." : "Report dismissed after administrator review.";
       const payload = { reportId: report.id, target: report.target, targetId: report.targetId, action, reason };
       const requestKey = `moderation:${report.id}:${action}`;
-      await requestJson("/api/admin/community/moderation", {
+      const result = await requestJson("/api/admin/community/moderation", {
         method: "POST",
         body: JSON.stringify({ ...payload, requestId: requestIdFor(requestKey, payload) }),
       });
       completeRequest(requestKey);
-      setNotice(action === "hide" ? "Content hidden and report resolved." : "Content restored and report dismissed.");
+      setNotice(`${action === "hide" ? "Content hidden and report resolved." : "Content restored and report dismissed."}${serverWarning(result)}`);
       try {
-        await load(selectedGroup || undefined);
+        await loadDiscussion(selectedGroup || undefined);
       } catch {
         setError("The moderation decision was saved, but the queue could not refresh. Use Refresh to reconcile it.");
       }
@@ -471,13 +495,13 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
   if (examError) return <ExamCapabilityUnavailable feature="Community and battles" error={examError} />;
 
   if (!discussion || !battles) return <section className={styles.shell} aria-busy={!error}>
-    <div className={styles.state}><RefreshCw size={24} /><h2>{error ? "Community spaces are unavailable" : "Opening community spaces"}</h2><p>No private group or battle answer is exposed while this view loads.</p>{error && <><p role="alert">{error}</p><button type="button" className="button button-secondary" onClick={() => loadSafely()}>Retry</button></>}</div>
+    <div className={styles.state}><RefreshCw size={24} /><h2>{error ? "Community spaces are unavailable" : "Opening community spaces"}</h2><p>No private group or battle answer is exposed while this view loads.</p>{error && <><p role="alert">{error}</p><button type="button" className="button button-secondary" onClick={() => refreshAll()}>Retry</button></>}</div>
   </section>;
 
   return <section className={styles.shell} aria-labelledby="community-spaces-title">
     <header className={styles.header}>
       <div><span className={styles.eyebrow}>Learn together, privately</span><h2 id="community-spaces-title">Community spaces & coding battles</h2><p>Ask for help, share a project, or solve the same reviewed challenge asynchronously. This is not a public forum.</p></div>
-      <button type="button" className="button button-secondary" onClick={() => loadSafely(selectedGroup || undefined)} disabled={busy}><RefreshCw size={15} /> Refresh</button>
+      <button type="button" className="button button-secondary" onClick={() => refreshAll(selectedGroup || undefined)} disabled={busy}><RefreshCw size={15} /> Refresh</button>
     </header>
     <div className={styles.tabs} role="tablist" aria-label="Community section">
       <button type="button" role="tab" id="community-tab-discuss" aria-controls="community-panel-discuss" aria-selected={tab === "discuss"} tabIndex={tab === "discuss" ? 0 : -1} onKeyDown={(event) => onTabKeyDown(event, "discuss")} onClick={() => setTab("discuss")}><MessageCircle size={17} /> Discuss & help</button>
@@ -489,7 +513,7 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
     {tab === "discuss" && <div className={styles.discussionGrid} id="community-panel-discuss" role="tabpanel" aria-labelledby="community-tab-discuss">
       <aside className={styles.rail}>
         <div className={styles.railTitle}><Users size={17} /><strong>Groups</strong></div>
-        {discussion.groups.length ? discussion.groups.map((group) => <button type="button" key={group.id} className={selectedGroup === group.id ? styles.groupActive : styles.group} onClick={() => { selectedGroupRef.current = group.id; setSelectedGroup(group.id); loadSafely(group.id); }}>
+        {discussion.groups.length ? discussion.groups.map((group) => <button type="button" key={group.id} className={selectedGroup === group.id ? styles.groupActive : styles.group} onClick={() => { selectedGroupRef.current = group.id; setSelectedGroup(group.id); loadDiscussionSafely(group.id); }}>
           <span><strong>{group.name}</strong><small>{group.memberCount} members · {group.visibility === "members" ? "private" : "cohort"}</small></span><ChevronDown size={14} />
         </button>) : <div className={styles.miniEmpty}><p>No groups yet.</p><small>Create the first focused study space.</small></div>}
         <details className={styles.createPanel}><summary><Plus size={15} /> New group</summary><form onSubmit={(event) => void createGroup(event)}>
@@ -521,7 +545,7 @@ export function CommunitySpaces({ people }: { people: Person[] }) {
           {post.replyNextCursor && <button type="button" className="button button-secondary" disabled={loadingReplies}
             onClick={() => void loadReplies(post)}>Load more replies</button>}
         </article>) : <div className={styles.state}><MessageCircle size={24} /><h3>No conversations in this group</h3><p>Start with one specific question, useful explanation, or project milestone.</p></div>}
-        {discussion.nextCursor && <button type="button" className="button button-secondary" onClick={() => loadSafely(selectedGroup, true, discussion.nextCursor)}>Load older conversations</button>}
+        {discussion.nextCursor && <button type="button" className="button button-secondary" onClick={() => loadDiscussionSafely(selectedGroup, true, discussion.nextCursor)}>Load older conversations</button>}
       </div>
       {discussion.moderation && <aside className={styles.moderation}><div className={styles.railTitle}><ShieldCheck size={17} /><strong>Moderation queue</strong></div>{reports.filter((report) => report.status === "open").length ? reports.filter((report) => report.status === "open").map((report) => <article key={report.id}><span>{report.reason}</span><p>{report.excerpt}</p><small>{formatTime(report.createdAt)}</small><div><button type="button" onClick={() => void moderate(report, "hide")} disabled={busy}>Hide content</button><button type="button" onClick={() => void moderate(report, "restore")} disabled={busy}>Dismiss report</button></div></article>) : <div className={styles.miniEmpty}><ShieldCheck size={20} /><p>No open reports.</p></div>}</aside>}
     </div>}

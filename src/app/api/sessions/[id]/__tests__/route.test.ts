@@ -42,6 +42,19 @@ describe("single learner session revoke API", () => {
     });
   });
 
+  it("reports the sign-out as done when only its audit entry fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.writeAuditEvent.mockRejectedValueOnce(new Error("audit store unavailable"));
+    const response = await DELETE(
+      new NextRequest("https://learn.test/api/sessions/session-current", { method: "DELETE" }),
+      { params: Promise.resolve({ id: "session-current" }) },
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ ok: true, current: true });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("audit.write_failed"));
+    log.mockRestore();
+  });
+
   it("returns a non-enumerating not-found response when ownership fails", async () => {
     mocks.revokeOneOwnedSession.mockResolvedValue(false);
     const response = await DELETE(

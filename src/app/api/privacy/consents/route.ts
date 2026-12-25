@@ -20,7 +20,7 @@ import {
   type ConsentPurpose,
 } from "@/lib/privacy/consent";
 import { lockUserAuthority } from "@/lib/security/user-authority-lock";
-import { writeAuditEvent } from "@/lib/security/audit-writer";
+import { writeAuditEventSafely } from "@/lib/security/audit-safe";
 import { withRateLimit } from "@/lib/security/rate-limit";
 import { withdrawCohortProfileForConsent } from "@/lib/social/profile-service";
 import { renewDisclosures } from "@/lib/privacy/renew-disclosures";
@@ -154,7 +154,7 @@ export async function POST(request: NextRequest) {
           consentRequestId: body.data.requestId,
         });
       }
-      await writeAuditEvent({
+      await writeAuditEventSafely({
         actorUserId: authz.session.user.id,
         subjectUserId: authz.session.user.id,
         action: `consent.${body.data.decision}`,

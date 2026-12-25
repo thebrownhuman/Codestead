@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { PoolClient } from "pg";
 
+import { EXAM_ATTEMPT_EVIDENCE_JOIN } from "@/lib/achievements/exam-attempt-evidence";
 import { EXAM_MASTERY_RULE_VERSION } from "@/lib/achievements/exam-mastery";
 import { FileSystemContentLoader } from "@/lib/content/loader";
 import { pool } from "@/lib/db/client";
@@ -404,7 +405,7 @@ export async function listLearnerModuleProjects(userId: string) {
               select 1 from user_achievement owned
               join achievement badge on badge.id=owned.achievement_id
               join attempt evidence_attempt
-                on owned.evidence_id='exam-attempt:' || evidence_attempt.id::text
+                on ${EXAM_ATTEMPT_EVIDENCE_JOIN}
                and evidence_attempt.user_id=owned.user_id
                and evidence_attempt.enrollment_id=enrollment.id
              where owned.user_id=$1 and owned.revoked_at is null
@@ -546,7 +547,7 @@ export async function startModuleProject(input: {
                 select 1 from user_achievement owned
                 join achievement badge on badge.id=owned.achievement_id
                 join attempt evidence_attempt
-                  on owned.evidence_id='exam-attempt:' || evidence_attempt.id::text
+                  on ${EXAM_ATTEMPT_EVIDENCE_JOIN}
                  and evidence_attempt.user_id=owned.user_id
                  and evidence_attempt.enrollment_id=enrollment.id
                where owned.user_id=$2 and owned.revoked_at is null

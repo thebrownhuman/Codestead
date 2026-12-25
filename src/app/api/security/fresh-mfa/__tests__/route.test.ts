@@ -155,6 +155,20 @@ describe("fresh MFA verification", () => {
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
+  it("accepts a verified code when only its audit entry fails, and stays strict for a refused one", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.writeAuditEvent.mockRejectedValueOnce(new Error("audit store unavailable"));
+    mocks.limit.mockResolvedValue([{ id: "factor-1", secret: "encrypted-secret", verified: true }]);
+    expect((await POST(request("654321"))).status).toBe(200);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("audit.write_failed"));
+    log.mockRestore();
+
+    mocks.verifyTOTP.mockRejectedValueOnce(new Error("invalid"));
+    mocks.writeAuditEvent.mockRejectedValueOnce(new Error("audit store unavailable"));
+    await expect(POST(request("654321"))).rejects.toThrow("audit store unavailable");
+    mocks.limit.mockReset();
+  });
+
   it("rejects malformed codes before touching the factor", async () => {
     const response = await POST(request("12 34"));
 

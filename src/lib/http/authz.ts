@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/client";
 import { user } from "@/lib/db/schema";
+import { SESSION_DENIAL_HEADER, SESSION_DENIAL_VALUE } from "@/lib/browser-durability/session-denial";
 import { accountMayUseProtectedFeatures } from "@/lib/security/account-policy";
 import {
   gateClosedBookCapability,
@@ -59,7 +60,10 @@ export async function requireAuth(
           error: "Change the temporary password before using this feature.",
           code: "PASSWORD_CHANGE_REQUIRED",
         },
-        { status: 403, headers: { "Cache-Control": "private, no-store" } },
+        {
+          status: 403,
+          headers: { "Cache-Control": "private, no-store", [SESSION_DENIAL_HEADER]: SESSION_DENIAL_VALUE },
+        },
       ),
     } as const;
   }
@@ -92,7 +96,7 @@ export async function requireAuth(
                 ? "MFA_CHALLENGE_REQUIRED"
               : "ACCOUNT_NOT_ACTIVE",
         },
-        { status: 403 },
+        { status: 403, headers: { [SESSION_DENIAL_HEADER]: SESSION_DENIAL_VALUE } },
       ),
     } as const;
   }

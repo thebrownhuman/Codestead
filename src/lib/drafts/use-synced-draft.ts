@@ -18,6 +18,7 @@ import {
   type BrowserRecoveryBoundary,
   type BrowserRecoveryWriteFence,
 } from "@/lib/browser-durability/lifecycle";
+import { isSessionDenial } from "@/lib/browser-durability/session-denial";
 import {
   draftOutboxStorageKey,
   isDraftOutboxRecord,
@@ -342,7 +343,7 @@ export function useSyncedDraft({
         signal: controller.signal,
       });
       if (!isCurrent(runtime)) return { kind: "terminal" };
-      if (response.status === 401 || response.status === 403) {
+      if (isSessionDenial(response)) {
         await handleDenial(runtime, "session");
         return { kind: "terminal" };
       }
@@ -655,7 +656,7 @@ export function useSyncedDraft({
       });
       if (runtime.abortController === controller) runtime.abortController = null;
       if (!isCurrent(runtime)) return;
-      if (response.status === 401 || response.status === 403) {
+      if (isSessionDenial(response)) {
         await handleDenial(runtime, "session");
         return;
       }

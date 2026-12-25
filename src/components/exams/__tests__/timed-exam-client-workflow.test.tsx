@@ -1196,7 +1196,7 @@ describe("timed exam client workflows", () => {
     [401, "empty", () => new Response(null, { status: 401 })],
     [403, "non-JSON", () => new Response("<html>Forbidden</html>", {
       status: 403,
-      headers: { "content-type": "text/html" },
+      headers: { "content-type": "text/html", "x-codestead-session": "denied" },
     })],
   ] as const)(
     "purges only the captured namespace after an initial %i authenticated exam denial with an %s body",
@@ -1274,7 +1274,10 @@ describe("timed exam client workflows", () => {
       const url = String(input);
       if (url === `/api/exams/${sessionId}`) return json({ exam: activeExam() });
       if (url.endsWith("/run")) {
-        return new Response("<html>Forbidden</html>", { status: 403 });
+        return new Response("<html>Forbidden</html>", {
+          status: 403,
+          headers: { "x-codestead-session": "denied" },
+        });
       }
       throw new Error(`Unexpected request: ${url}`);
     }));
@@ -1287,6 +1290,37 @@ describe("timed exam client workflows", () => {
 
     expect(await screen.findByText(/Redirecting to sign in/i)).toBeInTheDocument();
     expect(navigate).toHaveBeenCalledWith("/login");
+  });
+
+  it("keeps the learner's answers and page when a proxy answers 403", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const factory = new FakeIDBFactory();
+    vi.stubGlobal("indexedDB", factory);
+    const seed = await openBrowserOutbox(factory);
+    await seed.putExamAnswer(answerRecord());
+    seed.close();
+    const navigate = vi.fn();
+    const refused: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === `/api/exams/${sessionId}`) return json({ exam: activeExam() });
+      refused.push(url.split("/").at(-1)!);
+      return new Response("<html>Forbidden</html>", { status: 403 });
+    }));
+
+    renderWithNamespace(<TimedExamClient navigate={navigate} sessionId={sessionId} />);
+    await screen.findByLabelText("Your response");
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    await waitFor(() => expect(refused).toEqual(expect.arrayContaining(["autosave", "heartbeat"])));
+    fireEvent.click(screen.getByRole("button", { name: /Code challenge/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Compile" }));
+    expect(await screen.findByText("NOT_SYNCHRONIZED")).toBeInTheDocument();
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Redirecting to sign in/i)).not.toBeInTheDocument();
+    const inspect = await openBrowserOutbox(factory);
+    expect(await inspect.listExamAnswers(namespace, sessionId)).toHaveLength(1);
+    inspect.close();
   });
 
   it("treats an empty heartbeat 401 as the same exact auth boundary", async () => {
@@ -1688,7 +1722,10 @@ describe("timed exam client workflows", () => {
       const url = String(input);
       if (url === `/api/exams/${sessionId}`) return json({ exam: gradedExam() });
       if (url.endsWith("/appeal") && init?.method === "POST") {
-        return new Response("<html>Forbidden</html>", { status: 403 });
+        return new Response("<html>Forbidden</html>", {
+          status: 403,
+          headers: { "x-codestead-session": "denied" },
+        });
       }
       throw new Error(`Unexpected request: ${url}`);
     }));
