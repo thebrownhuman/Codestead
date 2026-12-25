@@ -319,6 +319,7 @@ jobs:
       - run: sudo env PYTHONDONTWRITEBYTECODE=1 bash infra/tests/power-recovery-check.test.sh
       - run: sudo bash infra/tests/systemd-recovery.test.sh
       - run: bash infra/tests/postgres-check.test.sh
+      - run: bash infra/tests/restic-backup.test.sh
 
   infra-release:
     name: "infra: release & rollback"
@@ -356,6 +357,7 @@ jobs:
       - run: bash infra/tests/smoke-production.test.sh
       - run: sudo -n env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash infra/tests/release-production.test.sh
       - run: sudo -n env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash infra/tests/rollback-production.test.sh
+      - run: bash infra/tests/redeploy-nuc.test.sh
       - run: REQUIRE_COMPOSE_MAJOR=5 bash infra/tests/compose-release-cli-contract.test.sh
 
   infra-host:
@@ -442,6 +444,8 @@ jobs:
       - run: sudo -n env "PATH=$PATH" bash infra/tests/runner-reconciliation.test.sh
       - run: bash infra/tests/runtime-validator-network-fixture.test.sh
       - run: bash infra/tests/runtime-config.test.sh
+      - run: bash infra/tests/cloudflare-runtime-config.test.sh
+      - run: bash infra/tests/glitchtip-setup.test.sh
 
   production-topology:
     runs-on: ubuntu-24.04
