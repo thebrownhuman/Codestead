@@ -95,12 +95,19 @@ npm run test:e2e
 
 ## Local development
 
-Copy `.env.example` to `.env`, replace every placeholder, and start PostgreSQL before exercising authenticated or persistence-backed journeys. `AUTH_REQUIRED=false` is permitted only for a local demo; production code fails closed and Compose forces authentication on. The `db:*` scripts read `DATABASE_URL` from `.env` and refuse to run without it; there is no default database.
+Copy `.env.example` to `.env`, replace every placeholder, and start Docker before exercising authenticated or persistence-backed journeys. `AUTH_REQUIRED=false` is permitted only for a local demo; production code fails closed and Compose forces authentication on. The `db:*` scripts read `DATABASE_URL` from `.env` and refuse to run without it; there is no default database.
 
 ```bash
-npm run db:migrate
+npm run db:local
 npm run bootstrap:admin
 npm run dev
+```
+
+`npm run db:local` starts PostgreSQL 17 in a Docker container that only this computer can reach, creates the database roles, and applies the migrations. Run it again after a restart, after pulling new migrations, or after changing `DATABASE_URL`; the data stays in the Docker volume `codestead-local-postgres-17`. To start over with an empty database, remove the container and then the volume:
+
+```bash
+docker rm --force codestead-local-postgres
+docker volume rm codestead-local-postgres-17
 ```
 
 Never paste API keys into source, issues, screenshots, logs, commits, or support conversations. A key exposed in any chat must be revoked and replaced before use.
