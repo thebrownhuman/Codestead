@@ -49,13 +49,13 @@ describe("API authorization and IDOR contract matrix", () => {
     const learnerRows = report.rows.filter((row) => row.boundary === "authenticated");
     const selfRows = learnerRows.filter((row) => row.objectAuthorization === "session-user");
 
-    expect(selfRows).toHaveLength(94);
+    expect(selfRows).toHaveLength(95);
     expect(report.identifierOwnershipContracts).toBe(39);
     expect(selfRows.find((row) => row.operation === "GET /api/certificates/[certificateId]/pdf")).toMatchObject({
       objectAuthorization: "session-user",
       ownershipProof: "identifier bound by loadOwnCertificate((await params).certificateId, authz.session!.user.id)",
     });
-    expect(report.supportingOwnershipProofs).toHaveLength(21);
+    expect(report.supportingOwnershipProofs).toHaveLength(22);
     for (const operation of ["POST /api/code/interactive", "DELETE /api/code/interactive/[sessionId]", "GET /api/code/interactive/[sessionId]/authorize"]) {
       expect(selfRows.find(row => row.operation === operation)).toMatchObject({ objectAuthorization: "session-user", anonymous: "authenticated" });
     }

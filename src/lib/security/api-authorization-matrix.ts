@@ -108,6 +108,7 @@ const SESSION_USER_OPERATIONS = new Set([
   "GET /api/exams/[sessionId]",
   "POST /api/exams/[sessionId]/run",
   "POST /api/exams/[sessionId]/submit",
+  "GET /api/exams/active",
   "GET /api/exams",
   "POST /api/exams/rechecks/[recheckId]/start",
   "POST /api/exams/start",
@@ -269,6 +270,11 @@ const SUPPORTING_OWNER_CONTRACTS = [
       "consent.decision='accepted' and consent.policy_version=$2",
       "actor.role !== \"admin\" && group.member_role !== \"owner\"",
     ],
+  },
+  {
+    file: "src/app/api/exams/_lib/active-exam.ts",
+    purpose: "active exam lookup",
+    anchors: ["eq(examSession.userId, userId)"],
   },
   {
     file: "src/app/api/exams/_lib/service.ts",

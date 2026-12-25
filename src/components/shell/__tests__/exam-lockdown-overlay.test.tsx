@@ -38,11 +38,9 @@ function deferred<T>() {
 
 function response(activeSessionId: string | null) {
   return new Response(JSON.stringify({
-    exams: [{
-      activeSessionId,
-      courseTitle: "Python",
-      moduleTitle: "Control flow",
-    }],
+    exam: activeSessionId
+      ? { sessionId: activeSessionId, courseTitle: "Python", moduleTitle: "Control flow" }
+      : null,
   }), { status: 200, headers: { "content-type": "application/json" } });
 }
 
@@ -202,7 +200,46 @@ describe("active exam lockdown overlay", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("does not expose internal errors if the catalog is unavailable", async () => {
+  it("asks only for the active exam instead of building the whole exam catalog", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => response(null)));
+    render(<ExamLockdownOverlay />);
+    await waitFor(() => expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "/api/exams/active",
+      expect.objectContaining({ cache: "no-store" }),
+    ));
+  });
+
+  it.each([
+    ["an empty object", {}],
+    ["no body", null],
+    ["a list", []],
+    ["an exam without an id", { exam: { courseTitle: "Python", moduleTitle: "Control flow" } }],
+    ["an exam with an empty id", { exam: { sessionId: "", courseTitle: "Python", moduleTitle: "Control flow" } }],
+    ["an exam without titles", { exam: { sessionId: "exam-1" } }],
+  ])("keeps learning locked when the answer is %s", async (_label, body) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })));
+    render(<><div id="app-content-column">Lesson content</div><ExamLockdownOverlay /></>);
+    expect(await screen.findByRole("alertdialog", { name: /Cannot verify exam status/i })).toBeInTheDocument();
+    expect(document.getElementById("app-content-column")).toHaveAttribute("inert");
+  });
+
+  it("checks again at once when the learner leaves an exam that has just finished", async () => {
+    mocks.pathname = "/exams/exam-1";
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(response("exam-1"))
+      .mockResolvedValueOnce(response(null)));
+    const view = render(<><div id="app-content-column">Exam list</div><ExamLockdownOverlay /></>);
+    await waitFor(() => expect(mocks.purgeDraftRecoveryData).toHaveBeenCalledOnce());
+    expect(fetch).toHaveBeenCalledOnce();
+
+    mocks.pathname = "/exams";
+    view.rerender(<><div id="app-content-column">Exam list</div><ExamLockdownOverlay /></>);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(document.getElementById("app-content-column")).not.toHaveAttribute("inert");
+  });
+
+  it("does not expose internal errors if the exam check is unavailable", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("database secret"); }));
     render(<><div id="app-content-column">Lesson content</div><ExamLockdownOverlay /></>);
     expect(await screen.findByRole("alertdialog", { name: /Cannot verify exam status/i }))
@@ -212,7 +249,7 @@ describe("active exam lockdown overlay", () => {
     expect(mocks.purgeDraftRecoveryData).not.toHaveBeenCalled();
   });
 
-  it("does not delete drafts when the catalog response is unavailable", async () => {
+  it("does not delete drafts when the exam check is unavailable", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 503 })));
     render(<><div id="app-content-column">Lesson content</div><ExamLockdownOverlay /></>);
     expect(await screen.findByRole("alertdialog", { name: /Cannot verify exam status/i }))
@@ -307,7 +344,7 @@ describe("active exam lockdown overlay", () => {
     expect(mocks.purgeDraftRecoveryData).toHaveBeenCalledOnce();
     expect(document.getElementById("app-content-column")).toHaveAttribute("inert");
   });
-  it("keeps a known closed-book lock when a later catalog refresh is unavailable", async () => {
+  it("keeps a known closed-book lock when a later check is unavailable", async () => {
     let poll: (() => void) | undefined;
     vi.spyOn(window, "setInterval").mockImplementation((handler, timeout) => {
       if (timeout === 15_000) poll = handler as () => void;
@@ -331,7 +368,7 @@ describe("active exam lockdown overlay", () => {
   it.each([
     [401, () => new Response(null, { status: 401 })],
     [403, () => new Response("<html>Forbidden</html>", { status: 403 })],
-  ] as const)("purges the exact namespace before redirecting after catalog auth denial %i", async (
+  ] as const)("purges the exact namespace before redirecting after an auth denial %i", async (
     _status,
     denialResponse,
   ) => {

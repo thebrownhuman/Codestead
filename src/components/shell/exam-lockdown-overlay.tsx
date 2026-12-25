@@ -17,14 +17,6 @@ import { ModalDialog } from "@/components/ui/modal-dialog";
 
 import styles from "./app-shell.module.css";
 
-type ExamCatalogResponse = {
-  readonly exams?: readonly {
-    readonly activeSessionId: string | null;
-    readonly courseTitle: string;
-    readonly moduleTitle: string;
-  }[];
-};
-
 type ActiveExam = {
   sessionId: string;
   courseTitle: string;
@@ -41,7 +33,7 @@ type LockState =
       cleanup: "pending" | "ready" | "error";
     };
 
-type CatalogRefreshResult =
+type ExamCheckResult =
   | { kind: "available"; exam: ActiveExam | null }
   | { kind: "auth-denied" }
   | { kind: "unavailable" };
@@ -50,25 +42,17 @@ function navigateWindow(destination: string) {
   window.location.assign(destination);
 }
 
-function activeExamFromCatalog(body: unknown): ActiveExam | null | undefined {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) return undefined;
-  const exams = (body as ExamCatalogResponse).exams;
-  if (!Array.isArray(exams)) return undefined;
-  if (!exams.every((candidate) => (
-    typeof candidate === "object"
-    && candidate !== null
-    && (candidate.activeSessionId === null || typeof candidate.activeSessionId === "string")
-    && typeof candidate.courseTitle === "string"
-    && typeof candidate.moduleTitle === "string"
-  ))) return undefined;
-  const exam = exams.find((candidate) => candidate.activeSessionId);
-  return exam?.activeSessionId
-    ? {
-        sessionId: exam.activeSessionId,
-        courseTitle: exam.courseTitle,
-        moduleTitle: exam.moduleTitle,
-      }
-    : null;
+/** The active exam, null when there is none, or undefined when the answer is not usable. */
+function activeExamFromBody(body: unknown): ActiveExam | null | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const { exam } = body as { exam?: unknown };
+  if (exam === null) return null;
+  if (typeof exam !== "object") return undefined;
+  const { sessionId, courseTitle, moduleTitle } = exam as Record<string, unknown>;
+  return typeof sessionId === "string" && sessionId !== ""
+    && typeof courseTitle === "string" && typeof moduleTitle === "string"
+    ? { sessionId, courseTitle, moduleTitle }
+    : undefined;
 }
 
 export function ExamLockdownOverlay({
@@ -88,6 +72,8 @@ export function ExamLockdownOverlay({
   const latestNamespaceRef = useRef(namespace);
   const observedKeyRef = useRef<string | null>(null);
   const sessionBoundaryRef = useRef(false);
+  const checkNowRef = useRef<(() => void) | null>(null);
+  const wasInExamRef = useRef(false);
   const resumeRef = useRef<HTMLAnchorElement>(null);
 
   useLayoutEffect(() => {
@@ -101,11 +87,11 @@ export function ExamLockdownOverlay({
     setLockState({ kind: "checking" });
   }, [namespace]);
 
-  const refresh = useCallback(async (signal?: AbortSignal): Promise<CatalogRefreshResult> => {
-    const response = await fetch("/api/exams", { cache: "no-store", signal });
+  const refresh = useCallback(async (signal?: AbortSignal): Promise<ExamCheckResult> => {
+    const response = await fetch("/api/exams/active", { cache: "no-store", signal });
     if (response.status === 401 || response.status === 403) return { kind: "auth-denied" };
     if (!response.ok) return { kind: "unavailable" };
-    const exam = activeExamFromCatalog(await response.json().catch(() => undefined));
+    const exam = activeExamFromBody(await response.json().catch(() => undefined));
     return exam === undefined
       ? { kind: "unavailable" }
       : { kind: "available", exam };
@@ -198,9 +184,11 @@ export function ExamLockdownOverlay({
         });
     };
     check();
+    checkNowRef.current = check;
     const interval = window.setInterval(check, 15_000);
     return () => {
       cancelled = true;
+      checkNowRef.current = null;
       generationRef.current += 1;
       refreshRequestRef.current += 1;
       controller.abort();
@@ -216,7 +204,13 @@ export function ExamLockdownOverlay({
   ]);
 
   const active = lockState.kind === "locked" ? lockState.exam : null;
-  const alreadyInExam = active && pathname === `/exams/${active.sessionId}`;
+  const alreadyInExam = Boolean(active && pathname === `/exams/${active.sessionId}`);
+  // Leaving the exam page usually means the exam was just handed in. Ask now
+  // rather than telling the learner to return to it until the next poll.
+  useEffect(() => {
+    if (wasInExamRef.current && !alreadyInExam) checkNowRef.current?.();
+    wasInExamRef.current = alreadyInExam;
+  }, [alreadyInExam]);
   useEffect(() => {
     if (active && !alreadyInExam) resumeRef.current?.focus();
   }, [active, alreadyInExam]);
