@@ -47,6 +47,7 @@ import {
   type RunnerAdmission,
 } from "@/lib/runner/admission";
 import {
+  isCompilerRejection,
   RunnerClientError,
   RunnerIndeterminateError,
   runtimeByLanguage,
@@ -1567,6 +1568,7 @@ function examRunnerBindingError(
   if (
     input.mode === "TEST"
     && input.tests !== undefined
+    && !isCompilerRejection(result)
     && !hasExactRunnerTestManifest(input.tests, result)
   ) return "RUNNER_TEST_MANIFEST_MISMATCH";
   return null;
