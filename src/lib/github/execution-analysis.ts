@@ -6,70 +6,92 @@ type Scope = { parent?: Scope; bindings: Map<string, Binding> };
 const memberTarget = (name: string): Target | undefined =>
   /^(exec|execSync)$/.test(name) ? "exec" : /^(spawn|spawnSync)$/.test(name) ? "spawn" : undefined;
 
+/** The review shares the web server's only thread. Every pass below is close to
+ * linear; these limits stop a file crafted to need far more than real source. */
+const MAX_STEPS = 2_000_000;
+const MAX_DEPTH = 500;
+class TooComplex extends Error {}
+
+/** 1-based line of an offset, without rescanning the file for every match. */
+function lineFinder(text: string) {
+  const breaks: number[] = [];
+  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) breaks.push(i);
+  return (offset: number) => {
+    let low = 0, high = breaks.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (breaks[middle] < offset) low = middle + 1; else high = middle;
+    }
+    return low + 1;
+  };
+}
+
 /** Strip comments/literal bodies; retain literal metadata only for import/options matching. */
 function scan(text: string): Token[] {
   const tokens: Token[] = [];
   const emit = (value: string, offset: number, literal?: string) => tokens.push({ text: value, offset, literal });
-  function template(start: number): number {
-    let i = start + 1;
-    while (i < text.length) {
-      if (text[i] === "\\") { i += 2; continue; }
-      if (text[i] === "`") return i + 1;
-      if (text.startsWith("${", i)) {
+  // One entry per open `${`: the brace depth to return to in the code around it.
+  const interpolations: number[] = [];
+  let i = 0, depth = 0, inTemplate = false;
+  while (i < text.length) {
+    if (inTemplate) {
+      if (text[i] === "\\") i += 2;
+      else if (text[i] === "`") { inTemplate = false; i++; }
+      else if (text.startsWith("${", i)) {
         emit("(", i);
-        i = code(i + 2, true);
-        emit(")", i - 1);
+        interpolations.push(depth);
+        depth = 0; inTemplate = false; i += 2;
       } else i++;
+      continue;
     }
-    return i;
-  }
-  function code(start: number, interpolation = false): number {
-    let i = start, depth = 0;
-    while (i < text.length) {
-      const offset = i, ch = text[i];
-      if (interpolation && ch === "}" && depth === 0) return i + 1;
-      if (/\s/.test(ch)) { i++; continue; }
-      if (text.startsWith("//", i) || text.startsWith("#!", i)) {
-        while (i < text.length && text[i] !== "\n") i++;
-        continue;
-      }
-      if (text.startsWith("/*", i)) { const end = text.indexOf("*/", i + 2); i = end < 0 ? text.length : end + 2; continue; }
-      if (ch === "`") { i = template(i); continue; }
-      if (ch === '"' || ch === "'") {
-        let value = "";
-        i++;
-        while (i < text.length && text[i] !== ch) {
-          if (text[i] === "\\") { i++; if (i < text.length) value += text[i++]; }
-          else value += text[i++];
-        }
-        i++;
-        emit("literal", offset, value);
-        continue;
-      }
-      // A regex literal can itself contain text resembling a function call.
-      if (ch === "/" && (!tokens.length || /^(=|\(|\[|,|:|return|=>|!|\?|;)$/.test(tokens.at(-1)!.text))) {
-        let inClass = false;
-        i++;
-        while (i < text.length) {
-          if (text[i] === "\\") { i += 2; continue; }
-          if (text[i] === "[") inClass = true;
-          if (text[i] === "]") inClass = false;
-          if (text[i++] === "/" && !inClass) break;
-        }
-        while (i < text.length && /[a-z]/i.test(text[i])) i++;
-        emit("literal", offset, "");
-        continue;
-      }
-      const word = /^[\w$]+/.exec(text.slice(i));
-      const value = word?.[0] ?? (text.startsWith("...", i) ? "..." : text.startsWith("=>", i) ? "=>" : ch);
-      emit(value, offset);
-      if (ch === "{") depth++;
-      if (ch === "}") depth--;
-      i += value.length;
+    const offset = i, ch = text[i];
+    if (ch === "}" && depth === 0 && interpolations.length) {
+      emit(")", i);
+      depth = interpolations.pop()!;
+      inTemplate = true; i++;
+      continue;
     }
-    return i;
+    if (/\s/.test(ch)) { i++; continue; }
+    if (text.startsWith("//", i) || text.startsWith("#!", i)) {
+      while (i < text.length && text[i] !== "\n") i++;
+      continue;
+    }
+    if (text.startsWith("/*", i)) { const end = text.indexOf("*/", i + 2); i = end < 0 ? text.length : end + 2; continue; }
+    if (ch === "`") { inTemplate = true; i++; continue; }
+    if (ch === '"' || ch === "'") {
+      let value = "";
+      i++;
+      // A quote cannot span lines, so an apostrophe in JSX text ends here too.
+      while (i < text.length && text[i] !== ch && text[i] !== "\n") {
+        if (text[i] === "\\") { i++; if (i < text.length) value += text[i++]; }
+        else value += text[i++];
+      }
+      i++;
+      emit("literal", offset, value);
+      continue;
+    }
+    // A regex literal can itself contain text resembling a function call.
+    if (ch === "/" && (!tokens.length || /^(=|\(|\[|,|:|return|=>|!|\?|;)$/.test(tokens.at(-1)!.text))) {
+      let inClass = false;
+      i++;
+      while (i < text.length) {
+        if (text[i] === "\\") { i += 2; continue; }
+        if (text[i] === "[") inClass = true;
+        if (text[i] === "]") inClass = false;
+        if (text[i++] === "/" && !inClass) break;
+      }
+      while (i < text.length && /[a-z]/i.test(text[i])) i++;
+      emit("literal", offset, "");
+      continue;
+    }
+    const word = /^[\w$]+/.exec(text.slice(i));
+    const value = word?.[0] ?? (text.startsWith("...", i) ? "..." : text.startsWith("=>", i) ? "=>" : ch);
+    emit(value, offset);
+    if (ch === "{") depth++;
+    if (ch === "}") depth--;
+    i += value.length;
   }
-  code(0);
+  while (interpolations.pop() !== undefined) emit(")", text.length - 1);
   return tokens;
 }
 
@@ -90,8 +112,11 @@ function javascriptExecutionLines(text: string): number[] {
     }
   });
   const name = (i: number) => tokens[i]?.text ?? "";
+  let steps = 0;
+  const step = (nesting = 0) => { if (++steps > MAX_STEPS || nesting > MAX_DEPTH) throw new TooComplex(); };
   const lookup = (value: string, environment: Scope): Binding | undefined => {
     for (let current: Scope | undefined = environment; current; current = current.parent) {
+      step();
       if (current.bindings.has(value)) return current.bindings.get(value);
     }
   };
@@ -99,24 +124,28 @@ function javascriptExecutionLines(text: string): number[] {
     const result: [number, number][] = [];
     let first = start;
     for (let i = start; i < end; i++) {
+      step();
       if (name(i) === ",") { result.push([first, i]); first = i + 1; }
       else if ((pairs.get(i) ?? i) > i) i = pairs.get(i)!;
     }
     if (first < end) result.push([first, end]);
     return result;
   };
-  const expressionEnd = (start: number) => {
-    let i = start;
-    for (; i < tokens.length && !/^[;,}]$/.test(name(i)); i++) if ((pairs.get(i) ?? i) > i) i = pairs.get(i)!;
-    return i;
-  };
+  // Where the expression starting at each token ends, and the next `from` or `;`
+  // after it. Filled from the back so that no declaration rescans the file.
+  const expressionEnd = new Array<number>(tokens.length + 2).fill(tokens.length);
+  const importEnd = new Array<number>(tokens.length + 2).fill(tokens.length);
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    const closing = pairs.get(i) ?? i;
+    expressionEnd[i] = /^[;,}]$/.test(name(i)) ? i : expressionEnd[(closing > i ? closing : i) + 1];
+    importEnd[i] = name(i) === ";" || name(i) === "from" ? i : importEnd[i + 1];
+  }
   const moduleAt = (i: number) => /^(?:node:)?child_process$/.test(tokens[i]?.literal ?? "");
   // Collect declarations first so parameters/local bindings shadow imported names.
   tokens.forEach((token, i) => {
     const environment = scopes[i];
     if (token.text === "import" && name(i + 1) !== "(") {
-      let end = i + 1;
-      while (end < tokens.length && name(end) !== ";" && name(end) !== "from") end++;
+      const end = importEnd[i + 1];
       if (name(end) === "from" && moduleAt(end + 1)) {
         if (name(i + 1) === "{") {
           for (const [a] of ranges(i + 2, pairs.get(i + 1) ?? end)) {
@@ -133,7 +162,7 @@ function javascriptExecutionLines(text: string): number[] {
       const opening = name(i + 1) === "{" ? pairs.get(i + 1) : undefined;
       const equals = opening === undefined ? i + 2 : opening + 1;
       if (name(equals) !== "=") return;
-      const binding: Binding = { scope: environment, start: equals + 1, end: expressionEnd(equals + 1) };
+      const binding: Binding = { scope: environment, start: equals + 1, end: expressionEnd[equals + 1] };
       if (opening !== undefined) {
         for (const [a] of ranges(i + 2, opening)) {
           environment.bindings.set(name(a + 1) === ":" ? name(a + 2) : name(a), { ...binding, member: name(a) });
@@ -152,9 +181,28 @@ function javascriptExecutionLines(text: string): number[] {
       for (const [a] of ranges(opening + 1, closing)) body?.bindings.set(name(a), { scope: body });
     }
   });
-  function target(start: number, end: number, environment: Scope, seen = new Set<Binding>()): Target | undefined {
-    if (name(start) === "await") start++;
-    if (name(start) === "(" && pairs.get(start) === end - 1) return target(start + 1, end - 1, environment, seen);
+  const active = new Set<Binding>();
+  let cycleFound = false;
+  /** Works out each binding once. A result that a cycle cut short depends on
+   * where the cycle was entered, so only that entry point keeps its result. */
+  function once<T>(known: Map<Binding, T>, binding: Binding, find: () => T): T | undefined {
+    if (known.has(binding)) return known.get(binding);
+    if (active.has(binding)) { cycleFound = true; return undefined; }
+    active.add(binding);
+    const found = find();
+    active.delete(binding);
+    if (!cycleFound || active.size === 0) known.set(binding, found);
+    if (active.size === 0) cycleFound = false;
+    return found;
+  }
+  const targets = new Map<Binding, Target | undefined>(), shells = new Map<Binding, boolean | undefined>();
+  function target(start: number, end: number, environment: Scope, nesting = 0): Target | undefined {
+    step(nesting);
+    for (;;) {
+      if (name(start) === "await") start++;
+      if (name(start) !== "(" || pairs.get(start) !== end - 1) break;
+      start++; end--;
+    }
     let result: Target | undefined, next = start + 1;
     if (/^(require|import)$/.test(name(start)) && name(next) === "(" && moduleAt(next + 1)
       && (name(start) === "import" || !lookup("require", environment))) {
@@ -162,14 +210,15 @@ function javascriptExecutionLines(text: string): number[] {
     } else {
       const binding = lookup(name(start), environment);
       if (binding) {
-        if (seen.has(binding)) return;
-        seen.add(binding);
-        result = binding.kind ?? (binding.start === undefined ? undefined : target(binding.start, binding.end!, binding.scope, seen));
-        if (binding.member) result = result === "process" ? memberTarget(binding.member) : undefined;
+        result = once(targets, binding, () => {
+          const value = binding.kind ?? (binding.start === undefined ? undefined
+            : target(binding.start, binding.end!, binding.scope, nesting + 1));
+          return !binding.member ? value : value === "process" ? memberTarget(binding.member) : undefined;
+        });
       } else if (/^(eval|Function)$/.test(name(start))) result = "eval";
       else if (/^(globalThis|global|window)$/.test(name(start))) result = "global";
     }
-    while (next < end) {
+    while (result && next < end) {
       let member: string;
       if (name(next) === ".") { member = name(next + 1); next += 2; }
       else if (name(next) === "[" && tokens[next + 1]?.literal !== undefined) { member = tokens[next + 1].literal!; next = (pairs.get(next) ?? next) + 1; }
@@ -180,12 +229,12 @@ function javascriptExecutionLines(text: string): number[] {
     }
     return result;
   }
-  function shell(start: number, end: number, environment: Scope, seen = new Set<Binding>()): boolean | undefined {
+  function shell(start: number, end: number, environment: Scope, nesting = 0): boolean | undefined {
+    step(nesting);
     const binding = lookup(name(start), environment);
     if (binding && end === start + 1) {
-      if (seen.has(binding) || binding.start === undefined) return;
-      seen.add(binding);
-      return shell(binding.start, binding.end!, binding.scope, seen);
+      return binding.start === undefined ? undefined
+        : once(shells, binding, () => shell(binding.start!, binding.end!, binding.scope, nesting + 1));
     }
     if (name(start) === "true") return true;
     if (name(start) === "false") return false;
@@ -194,62 +243,84 @@ function javascriptExecutionLines(text: string): number[] {
     let enabled: boolean | undefined;
     for (const [a, b] of ranges(start + 1, pairs.get(start) ?? end)) {
       if (name(a) === "...") {
-        const spread = shell(a + 1, b, environment, new Set(seen));
+        const spread = shell(a + 1, b, environment, nesting + 1);
         if (spread !== undefined) enabled = spread;
       } else if (name(a) === "shell" || tokens[a]?.literal === "shell") {
-        enabled = shell(name(a + 1) === ":" ? a + 2 : a, b, environment, new Set(seen));
+        enabled = shell(name(a + 1) === ":" ? a + 2 : a, b, environment, nesting + 1);
       }
     }
     return enabled;
   }
+  const chainStarts = new Map<number, number>();
   function calleeStart(end: number): number {
-    let start = end;
-    if (name(start) === ")" || name(start) === "]") start = (pairs.get(start) ?? start) - 1;
-    while (name(start - 1) === ".") start = calleeStart(start - 2);
+    let start = end, first: number | undefined;
+    for (;;) {
+      if (name(start) === ")" || name(start) === "]") start = (pairs.get(start) ?? start) - 1;
+      first ??= start;
+      const known = chainStarts.get(start);
+      if (known !== undefined) { start = known; break; }
+      if (name(start - 1) !== ".") break;
+      start -= 2;
+    }
+    chainStarts.set(first, start);
     return Math.max(0, start);
   }
+  const lineAt = lineFinder(text);
   const lines = new Set<number>();
   tokens.forEach((token, i) => {
     if (token.text !== "(" || i === 0) return;
     const start = calleeStart(i - 1), kind = target(start, i, scopes[i]);
     if (kind === "exec" || kind === "eval" || (kind === "spawn"
       && ranges(i + 1, pairs.get(i) ?? i).slice(1).some(([a, b]) => shell(a, b, scopes[i]) === true))) {
-      lines.add(text.slice(0, tokens[start].offset).split("\n").length);
+      lines.add(lineAt(tokens[start].offset));
     }
   });
   return [...lines].sort((a, b) => a - b);
 }
 
-function maskNonCode(text: string, python: boolean): string {
-  return text.replace(python
-    ? /#[^\r\n]*|"""(?:\\[\s\S]|(?!""")[\s\S])*"""|'''(?:\\[\s\S]|(?!''')[\s\S])*'''|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g
-    : /\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|"""[\s\S]*?"""|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g,
-  (literal) => literal.replace(/[^\r\n]/g, " "));
-}
+// Every literal also ends at the end of the file, and a one-line string at the end
+// of its line. Without that, each unclosed quote is tried again from the next one.
+const LITERALS = String.raw`"""(?:\\[\s\S]|(?!""")[\s\S])*(?:"""|$)|'''(?:\\[\s\S]|(?!''')[\s\S])*(?:'''|$)|"(?:\\(?:\r\n|[\s\S])|[^"\\\r\n])*"?|'(?:\\(?:\r\n|[\s\S])|[^'\\\r\n])*'?`;
+const PYTHON_NON_CODE = new RegExp(String.raw`#[^\r\n]*|${LITERALS}`, "g");
+const JAVA_NON_CODE = new RegExp(String.raw`\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|${LITERALS}`, "g");
 
-export function dynamicExecutionLines(pathname: string, text: string): number[] {
-  const extension = pathname.slice(pathname.lastIndexOf(".")).toLowerCase();
-  if ([".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"].includes(extension)) return javascriptExecutionLines(text);
-  if (extension !== ".py" && extension !== ".java") return [];
-  const code = maskNonCode(text, extension === ".py"), lines = new Set<number>();
-  const add = (offset: number) => lines.add(code.slice(0, offset).split("\n").length);
-  if (extension === ".java") {
-    for (const match of code.matchAll(/\b(?:java\s*\.\s*lang\s*\.\s*)?Runtime\s*\.\s*getRuntime\s*\(\s*\)\s*\.\s*exec\s*\(/g)) add(match.index);
+function executionLines(text: string, python: boolean): number[] {
+  const code = text.replace(python ? PYTHON_NON_CODE : JAVA_NON_CODE, (literal) => literal.replace(/[^\r\n]/g, " "));
+  const lines = new Set<number>(), lineAt = lineFinder(code);
+  if (!python) {
+    for (const match of code.matchAll(/\b(?:java\s*\.\s*lang\s*\.\s*)?Runtime\s*\.\s*getRuntime\s*\(\s*\)\s*\.\s*exec\s*\(/g)) lines.add(lineAt(match.index));
   } else {
     for (const match of code.matchAll(/\bos\s*\.\s*system\s*\(|\b(?:eval|exec)\s*\(/g)) {
-      if (!code.slice(0, match.index).trimEnd().endsWith(".")) add(match.index);
+      if (!code.slice(0, match.index).trimEnd().endsWith(".")) lines.add(lineAt(match.index));
     }
-    for (const match of code.matchAll(/\bsubprocess\s*(?:\.\s*(?:run|call|Popen|check_call|check_output))?\s*\(/g)) {
-      let depth = 0, start = match.index + match[0].length;
-      for (let i = start; i < code.length; i++) {
-        if ((code[i] === "," || code[i] === ")") && depth === 0) {
-          if (/^\s*shell\s*=\s*True\s*$/.test(code.slice(start, i))) { add(match.index); break; }
-          if (code[i] === ")") break;
-          start = i + 1;
-        } else if ("([{".includes(code[i])) depth++;
-        else if (")]}".includes(code[i])) depth--;
+    const calls = new Map<number, number>();
+    for (const match of code.matchAll(/\bsubprocess(?:\s*\.\s*(?:run|call|Popen|check_call|check_output))?\s*\(/g)) {
+      calls.set(match.index + match[0].length - 1, match.index);
+    }
+    // One pass over the brackets; each open call looks only at its own arguments.
+    const open: { call?: number; argument: number }[] = [];
+    for (let i = 0; calls.size && i < code.length; i++) {
+      if ("([{".includes(code[i])) open.push({ call: calls.get(i), argument: i + 1 });
+      else if (",)]}".includes(code[i])) {
+        const current = open.at(-1);
+        if (current?.call !== undefined && /^\s*shell\s*=\s*True\s*$/.test(code.slice(current.argument, i))) lines.add(lineAt(current.call));
+        if (code[i] !== ",") open.pop();
+        else if (current) current.argument = i + 1;
       }
     }
   }
   return [...lines].sort((a, b) => a - b);
+}
+
+/** Lines that execute dynamic code, or null when the file is too complex to check. */
+export function dynamicExecutionLines(pathname: string, text: string): number[] | null {
+  const extension = pathname.slice(pathname.lastIndexOf(".")).toLowerCase();
+  if (extension === ".py" || extension === ".java") return executionLines(text, extension === ".py");
+  if (![".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"].includes(extension)) return [];
+  try {
+    return javascriptExecutionLines(text);
+  } catch (error) {
+    if (error instanceof TooComplex) return null;
+    throw error;
+  }
 }

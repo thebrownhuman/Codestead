@@ -5,6 +5,7 @@ import {
   open,
   readdir,
   realpath,
+  type FileHandle,
 } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -285,7 +286,10 @@ function requireAbsolute(value: string, label: string) {
   return value;
 }
 
-async function readSecureRegularFile(filePath: string, expectedMode = 0o600) {
+async function withSecureRegularFile<Result>(
+  filePath: string,
+  read: (handle: FileHandle) => Promise<Result>,
+): Promise<Result> {
   requireAbsolute(filePath, "protected file");
   const parent = path.dirname(filePath);
   if ((await realpath(parent)) !== parent) throw new Error("protected file parent is unsafe");
@@ -296,14 +300,30 @@ async function readSecureRegularFile(filePath: string, expectedMode = 0o600) {
     if (!metadata.isFile()) throw new Error("protected path is not a regular file");
     if (process.platform === "linux") {
       const uid = process.getuid?.();
-      if (uid === undefined || metadata.uid !== uid || (metadata.mode & 0o7777) !== expectedMode) {
+      if (uid === undefined || metadata.uid !== uid || (metadata.mode & 0o7777) !== 0o600) {
         throw new Error("protected file metadata is unsafe");
       }
     }
-    return await handle.readFile();
+    return await read(handle);
   } finally {
     await handle.close();
   }
+}
+
+function readSecureRegularFile(filePath: string) {
+  return withSecureRegularFile(filePath, (handle) => handle.readFile());
+}
+
+/** Hashes through the given buffer, so a large restored object is never held whole. */
+function hashSecureRegularFile(filePath: string, buffer: Buffer) {
+  return withSecureRegularFile(filePath, async (handle) => {
+    const hash = createHash("sha256");
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+      if (bytesRead === 0) return hash.digest();
+      hash.update(buffer.subarray(0, bytesRead));
+    }
+  });
 }
 
 function exactObject(value: unknown, keys: readonly string[]) {
@@ -1725,6 +1745,7 @@ export async function verifyAppData(appDataRoot: string, manifestPath: string) {
     throw new Error("restored app-data root is unsafe");
   }
   const manifestBytes = await readSecureRegularFile(manifestPath);
+  const objectBuffer = Buffer.alloc(1024 * 1024);
   try {
     const expected = new Map<string, Buffer>();
     const text = manifestBytes.toString("utf8");
@@ -1741,17 +1762,13 @@ export async function verifyAppData(appDataRoot: string, manifestPath: string) {
     for (const relative of actualFiles) {
       const expectedHash = expected.get(relative);
       if (!expectedHash) throw new Error("restored object is absent from the manifest");
-      const bytes = await readSecureRegularFile(path.join(appDataRoot, ...relative.split("/")));
-      try {
-        const actualHash = createHash("sha256").update(bytes).digest();
-        if (!timingSafeEqual(actualHash, expectedHash)) throw new Error("restored object hash differs");
-      } finally {
-        bytes.fill(0);
-      }
+      const actualHash = await hashSecureRegularFile(path.join(appDataRoot, ...relative.split("/")), objectBuffer);
+      if (!timingSafeEqual(actualHash, expectedHash)) throw new Error("restored object hash differs");
     }
     return { objectCount: actualFiles.length };
   } finally {
     manifestBytes.fill(0);
+    objectBuffer.fill(0);
   }
 }
 

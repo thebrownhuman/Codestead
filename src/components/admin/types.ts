@@ -138,11 +138,8 @@ export interface AdminDashboardData {
     readonly backup: {
       readonly recorded: boolean;
       readonly status: string;
-      readonly type: string | null;
-      readonly createdAt: string | null;
-      readonly completedAt: string | null;
+      readonly reportedAt: string | null;
       readonly ageSeconds: number | null;
-      readonly errorCode: string | null;
     };
   };
   readonly appeals: readonly {

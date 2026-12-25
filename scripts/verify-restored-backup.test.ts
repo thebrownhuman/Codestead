@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, rm, writeFile, type FileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { sealCredential } from "../src/lib/security/credential-vault";
 import {
@@ -259,6 +259,38 @@ describe("restore smoke verifier", () => {
     await expect(verifyAppData(objects, manifest)).resolves.toEqual({ objectCount: 1 });
     await writeFile(objectPath, "changed\n", { mode: 0o600 });
     await expect(verifyAppData(objects, manifest)).rejects.toThrow();
+  });
+
+  it("checks every byte of objects larger than one read, and never loads one whole", async () => {
+    const root = await fixtureRoot();
+    const objects = path.join(root, "app-data");
+    await mkdir(path.join(objects, "objects"), { recursive: true, mode: 0o700 });
+    const mebibyte = 1024 * 1024;
+    const lines: string[] = [];
+    for (const size of [0, mebibyte - 1, mebibyte, 2 * mebibyte + 17]) {
+      const bytes = Buffer.alloc(size, size % 251);
+      const name = `objects/${size}.bin`;
+      await writeFile(path.join(objects, name), bytes, { mode: 0o600 });
+      lines.push(`${createHash("sha256").update(bytes).digest("hex")}  ${name}\n`);
+    }
+    const manifest = path.join(root, "objects.sha256");
+    await writeFile(manifest, lines.join(""), { mode: 0o600 });
+
+    const probe = await open(manifest);
+    const readFile = vi.spyOn(Object.getPrototypeOf(probe) as FileHandle, "readFile");
+    await probe.close();
+    try {
+      await expect(verifyAppData(objects, manifest)).resolves.toEqual({ objectCount: 4 });
+      expect(readFile).toHaveBeenCalledTimes(1);
+    } finally {
+      readFile.mockRestore();
+    }
+
+    const largest = path.join(objects, "objects", `${2 * mebibyte + 17}.bin`);
+    const changed = await open(largest, "r+");
+    await changed.write(Buffer.from([1]), 0, 1, 2 * mebibyte + 16);
+    await changed.close();
+    await expect(verifyAppData(objects, manifest)).rejects.toThrow("restored object hash differs");
   });
 
   it.each([

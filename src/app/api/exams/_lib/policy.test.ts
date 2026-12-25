@@ -20,10 +20,9 @@ import {
   hasDeadlinePassed,
   hasPersistedRemediationEvidence,
   latestRevisionByItem,
-  remainingExamSeconds,
   sanitizeEventMetadata,
-  serverClockOffsetMs,
 } from "./policy";
+import { remainingExamSeconds, serverClockOffsetMs } from "@/lib/exams/received-at";
 
 function runnerItem(id: string, points: number, testId = `${id}-test`): ExamItem {
   return {

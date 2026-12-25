@@ -732,6 +732,46 @@ describe("mail worker production composition", () => {
     }));
   });
 
+  it("keeps idle reminder runs out of the log and spaces them five minutes apart", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("INACTIVITY_SCHEDULE_SECONDS", undefined);
+    process.argv = [originalArgv[0]!, originalArgv[1]!];
+    const listenersBefore = process.listeners("SIGTERM");
+    const inactivity = {
+      opened: 0, closed: 0, learnerFirst: 0, adminNotices: 0, learnerSecond: 0,
+      consentSkipped: 2, paused: 1, quietHours: 3, adminUnavailable: 0, failed: 0,
+    };
+    mocks.scheduleInactivityReminders.mockResolvedValue(inactivity as never);
+    mocks.scheduleSmartRemindersWithDatabase.mockResolvedValue({ candidates: 40, dispatched: 0, failed: 0 });
+    const scheduleEvents = () => vi.mocked(console.info).mock.calls
+      .map(([entry]) => JSON.parse(String(entry)) as { event: string })
+      .filter((entry) => entry.event.endsWith(".schedule"));
+
+    await import("./process-outbox");
+    await flushWorkerMicrotasks();
+    expect(mocks.scheduleInactivityReminders).toHaveBeenCalledOnce();
+    expect(mocks.scheduleSmartRemindersWithDatabase).toHaveBeenCalledOnce();
+    expect(scheduleEvents()).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(290_000);
+    expect(mocks.scheduleInactivityReminders).toHaveBeenCalledOnce();
+
+    mocks.scheduleInactivityReminders.mockResolvedValue({ ...inactivity, learnerFirst: 1 } as never);
+    mocks.scheduleSmartRemindersWithDatabase.mockResolvedValue({ candidates: 40, dispatched: 2, failed: 0 });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(mocks.scheduleInactivityReminders).toHaveBeenCalledTimes(2);
+    expect(scheduleEvents()).toEqual([
+      { event: "inactivity.schedule", ...inactivity, learnerFirst: 1 },
+      { event: "smart_reminder.schedule", candidates: 40, dispatched: 2, failed: 0 },
+    ]);
+
+    const signalHandler = process.listeners("SIGTERM")
+      .find((listener) => !listenersBefore.includes(listener));
+    signalHandler!("SIGTERM");
+    await flushWorkerMicrotasks();
+    expect(mocks.poolEnd).toHaveBeenCalledOnce();
+  });
+
   it("contains no legacy direct-send or application-global pool import", () => {
     const source = readFileSync(
       resolve(process.cwd(), "scripts", "process-outbox.ts"),

@@ -56,6 +56,8 @@ function detail(status = "open") {
     publicForm: null,
     originalResult: null,
     answers: [],
+    omittedAnswerSaves: 0,
+    omittedCodeSubmissions: 0,
     codeSubmissions: [],
     integrityEvents: [],
     timeline: [{
@@ -256,6 +258,32 @@ describe("administrator appeal queue", () => {
     submission.open = true;
     fireEvent(submission, new Event("toggle"));
     expect(screen.getByText(/Source hash/i)).toBeInTheDocument();
+  });
+
+  it("says when earlier saves and runs were left out", async () => {
+    const longExam = {
+      ...detail(),
+      omittedAnswerSaves: 690,
+      omittedCodeSubmissions: 1,
+      codeSubmissions: [{
+        id: "90000000-0000-4000-8000-000000000001",
+        language: "python",
+        sourceCode: "print('hi')",
+        sourceTruncated: false,
+        sourceHash: "f".repeat(64),
+        runtimeImageDigest: "sha256:abc",
+        status: "succeeded",
+        createdAt: "2026-07-12T00:00:00.000Z",
+      }],
+    };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) =>
+      String(input).startsWith("/api/admin/appeals?")
+        ? json({ appeals: [summary] })
+        : json({ detail: longExam })));
+    render(<AdminAppealQueue initialAppealId={appealId} />);
+
+    expect(await screen.findByText(/690 earlier autosaves are not shown/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 earlier run is not shown/i)).toBeInTheDocument();
   });
 
   it("shows a replay confirmation and a warning when the server returns one", async () => {

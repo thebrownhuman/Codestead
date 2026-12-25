@@ -509,7 +509,8 @@ async function main() {
   });
   const inactivityScheduleSeconds = configuredSeconds({
     name: "INACTIVITY_SCHEDULE_SECONDS",
-    fallback: "60",
+    // Both schedulers scan every learner; reminders are set in days and hours.
+    fallback: "300",
     minimum: 10,
     maximum: 3_600,
   });
@@ -557,7 +558,13 @@ async function main() {
           resources.pool,
         );
         inactivitySchedule.record(scheduleAt, schedule.failed === 0);
-        console.info(JSON.stringify({ event: "inactivity.schedule", ...schedule }));
+        // Learners held back by a preference are not work; without this split
+        // one paused learner would put a line in the log on every run.
+        const { consentSkipped, paused, quietHours, ...counts } = schedule;
+        logWorkerBatch("inactivity.schedule", counts, {
+          always: once,
+          details: { consentSkipped, paused, quietHours },
+        });
       } catch (error) {
         inactivitySchedule.record(scheduleAt, false);
         console.error(JSON.stringify({
@@ -575,9 +582,12 @@ async function main() {
           new Date(scheduleAt),
         );
         smartReminderSchedule.record(scheduleAt, schedule.failed === 0);
-        console.info(
-          JSON.stringify({ event: "smart_reminder.schedule", ...schedule }),
-        );
+        // Scanned accounts are not work: only sent or failed reminders are.
+        const { candidates, ...counts } = schedule;
+        logWorkerBatch("smart_reminder.schedule", counts, {
+          always: once,
+          details: { candidates },
+        });
       } catch (error) {
         smartReminderSchedule.record(scheduleAt, false);
         console.error(JSON.stringify({

@@ -24,6 +24,7 @@ import {
 } from "@/lib/github/reviewer";
 import {
   processOneProjectReviewCorrection,
+  listProjectReviewCorrections,
   queueProjectReviewCorrection,
   requestProjectReviewCorrectionRetry,
 } from "@/lib/projects/review-correction-service";
@@ -633,6 +634,11 @@ describe("real PostgreSQL project-review corrective re-analysis", () => {
       reason: "An exhausted process interruption fixture verifies visible dead-letter state.",
       now: new Date(NOW.getTime() + 50_000),
     });
+    // The full history starts with the newest correction, so it survives a limit.
+    expect((await listProjectReviewCorrections({ scope: "all", limit: 1 })).map((entry) => entry.id))
+      .toEqual([exhausted.correctionId]);
+    expect((await listProjectReviewCorrections({ scope: "all" })).map((entry) => entry.id))
+      .toEqual([exhausted.correctionId, first.correctionId]);
     await db.update(projectReviewCorrection).set({
       status: "running",
       attemptCount: 3,

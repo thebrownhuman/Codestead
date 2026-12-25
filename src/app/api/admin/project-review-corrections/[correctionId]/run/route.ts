@@ -8,7 +8,7 @@ import { db } from "@/lib/db/client";
 import { session } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/http/authz";
 import {
-  getProjectReviewCorrection,
+  getProjectReviewCorrectionOwner,
   ProjectReviewCorrectionError,
   requestProjectReviewCorrectionRetry,
 } from "@/lib/projects/review-correction-service";
@@ -38,8 +38,8 @@ export async function POST(
       if (!z.uuid().safeParse(correctionId).success || !body.success) {
         return adminJson({ error: "A correction, request id, and retry reason are required." }, 400);
       }
-      const detail = await getProjectReviewCorrection(correctionId).catch(() => null);
-      if (!detail) return adminJson({ error: "Correction not found." }, 404);
+      const learnerUserId = await getProjectReviewCorrectionOwner(correctionId);
+      if (!learnerUserId) return adminJson({ error: "Correction not found." }, 404);
       const [adminSession] = await db
         .select({ mfaVerifiedAt: session.mfaVerifiedAt })
         .from(session)
@@ -57,7 +57,7 @@ export async function POST(
       if (!gate.allowed) {
         await writeAuditEvent({
           actorUserId: authz.session.user.id,
-          subjectUserId: detail.correction.userId,
+          subjectUserId: learnerUserId,
           action: "project_review.correction_retry",
           resourceType: "project_review_correction",
           resourceId: correctionId,
@@ -77,7 +77,7 @@ export async function POST(
         });
         const completionAuditRecorded = (await writeAuditEventSafely({
           actorUserId: authz.session.user.id,
-          subjectUserId: detail.correction.userId,
+          subjectUserId: learnerUserId,
           action: "project_review.correction_retry",
           resourceType: "project_review_correction",
           resourceId: correctionId,
@@ -102,7 +102,7 @@ export async function POST(
           : "PROJECT_REVIEW_RETRY_FAILED";
         await writeAuditEventSafely({
           actorUserId: authz.session.user.id,
-          subjectUserId: detail.correction.userId,
+          subjectUserId: learnerUserId,
           action: "project_review.correction_retry",
           resourceType: "project_review_correction",
           resourceId: correctionId,

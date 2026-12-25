@@ -17,6 +17,10 @@ import { hashAppealEvidence } from "./evidence";
 export type AppealDecision = "needs_learner_input" | "upheld" | "overturned";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MAX_SAVES_PER_ANSWER = 20;
+const MAX_ANSWER_SAVES = 500;
+const MAX_CODE_SUBMISSIONS = 100;
+const MAX_EVIDENCE_BYTES = 4 * 1_024 * 1_024;
 const ACTIONABLE_STATUSES = ["open", "under_review", "needs_learner_input"] as const;
 
 export class AppealAdminError extends Error {
@@ -105,8 +109,11 @@ export async function listAdminAppeals(input: {
        join "user" u on u.id = a.user_id and u.role = 'learner'
        left join exam_session es on es.attempt_id = a.attempt_id
       where ($1::boolean = false or a.status = any($2::text[]))
-      order by case when a.status = 'needs_learner_input' then 1 else 0 end,
-               a.created_at asc, a.id asc
+      -- The work queue is oldest first. The full history is newest first, so
+      -- that a new appeal is always inside the limit.
+      order by case when $1::boolean and a.status = 'needs_learner_input' then 1 else 0 end,
+               case when $1::boolean then a.created_at end asc,
+               a.created_at desc, a.id asc
       limit $3`,
     [actionable, ACTIONABLE_STATUSES, limit],
   );
@@ -250,11 +257,30 @@ export async function getAdminAppealDetail(appealId: string) {
           source: string;
           saved_at: Date;
           submitted_at: Date | null;
+          total: number;
         }>(
-          `select item_key, revision, answer, source, saved_at, submitted_at
-             from response where attempt_id = $1
-            order by saved_at asc, id asc limit 500`,
-          [row.attempt_id],
+          // Every autosave adds a revision, so a long exam can have thousands.
+          // The stored form, the stored result and each question's newest
+          // answer always come back; older saves fill the space that is left.
+          `with ranked as (
+             select id, starts_with(item_key, '__') as stored,
+                    row_number() over (partition by item_key order by revision desc) as age,
+                    (count(*) filter (where not starts_with(item_key, '__')) over ())::int as total
+               from response where attempt_id = $1
+           ), sized as (
+             select ranked.*, row_number() over newest as position,
+                    sum(octet_length(entry.answer::text)) over newest as bytes
+               from ranked join response entry on entry.id = ranked.id
+              where ranked.age <= $2
+             window newest as (order by ranked.stored desc, ranked.age, ranked.id)
+           )
+           select entry.item_key, entry.revision, entry.answer, entry.source,
+                  entry.saved_at, entry.submitted_at, sized.total
+             from sized join response entry on entry.id = sized.id
+            where sized.stored or sized.age = 1
+               or (sized.position <= $3 and sized.bytes <= $4)
+            order by entry.saved_at asc, entry.id asc`,
+          [row.attempt_id, MAX_SAVES_PER_ANSWER, MAX_ANSWER_SAVES, MAX_EVIDENCE_BYTES],
         )
       : Promise.resolve({ rows: [] }),
     row.attempt_id
@@ -267,13 +293,28 @@ export async function getAdminAppealDetail(appealId: string) {
           runtime_image_digest: string;
           status: string;
           created_at: Date;
+          total: number;
         }>(
-          `select id, language, left(source_code, 524288) as source_code,
-                  octet_length(source_code) > 524288 as source_truncated,
-                  source_hash, runtime_image_digest, status, created_at
-             from code_submission where attempt_id = $1
-            order by created_at asc, id asc limit 100`,
-          [row.attempt_id],
+          // The graded source comes first, then the newest runs, up to a size
+          // that a browser can still open.
+          `with sized as (
+             select id, row_number() over newest as position,
+                    sum(least(octet_length(source_code), 524288)) over newest as bytes,
+                    (count(*) over ())::int as total
+               from code_submission where attempt_id = $1
+             window newest as (
+               order by (submission_type = 'exam_final_test') desc, created_at desc, id desc
+             )
+           )
+           select entry.id, entry.language, left(entry.source_code, 524288) as source_code,
+                  octet_length(entry.source_code) > 524288 as source_truncated,
+                  entry.source_hash, entry.runtime_image_digest, entry.status,
+                  entry.created_at, sized.total
+             from sized join code_submission entry on entry.id = sized.id
+            where sized.position = 1
+               or (sized.position <= $2 and sized.bytes <= $3)
+            order by entry.created_at asc, entry.id asc`,
+          [row.attempt_id, MAX_CODE_SUBMISSIONS, MAX_EVIDENCE_BYTES],
         )
       : Promise.resolve({ rows: [] }),
     row.exam_session_id
@@ -283,9 +324,11 @@ export async function getAdminAppealDetail(appealId: string) {
           metadata: Record<string, unknown>;
           occurred_at: Date;
         }>(
-          `select id, type, metadata, occurred_at from exam_event
-            where exam_session_id = $1
-            order by occurred_at asc, id asc limit 1000`,
+          `select id, type, metadata, occurred_at from (
+             select id, type, metadata, occurred_at from exam_event
+              where exam_session_id = $1
+              order by occurred_at desc, id desc limit 1000
+           ) newest order by occurred_at asc, id asc`,
           [row.exam_session_id],
         )
       : Promise.resolve({ rows: [] }),
@@ -389,6 +432,8 @@ export async function getAdminAppealDetail(appealId: string) {
     publicForm: publicFormFromStored(blueprintRow?.answer),
     originalResult: resultFromStored(resultRow?.answer),
     answers,
+    omittedAnswerSaves: Math.max(0, (responses.rows[0]?.total ?? 0) - answers.length),
+    omittedCodeSubmissions: Math.max(0, (submissions.rows[0]?.total ?? 0) - submissions.rows.length),
     codeSubmissions: submissions.rows.map((entry) => ({
       id: entry.id,
       language: entry.language,

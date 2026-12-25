@@ -275,6 +275,31 @@ describe("smart reminder policy", () => {
     }));
   });
 
+  it("opens no transaction for reminders already sent in this period", async () => {
+    // Monday 19:30 in Kolkata: the daily nudge and the weekly goal are both due.
+    const now = new Date("2026-07-13T14:00:00.000Z");
+    const learners = ["learner-1", "learner-2"].map((id) => ({ ...base, id, quiet_hours_enabled: false }));
+    mocks.databaseExecute
+      .mockResolvedValueOnce({ rows: learners })
+      .mockResolvedValueOnce({
+        rows: [
+          { user_id: "learner-1", kind: "daily_study", local_period_key: "2026-07-13" },
+          { user_id: "learner-1", kind: "goal", local_period_key: "2026-W29" },
+          { user_id: "learner-2", kind: "daily_study", local_period_key: "2026-07-13" },
+          // Last week's goal reminder does not cover this week.
+          { user_id: "learner-2", kind: "goal", local_period_key: "2026-W28" },
+        ],
+      });
+    mocks.transaction.mockResolvedValue(true);
+
+    await expect(scheduleSmartReminders(now)).resolves.toEqual({
+      candidates: 2,
+      dispatched: 1,
+      failed: 0,
+    });
+    expect(mocks.transaction).toHaveBeenCalledOnce();
+  });
+
   it("waits through quiet hours", () => {
     expect(dueKinds(base, new Date("2026-07-14T20:00:00.000Z"))).toEqual([]);
   });

@@ -43,8 +43,12 @@ import {
   useDurableExamOutbox,
   type ExamAnswerSaveState,
 } from "@/lib/exams/use-durable-exam-outbox";
-import { remainingExamSeconds, serverClockOffsetMs } from "@/app/api/exams/_lib/policy";
-import { examClockOffsetMs, stampExamReceivedAt } from "@/lib/exams/received-at";
+import {
+  examClockOffsetMs,
+  remainingExamSeconds,
+  serverClockOffsetMs,
+  stampExamReceivedAt,
+} from "@/lib/exams/received-at";
 import { useConfirm } from "@/components/ui/use-confirm";
 
 import styles from "./exams.module.css";

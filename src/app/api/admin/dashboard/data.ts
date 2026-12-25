@@ -5,7 +5,6 @@ import {
   eq,
   gt,
   gte,
-  ilike,
   inArray,
   isNull,
   sql,
@@ -20,6 +19,7 @@ import type {
 } from "@/components/admin/types";
 import { ContentRepository } from "@/lib/content";
 import { db } from "@/lib/db/client";
+import { backupOutcome } from "@/lib/notifications/backup-status";
 import { DEFAULT_STORAGE_QUOTA_BYTES } from "@/lib/storage/policy";
 import {
   accessRequest,
@@ -377,15 +377,13 @@ export async function getAdminDashboardData(now = new Date()): Promise<AdminDash
       .limit(8),
     db
       .select({
-        type: backgroundJob.type,
-        status: backgroundJob.status,
-        errorCode: backgroundJob.lastErrorCode,
-        createdAt: backgroundJob.createdAt,
-        completedAt: backgroundJob.completedAt,
+        summary: sql<string | null>`${emailOutbox.variables} ->> 'summary'`,
+        createdAt: emailOutbox.createdAt,
       })
-      .from(backgroundJob)
-      .where(ilike(backgroundJob.type, "%backup%"))
-      .orderBy(desc(backgroundJob.createdAt))
+      .from(emailOutbox)
+      // The nightly backup reports through this email and nowhere else.
+      .where(eq(emailOutbox.template, "backup-status"))
+      .orderBy(desc(emailOutbox.createdAt))
       .limit(1),
     db
       .select({
@@ -485,10 +483,6 @@ export async function getAdminDashboardData(now = new Date()): Promise<AdminDash
   const quotaBytes = storageQuotaBytes();
   const usedBytes = toNumber(storage?.bytes);
   const latestBackup = backupRows[0];
-  const backupReference = latestBackup?.completedAt ?? latestBackup?.createdAt;
-  const backupAgeSeconds = backupReference
-    ? Math.max(0, Math.floor((now.getTime() - backupReference.getTime()) / 1_000))
-    : null;
   const activeLast7Days = learnerRows.filter(
     (row) => row.lastMeaningfulActivityAt && row.lastMeaningfulActivityAt >= weekAgo,
   ).length;
@@ -583,21 +577,15 @@ export async function getAdminDashboardData(now = new Date()): Promise<AdminDash
       backup: latestBackup
         ? {
             recorded: true,
-            status: latestBackup.status,
-            type: safeOperationalCode(latestBackup.type),
-            createdAt: toIso(latestBackup.createdAt),
-            completedAt: toIso(latestBackup.completedAt),
-            ageSeconds: backupAgeSeconds,
-            errorCode: safeOperationalCode(latestBackup.errorCode),
+            status: backupOutcome(latestBackup.summary),
+            reportedAt: toIso(latestBackup.createdAt),
+            ageSeconds: Math.max(0, Math.floor((now.getTime() - latestBackup.createdAt.getTime()) / 1_000)),
           }
         : {
             recorded: false,
             status: "not_recorded",
-            type: null,
-            createdAt: null,
-            completedAt: null,
+            reportedAt: null,
             ageSeconds: null,
-            errorCode: null,
           },
     },
     appeals: appealRows.map((row) => ({

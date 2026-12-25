@@ -105,7 +105,7 @@ export async function listCurriculumCandidates() {
     approved_count: string | number;
     unreviewed_count: string | number;
     evidence_version: string | number | null;
-    release_evidence: CurriculumReleaseEvidence | null;
+    release_reports: Partial<Pick<CurriculumReleaseEvidence, (typeof NOT_RUN_REPORTS)[number]>> | null;
     pointer_version: string | number | null;
     is_current: boolean;
     updated_at: Date;
@@ -117,7 +117,9 @@ export async function listCurriculumCandidates() {
             count(ca.id) filter (where ca.review_status = 'approved')::int as approved_count,
             count(ca.id) filter (where ca.review_status <> 'approved')::int as unreviewed_count,
             (select max(cre.evidence_version) from curriculum_release_evidence cre where cre.course_version_id = cv.id) as evidence_version,
-            (select cre.evidence from curriculum_release_evidence cre where cre.course_version_id = cv.id and cre.content_hash = cv.content_hash order by cre.evidence_version desc limit 1) as release_evidence,
+            (select (select jsonb_object_agg(report.key, jsonb_build_object('status', report.value -> 'status', 'reason', report.value -> 'reason'))
+                       from jsonb_each(cre.evidence) report where report.key = any($1::text[]))
+               from curriculum_release_evidence cre where cre.course_version_id = cv.id and cre.content_hash = cv.content_hash order by cre.evidence_version desc limit 1) as release_reports,
             cpp.row_version as pointer_version,
             coalesce(cpp.current_course_version_id = cv.id, false) as is_current
        from course_version cv
@@ -126,6 +128,8 @@ export async function listCurriculumCandidates() {
        left join curriculum_publication_pointer cpp on cpp.course_id = cv.course_id
       group by cv.id, c.id, cpp.course_id, cpp.current_course_version_id, cpp.row_version
       order by cv.updated_at desc, c.slug, cv.version`,
+    // The whole evidence lists every artifact of the course; only these are shown.
+    [NOT_RUN_REPORTS],
   );
   const availability = new Map((await listPublishedExamCourseAvailability()).map((entry) => [entry.courseVersionId, { open: entry.open, reason: entry.reason }]));
   return result.rows.map((row) => ({
@@ -144,7 +148,7 @@ export async function listCurriculumCandidates() {
     evidenceVersion: row.evidence_version === null ? null : Number(row.evidence_version),
     examAvailability: availability.get(row.id) ?? { open: false, reason: "not the current published version" },
     notRunReports: NOT_RUN_REPORTS.flatMap((report) => {
-      const value = row.release_evidence?.[report];
+      const value = row.release_reports?.[report];
       return value && "status" in value && value.status === "not_run" ? [{ report, reason: value.reason }] : [];
     }),
     pointerVersion: row.pointer_version === null ? null : Number(row.pointer_version),

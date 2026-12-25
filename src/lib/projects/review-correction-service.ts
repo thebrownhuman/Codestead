@@ -1170,7 +1170,11 @@ export async function listProjectReviewCorrections(input: {
        join project p on p.id = c.project_id
        join "user" u on u.id = p.user_id and u.role = 'learner'
       where ($1::boolean = false or c.status in ('queued','running','failed'))
-      order by c.created_at asc, c.id asc limit $2`,
+      -- The work queue is oldest first; the full history is newest first, so
+      -- that a new correction is always inside the limit.
+      order by case when $1::boolean then c.created_at end asc,
+               c.created_at desc, c.id asc
+      limit $2`,
     [actionable, limit],
   );
   return result.rows.map((row) => ({
@@ -1192,6 +1196,20 @@ export async function listProjectReviewCorrections(input: {
     createdAt: row.created_at.toISOString(),
     completedAt: row.completed_at?.toISOString() ?? null,
   }));
+}
+
+/** The learner whose project a correction belongs to, without its evidence. */
+export async function getProjectReviewCorrectionOwner(correctionId: string): Promise<string | null> {
+  if (!UUID_PATTERN.test(correctionId)) throw new ProjectReviewCorrectionError("INVALID_INPUT");
+  const result = await pool.query<{ user_id: string }>(
+    `select p.user_id
+       from project_review_correction c
+       join project p on p.id = c.project_id
+       join "user" u on u.id = p.user_id and u.role = 'learner'
+      where c.id = $1`,
+    [correctionId],
+  );
+  return result.rows[0]?.user_id ?? null;
 }
 
 export async function getProjectReviewCorrection(correctionId: string) {
