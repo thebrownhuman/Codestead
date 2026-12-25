@@ -6,6 +6,7 @@ import { ClamdClient } from "../src/lib/storage/clamd-client";
 import { PostgresUploadScanRepository } from "../src/lib/storage/scan-repository";
 import { uploadsEnabled } from "../src/lib/storage/upload-feature";
 import { processScanBatch, type ScanBatchSummary } from "../src/lib/storage/upload-scanner";
+import { logWorkerBatch } from "../src/lib/worker-loop";
 import { createWorkerHealthReporter } from "./lib/worker-health";
 
 let healthReporter: ReturnType<typeof createWorkerHealthReporter> | undefined;
@@ -82,11 +83,10 @@ async function main() {
         retryBaseMs,
         retryMaximumMs,
       });
-      console.info(JSON.stringify({
-        event: "upload.scan_batch",
-        ...summary,
-        durationMs: Date.now() - startedAt,
-      }));
+      logWorkerBatch("upload.scan_batch", summary, {
+        always: once,
+        details: { durationMs: Date.now() - startedAt },
+      });
       healthReporter.success();
       if (!once && summary.claimed === 0 && !stopping) await sleep(pollMs);
     } catch (error) {

@@ -53,11 +53,16 @@ export async function productionEntries(root: string, manifest: Manifest): Promi
   for (const file of ["Dockerfile", "compose.yaml"]) {
     const contents = await optionalText(path.join(root, file)) ?? "";
     for (const line of contents.split("\n")) {
-      if (line.trimStart().startsWith("#")) continue;
+      // RUN lines execute while the image is built, where development
+      // dependencies are installed; they do not put a script into the image.
+      if (/^\s*(?:#|RUN\s)/.test(line)) continue;
       for (const match of line.matchAll(/(?:\/app\/)?(scripts\/[\w./-]+\.[cm]?[jt]sx?)/g)) entries.add(match[1]);
       for (const match of line.matchAll(/(?:\/app\/)?(src\/[\w./-]+\.mjs)/g)) entries.add(match[1]);
     }
   }
+  // The always-on workers ship as bundles, so no deployment input names their source.
+  const bundler = await optionalText(path.join(root, "scripts/build-workers.mjs")) ?? "";
+  for (const match of bundler.matchAll(/"(scripts\/[\w./-]+\.ts)"/g)) entries.add(match[1]);
   for (const [name, command] of Object.entries(manifest.scripts ?? {})) {
     if (!name.startsWith("worker:")) continue;
     for (const match of command.matchAll(/scripts\/[\w./-]+\.[cm]?[jt]sx?/g)) entries.add(match[0]);

@@ -193,6 +193,17 @@ describe("runtime dependency guard", () => {
       expect(result.stderr).toContain(`scripts/${entry} -> typescript (devDependency)`);
     }
   });
+  it("checks the source of bundled workers but not the script that bundles them", async () => {
+    const result = await inspect({
+      "package.json": JSON.stringify({ devDependencies: { typescript: "1", bundler: "1" } }),
+      "Dockerfile": "RUN node scripts/build-workers.mjs\nCMD [\"node\", \"/app/dist/workers/bundled.mjs\"]",
+      "scripts/build-workers.mjs": 'import "bundler"; const workers = ["scripts/bundled.ts"];',
+      "scripts/bundled.ts": 'import "typescript";',
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("scripts/bundled.ts -> typescript (devDependency)");
+    expect(result.stderr).not.toContain("bundler");
+  });
   it("uses the runner manifest instead of root production dependencies", async () => {
     const result = await inspect({
       "package.json": JSON.stringify({ dependencies: { typescript: "1" } }),

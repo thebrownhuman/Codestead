@@ -457,7 +457,7 @@ services:
     build:
       context: .
       target: worker
-    command: ["node", "--import", "tsx", "/app/scripts/process-rewards.ts"]
+    command: ["node", "--enable-source-maps", "/app/dist/workers/process-rewards.mjs"]
     restart: unless-stopped
     stop_grace_period: 1m
     environment:
@@ -555,7 +555,7 @@ services:
     build:
       context: .
       target: regrade-worker
-    command: ["node", "--import", "tsx", "/app/scripts/process-exam-finalizations.ts"]
+    command: ["node", "--enable-source-maps", "/app/dist/workers/process-exam-finalizations.mjs"]
     restart: unless-stopped
     stop_grace_period: 1m
     environment:
@@ -608,7 +608,7 @@ services:
     build:
       context: .
       target: regrade-worker
-    command: ["node", "--import", "tsx", "/app/scripts/process-practice-runner-recoveries.ts"]
+    command: ["node", "--enable-source-maps", "/app/dist/workers/process-practice-runner-recoveries.mjs"]
     restart: unless-stopped
     stop_grace_period: 1m
     environment:
@@ -818,7 +818,7 @@ services:
     build:
       context: .
       target: worker
-    command: ["node", "--import", "tsx", "/app/scripts/process-file-erasures.ts"]
+    command: ["node", "--enable-source-maps", "/app/dist/workers/process-file-erasures.mjs"]
     restart: unless-stopped
     stop_grace_period: 1m
     environment:

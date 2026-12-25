@@ -61,6 +61,9 @@ FROM base AS source
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 
+FROM source AS worker-build
+RUN node scripts/build-workers.mjs
+
 # Optional standalone upgrade broker. It shares no grading process/slot pool.
 FROM final-base AS interactive-runner
 ENV NODE_ENV=production
@@ -102,15 +105,17 @@ COPY --chown=node:node scripts/lib/worker-health-check.mjs ./scripts/lib/worker-
 COPY --chown=node:node scripts/lib/worker-database-startup.mjs ./scripts/lib/worker-database-startup.mjs
 COPY --chown=node:node scripts/lib/worker-error-monitoring.ts ./scripts/lib/worker-error-monitoring.ts
 COPY --chown=node:node scripts/check-worker-health.mjs ./scripts/check-worker-health.mjs
-COPY --chown=node:node scripts/process-outbox.ts ./scripts/process-outbox.ts
 COPY --chown=node:node scripts/reconcile-gmail-outbox.ts ./scripts/reconcile-gmail-outbox.ts
 COPY --chown=node:node scripts/data-lifecycle.ts ./scripts/data-lifecycle.ts
-COPY --chown=node:node scripts/process-rewards.ts ./scripts/process-rewards.ts
-COPY --chown=node:node scripts/process-file-erasures.ts ./scripts/process-file-erasures.ts
+# One-off operator scripts still run from TypeScript; the always-on workers do not.
+COPY --from=worker-build --chown=node:node /app/dist/workers/process-outbox.mjs /app/dist/workers/process-outbox.mjs.map ./dist/workers/
+COPY --from=worker-build --chown=node:node /app/dist/workers/process-rewards.mjs /app/dist/workers/process-rewards.mjs.map ./dist/workers/
+COPY --from=worker-build --chown=node:node /app/dist/workers/process-file-erasures.mjs /app/dist/workers/process-file-erasures.mjs.map ./dist/workers/
+COPY --from=worker-build --chown=node:node /app/dist/workers/mail-dispatch-hard-watchdog-child.mjs ./dist/workers/
 COPY --chmod=0555 infra/docker/entrypoint.sh /usr/local/bin/learncoding-entrypoint
 USER node
 ENTRYPOINT ["/usr/local/bin/learncoding-entrypoint"]
-CMD ["node", "--import", "tsx", "/app/scripts/process-outbox.ts"]
+CMD ["node", "--enable-source-maps", "/app/dist/workers/process-outbox.mjs"]
 
 FROM worker AS operations
 COPY --chown=node:node content ./content
@@ -135,20 +140,20 @@ COPY --chown=node:node scripts/seed-platform.ts ./scripts/seed-platform.ts
 CMD ["node", "--import", "tsx", "/app/scripts/seed-platform.ts"]
 
 FROM worker AS regrade-worker
-COPY --chown=node:node scripts/process-assessment-regrades.ts ./scripts/process-assessment-regrades.ts
-COPY --chown=node:node scripts/process-exam-finalizations.ts ./scripts/process-exam-finalizations.ts
-COPY --chown=node:node scripts/process-practice-runner-recoveries.ts ./scripts/process-practice-runner-recoveries.ts
-CMD ["node", "--import", "tsx", "/app/scripts/process-assessment-regrades.ts"]
+COPY --from=worker-build --chown=node:node /app/dist/workers/process-assessment-regrades.mjs /app/dist/workers/process-assessment-regrades.mjs.map ./dist/workers/
+COPY --from=worker-build --chown=node:node /app/dist/workers/process-exam-finalizations.mjs /app/dist/workers/process-exam-finalizations.mjs.map ./dist/workers/
+COPY --from=worker-build --chown=node:node /app/dist/workers/process-practice-runner-recoveries.mjs /app/dist/workers/process-practice-runner-recoveries.mjs.map ./dist/workers/
+CMD ["node", "--enable-source-maps", "/app/dist/workers/process-assessment-regrades.mjs"]
 
 FROM worker AS project-review-correction-worker
-COPY --chown=node:node scripts/process-project-review-corrections.ts ./scripts/process-project-review-corrections.ts
-CMD ["node", "--import", "tsx", "/app/scripts/process-project-review-corrections.ts"]
+COPY --from=worker-build --chown=node:node /app/dist/workers/process-project-review-corrections.mjs /app/dist/workers/process-project-review-corrections.mjs.map ./dist/workers/
+CMD ["node", "--enable-source-maps", "/app/dist/workers/process-project-review-corrections.mjs"]
 
 # Upload bytes remain on the trusted storage mount. This worker receives that
 # mount read-only and streams objects to clamd over an internal Compose network.
 FROM worker AS scanner-worker
-COPY --chown=node:node scripts/scan-uploads.ts ./scripts/scan-uploads.ts
-CMD ["node", "--import", "tsx", "/app/scripts/scan-uploads.ts"]
+COPY --from=worker-build --chown=node:node /app/dist/workers/scan-uploads.mjs /app/dist/workers/scan-uploads.mjs.map ./dist/workers/
+CMD ["node", "--enable-source-maps", "/app/dist/workers/scan-uploads.mjs"]
 
 FROM final-base AS runtime
 ENV NODE_ENV=production \

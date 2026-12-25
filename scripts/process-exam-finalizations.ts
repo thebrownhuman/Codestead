@@ -2,7 +2,7 @@ import { hostname } from "node:os";
 
 import { processExamFinalizationBatch } from "../src/app/api/exams/_lib/finalization-worker";
 import { pool } from "../src/lib/db/client";
-import { runWorkerLoop } from "../src/lib/worker-loop";
+import { logWorkerBatch, runWorkerLoop } from "../src/lib/worker-loop";
 import { createWorkerHealthReporter } from "./lib/worker-health";
 
 let healthReporter: ReturnType<typeof createWorkerHealthReporter> | undefined;
@@ -25,7 +25,7 @@ async function main() {
     pollMs: pollSeconds * 1_000,
     runBatch: async () => {
       const report = await processExamFinalizationBatch({ workerId, limit: batchSize });
-      console.info(JSON.stringify({ event: "exam_finalization.batch", ...report }));
+      logWorkerBatch("exam_finalization.batch", report, { always: once });
       reporter.success();
       return report;
     },

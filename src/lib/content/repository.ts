@@ -37,6 +37,8 @@ interface ContentRuntime {
   readonly index: ContentIndex;
   readonly graph: ContentGraph;
   readonly authored: AuthoredContentSet;
+  readonly lessonBySkillId: ReadonlyMap<string, AuthoredLesson>;
+  readonly bankBySkillId: ReadonlyMap<string, AssessmentBank>;
 }
 
 export interface ContentRepositoryOptions extends FileSystemContentLoaderOptions {
@@ -52,7 +54,8 @@ interface SearchDocument {
   readonly courseId: string;
   readonly moduleId?: string;
   readonly status: CourseStatus;
-  readonly fields: Readonly<Record<string, string>>;
+  /** Field name and its text, already normalized for matching. */
+  readonly fields: readonly (readonly [name: string, text: string])[];
 }
 
 interface ScoredSearchResult {
@@ -74,6 +77,10 @@ function normalizeSearchText(value: string): string {
   return value.normalize("NFKC").toLocaleLowerCase("en-US").trim();
 }
 
+function searchFields(fields: Readonly<Record<string, string>>): SearchDocument["fields"] {
+  return Object.entries(fields).map(([name, value]) => [name, normalizeSearchText(value)] as const);
+}
+
 function searchTokens(query: string): readonly string[] {
   return [...new Set(normalizeSearchText(query).split(/[^\p{L}\p{N}+#.-]+/u).filter(Boolean))];
 }
@@ -83,14 +90,10 @@ function scoreDocument(
   normalizedQuery: string,
   tokens: readonly string[],
 ): ContentSearchResult | undefined {
-  const normalizedFields = Object.entries(document.fields).map(([name, value]) => [
-    name,
-    normalizeSearchText(value),
-  ] as const);
   const matchedFields = new Set<string>();
   let score = 0;
 
-  for (const [field, value] of normalizedFields) {
+  for (const [field, value] of document.fields) {
     const weight =
       field === "title" ? 120 : field === "id" ? 100 : field === "outcomes" ? 55 : 45;
     if (value === normalizedQuery) {
@@ -163,7 +166,7 @@ export class ContentRepository {
   }
 
   async getAuthoredLesson(skillId: string): Promise<AuthoredLesson | undefined> {
-    return (await this.getRuntime()).authored.lessons.find((lesson) => lesson.skillId === skillId);
+    return (await this.getRuntime()).lessonBySkillId.get(skillId);
   }
 
   async listAssessmentBanks(options: {
@@ -171,8 +174,10 @@ export class ContentRepository {
     readonly moduleId?: string;
     readonly includeRetired?: boolean;
   } = {}): Promise<readonly AssessmentBank[]> {
-    return (await this.getRuntime()).authored.assessmentBanks.filter((bank) =>
-      (!options.skillId || bank.skillId === options.skillId) &&
+    const { authored, bankBySkillId } = await this.getRuntime();
+    const only = options.skillId ? bankBySkillId.get(options.skillId) : undefined;
+    const candidates = options.skillId ? (only ? [only] : []) : authored.assessmentBanks;
+    return candidates.filter((bank) =>
       (!options.moduleId || bank.moduleId === options.moduleId) &&
       (options.includeRetired || bank.publication.stage !== "retired"),
     );
@@ -288,7 +293,15 @@ export class ContentRepository {
           roadmapManifestPaths: snapshot.roadmapManifestPaths,
         });
         const authored = validateAuthoredContentSet(authoredContent, index);
-        return { snapshot, index, graph: new ContentGraph(snapshot.catalog, index), authored };
+        return {
+          snapshot,
+          index,
+          graph: new ContentGraph(snapshot.catalog, index),
+          authored,
+          // Validation above allows one lesson and one bank per skill.
+          lessonBySkillId: new Map(authored.lessons.map((lesson) => [lesson.skillId, lesson])),
+          bankBySkillId: new Map(authored.assessmentBanks.map((bank) => [bank.skillId, bank])),
+        };
       });
       this.runtimePromise = promise.catch((error) => {
         this.runtimePromise = undefined;
@@ -311,12 +324,12 @@ export class ContentRepository {
         summary: course.summary,
         courseId: course.id,
         status: course.status,
-        fields: {
+        fields: searchFields({
           id: course.id,
           title: course.title,
           summary: course.summary,
           scope: [...course.scope.includes, ...course.exit_outcomes].join(" "),
-        },
+        }),
       });
       for (const courseModule of course.modules) {
         documents.push({
@@ -328,11 +341,11 @@ export class ContentRepository {
           courseId: course.id,
           moduleId: courseModule.id,
           status: course.status,
-          fields: {
+          fields: searchFields({
             id: courseModule.id,
             title: courseModule.title,
             summary: courseModule.description,
-          },
+          }),
         });
         for (const skill of courseModule.skills) {
           documents.push({
@@ -344,12 +357,12 @@ export class ContentRepository {
             courseId: course.id,
             moduleId: courseModule.id,
             status: course.status,
-            fields: {
+            fields: searchFields({
               id: skill.id,
               title: skill.title,
               summary: skill.description,
               outcomes: skill.outcomes.join(" "),
-            },
+            }),
           });
         }
       }

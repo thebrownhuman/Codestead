@@ -30,7 +30,7 @@ describe("durable user-file erasure production wiring", () => {
     expect(failureGate).toBeLessThan(healthy);
     expect(worker.slice(drain, healthy)).toContain("limit: batchSize");
     expect(worker.slice(drain, healthy)).toContain("leaseMs");
-    expect(worker).toContain('event: "storage.user_file_erasure_batch"');
+    expect(worker).toContain('logWorkerBatch("storage.user_file_erasure_batch"');
     expect(worker).toContain('event: "storage.user_file_erasure_backlog_exhausted"');
   });
 
@@ -55,8 +55,8 @@ describe("durable user-file erasure production wiring", () => {
       dockerfile.indexOf("FROM final-base AS worker"),
       dockerfile.indexOf("FROM worker AS operations"),
     );
-    expect(worker).toContain("scripts/process-file-erasures.ts");
-    expect(worker).not.toContain("scripts/scan-uploads.ts");
+    expect(worker).toContain("/app/dist/workers/process-file-erasures.mjs");
+    expect(worker).not.toContain("scan-uploads");
     expect(dockerfile).toContain("COPY --chown=node:node src ./src");
   });
 });

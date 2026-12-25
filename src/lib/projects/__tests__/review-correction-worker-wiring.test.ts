@@ -29,7 +29,7 @@ describe("project-review correction durable worker wiring", () => {
     expect(compose).toMatch(/project-review-correction-worker:[\s\S]*?restart: unless-stopped/);
     expect(compose).toMatch(/project-review-correction-worker:[\s\S]*?networks:[\s\S]*?- data[\s\S]*?- github-egress/);
     expect(dockerfile).toContain("FROM worker AS project-review-correction-worker");
-    expect(dockerfile).toContain("scripts/process-project-review-corrections.ts");
+    expect(dockerfile).toContain("/app/dist/workers/process-project-review-corrections.mjs");
     expect(packageJson).toContain('"worker:project-review-corrections"');
   });
 

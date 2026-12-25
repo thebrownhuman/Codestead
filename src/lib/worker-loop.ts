@@ -6,6 +6,26 @@ type SignalSource = Readonly<{
   off: (signal: (typeof STOP_SIGNALS)[number], listener: () => void) => unknown;
 }>;
 
+function countedAnything(value: unknown): boolean {
+  if (typeof value === "number") return value !== 0;
+  return typeof value === "object" && value !== null && Object.values(value).some(countedAnything);
+}
+
+/**
+ * Logs one poll's result. An idle worker finds nothing several times a minute,
+ * so a poll whose counts are all zero stays silent unless `always` is set.
+ * `details` are added to the line but do not count as work.
+ */
+export function logWorkerBatch(
+  event: string,
+  counts: object,
+  options: Readonly<{ always?: boolean; details?: object }> = {},
+) {
+  if (options.always || countedAnything(counts)) {
+    console.info(JSON.stringify({ event, ...counts, ...options.details }));
+  }
+}
+
 /**
  * Runs a polling worker until it is told to stop. SIGTERM or SIGINT lets the
  * current batch finish and ends the idle sleep early, so the caller can close

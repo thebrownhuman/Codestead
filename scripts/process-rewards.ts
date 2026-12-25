@@ -2,7 +2,7 @@ import { hostname } from "node:os";
 
 import { pool } from "../src/lib/db/client";
 import { processRewardReconciliationBatch } from "../src/lib/rewards/worker";
-import { runWorkerLoop } from "../src/lib/worker-loop";
+import { logWorkerBatch, runWorkerLoop } from "../src/lib/worker-loop";
 import { createWorkerHealthReporter } from "./lib/worker-health";
 
 let healthReporter: ReturnType<typeof createWorkerHealthReporter> | undefined;
@@ -25,7 +25,7 @@ async function main() {
     pollMs: pollSeconds * 1_000,
     runBatch: async () => {
       const report = await processRewardReconciliationBatch({ limit: batchSize });
-      console.info(JSON.stringify({ event: "reward_reconciliation.batch", worker, ...report }));
+      logWorkerBatch("reward_reconciliation.batch", report, { always: once, details: { worker } });
       reporter.success();
       return report;
     },

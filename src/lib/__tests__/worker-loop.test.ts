@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { runWorkerLoop } from "../worker-loop";
+import { logWorkerBatch, runWorkerLoop } from "../worker-loop";
 
 const POLL_MS = 5_000;
 
@@ -80,6 +80,56 @@ describe("runWorkerLoop", () => {
     signals.emit("SIGINT");
     await loop;
     expect(signals.eventNames()).toEqual([]);
+  });
+});
+
+describe("logWorkerBatch", () => {
+  function logged(run: () => void) {
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    try {
+      run();
+      return info.mock.calls.map(([line]) => JSON.parse(String(line)) as unknown);
+    } finally {
+      info.mockRestore();
+    }
+  }
+
+  it("says nothing about a poll that found no work", () => {
+    expect(logged(() => {
+      logWorkerBatch("sample.batch", { processed: 0, failed: 0, reports: [], nested: { applied: 0 } });
+      logWorkerBatch("sample.batch", { processed: 0 }, { details: { worker: "reward-1", durationMs: 12 } });
+    })).toEqual([]);
+  });
+
+  it("reports any count, including one nested or one without a processed item", () => {
+    expect(logged(() => {
+      logWorkerBatch("sample.batch", { processed: 0, exhausted: 2 }, { details: { durationMs: 12 } });
+      logWorkerBatch("sample.batch", { processed: 0, repairs: { applied: 1 } });
+    })).toEqual([
+      { event: "sample.batch", processed: 0, exhausted: 2, durationMs: 12 },
+      { event: "sample.batch", processed: 0, repairs: { applied: 1 } },
+    ]);
+  });
+
+  it("always reports a run an operator started by hand", () => {
+    expect(logged(() => logWorkerBatch("sample.batch", { processed: 0 }, { always: true })))
+      .toEqual([{ event: "sample.batch", processed: 0 }]);
+  });
+
+  it.each([
+    "process-rewards",
+    "process-exam-finalizations",
+    "process-practice-runner-recoveries",
+    "process-assessment-regrades",
+    "process-project-review-corrections",
+    "process-file-erasures",
+    "scan-uploads",
+    "process-outbox",
+  ])("%s reports its batches through it", (name) => {
+    const source = readFileSync(resolve(process.cwd(), `scripts/${name}.ts`), "utf8");
+    expect(source).toMatch(/logWorkerBatch\(\s*"[a-z_.]+batch"/u);
+    expect(source).toContain("always: once");
+    expect(source).not.toMatch(/event: "[a-z_.]+batch"/u);
   });
 });
 
