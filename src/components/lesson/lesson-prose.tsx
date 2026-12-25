@@ -1,8 +1,8 @@
 "use client";
 
 import { Check, Eye, X } from "lucide-react";
-import { useState } from "react";
-import ReactMarkdown from "react-markdown";
+import { memo, useState } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import styles from "./lesson-prose.module.css";
@@ -71,49 +71,57 @@ function Reveal({ block }: Readonly<{ block: RevealBlock }>) {
   </div>;
 }
 
+// Defined once: a new component per render would make React rebuild the widgets
+// and forget the learner's answer every time the page around them changes.
+const LessonLink: Components["a"] = ({ children: label, href }) =>
+  <a href={href} rel="noreferrer noopener" target="_blank">{label}</a>;
+
+const LessonFence: Components["pre"] = ({ children: inner, node }) => {
+  const code = node?.children?.[0];
+  const className = code && "properties" in code ? String((code.properties?.className as string[] | undefined)?.[0] ?? "") : "";
+  const text = code && "children" in code ? code.children.map((child) => ("value" in child ? child.value : "")).join("") : "";
+  // Keyed by its text, so another question in the same place starts unanswered.
+  if (className === "language-predict") {
+    const block = parseBlock<PredictBlock>(text, isPredict);
+    if (block) return <Predict block={block} key={text} />;
+  }
+  if (className === "language-reveal") {
+    const block = parseBlock<RevealBlock>(text, isReveal);
+    if (block) return <Reveal block={block} key={text} />;
+  }
+  return <pre>{inner}</pre>;
+};
+
+const proseComponents: Components = {
+  h1: "strong",
+  h2: "strong",
+  h3: "strong",
+  h4: "strong",
+  h5: "strong",
+  h6: "strong",
+  a: LessonLink,
+  pre: LessonFence,
+};
+const inlineElements = ["p", "code", "strong", "em", "del", "a"];
+const inlineComponents: Components = { p: ({ children: inner }) => <>{inner}</>, a: LessonLink };
+const remarkPlugins = [remarkGfm];
+
 // Authored lesson text is Markdown. Fenced ```predict / ```reveal blocks with a
 // JSON body become interactive widgets; malformed blocks fall back to plain code.
-// Raw HTML is never rendered.
-export function LessonProse({ children }: Readonly<{ children: string }>) {
+// Raw HTML is never rendered. Parsing is the slow part of a lesson page, so the
+// same text is only parsed again when it changes.
+export const LessonProse = memo(function LessonProse({ children }: Readonly<{ children: string }>) {
   return <div className={styles.prose}>
-    <ReactMarkdown
-      components={{
-        h1: "strong",
-        h2: "strong",
-        h3: "strong",
-        h4: "strong",
-        h5: "strong",
-        h6: "strong",
-        a: ({ children: label, href }) => <a href={href} rel="noreferrer noopener" target="_blank">{label}</a>,
-        pre: ({ children: inner, node }) => {
-          const code = node?.children?.[0];
-          const className = code && "properties" in code ? String((code.properties?.className as string[] | undefined)?.[0] ?? "") : "";
-          const text = code && "children" in code ? code.children.map((child) => ("value" in child ? child.value : "")).join("") : "";
-          if (className === "language-predict") {
-            const block = parseBlock<PredictBlock>(text, isPredict);
-            if (block) return <Predict block={block} />;
-          }
-          if (className === "language-reveal") {
-            const block = parseBlock<RevealBlock>(text, isReveal);
-            if (block) return <Reveal block={block} />;
-          }
-          return <pre>{inner}</pre>;
-        },
-      }}
-      remarkPlugins={[remarkGfm]}
-    >{children}</ReactMarkdown>
+    <ReactMarkdown components={proseComponents} remarkPlugins={remarkPlugins}>{children}</ReactMarkdown>
   </div>;
-}
+});
 
 // Short lesson strings (list items, choices, results): Markdown without block wrappers.
-export function LessonInline({ children }: Readonly<{ children: string }>) {
+export const LessonInline = memo(function LessonInline({ children }: Readonly<{ children: string }>) {
   return <ReactMarkdown
-    allowedElements={["p", "code", "strong", "em", "del", "a"]}
-    components={{
-      p: ({ children: inner }) => <>{inner}</>,
-      a: ({ children: label, href }) => <a href={href} rel="noreferrer noopener" target="_blank">{label}</a>,
-    }}
-    remarkPlugins={[remarkGfm]}
+    allowedElements={inlineElements}
+    components={inlineComponents}
+    remarkPlugins={remarkPlugins}
     unwrapDisallowed
   >{children}</ReactMarkdown>;
-}
+});

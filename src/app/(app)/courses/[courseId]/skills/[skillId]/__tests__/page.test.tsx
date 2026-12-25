@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   isApplicationAuthRequired: vi.fn(),
   lessonWorkspace: vi.fn(),
   listAssessmentBanks: vi.fn(),
+  listPublishedCourseStages: vi.fn(),
   requireAuth: vi.fn(),
 }));
 
@@ -32,7 +33,10 @@ vi.mock("@/lib/content", () => ({
     listAssessmentBanks: mocks.listAssessmentBanks,
   }),
   toLearnerAssessmentBank: vi.fn(),
-  toLearnerLessonPayload: vi.fn(),
+  toLearnerLessonPayload: (entry: { lesson: unknown }) => entry.lesson,
+}));
+vi.mock("@/lib/curriculum-publication/runtime", () => ({
+  listPublishedCourseStages: mocks.listPublishedCourseStages,
 }));
 
 vi.mock("@/lib/http/authz", () => ({ requireAuth: mocks.requireAuth }));
@@ -62,6 +66,7 @@ beforeEach(() => {
   mocks.compileLessonBlueprint.mockResolvedValue({ courseId: "dsa" });
   mocks.getAuthoredLesson.mockResolvedValue(null);
   mocks.listAssessmentBanks.mockResolvedValue([]);
+  mocks.listPublishedCourseStages.mockResolvedValue(new Map([["dsa", "beta"]]));
   mocks.requireAuth.mockResolvedValue({ session: { user: { id: "learner-1" } } });
   mocks.isApplicationAuthRequired.mockReturnValue(true);
 });
@@ -119,6 +124,51 @@ describe("DSA skill page language binding", () => {
     expect(mocks.lessonWorkspace).toHaveBeenCalledWith(expect.objectContaining({
       dsaRunnerLanguage: "cpp",
     }));
+  });
+});
+
+describe("skill page content loading", () => {
+  const params = () => Promise.resolve({ courseId: "dsa", skillId: "dsa.arrays" });
+  beforeEach(() => mocks.getDsaImplementationLanguage.mockResolvedValue("Java"));
+
+  it("neither compiles nor sends the fallback lesson when an authored one exists", async () => {
+    const lesson = { id: "authored-arrays" };
+    mocks.getAuthoredLesson.mockResolvedValue({ lesson });
+    render(await SkillPage({ params: params() }));
+    expect(mocks.compileLessonBlueprint).not.toHaveBeenCalled();
+    const props = mocks.lessonWorkspace.mock.calls[0]![0] as Record<string, unknown>;
+    expect(props).toMatchObject({ authoredLesson: lesson, courseId: "dsa", publishedStage: "beta" });
+    expect(props.blueprint).toBeUndefined();
+  });
+
+  it("sends the compiled fallback lesson when there is no authored one", async () => {
+    render(await SkillPage({ params: params() }));
+    const props = mocks.lessonWorkspace.mock.calls[0]![0] as Record<string, unknown>;
+    expect(props).toMatchObject({ blueprint: { courseId: "dsa" }, courseId: "dsa" });
+    expect(props.authoredLesson).toBeUndefined();
+  });
+
+  it("asks for the lesson, its questions and the published stage at the same time", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    mocks.listPublishedCourseStages.mockImplementation(async () => { await held; return new Map(); });
+    mocks.getAuthoredLesson.mockImplementation(async () => { await held; return null; });
+    mocks.listAssessmentBanks.mockImplementation(async () => { await held; return []; });
+    const page = SkillPage({ params: params() });
+    await vi.waitFor(() => {
+      expect(mocks.listPublishedCourseStages).toHaveBeenCalledOnce();
+      expect(mocks.getAuthoredLesson).toHaveBeenCalledOnce();
+      expect(mocks.listAssessmentBanks).toHaveBeenCalledOnce();
+    });
+    release();
+    render(await page);
+    expect(mocks.lessonWorkspace).toHaveBeenCalledWith(expect.objectContaining({ publishedStage: undefined }));
+  });
+
+  it("still opens the lesson when the published stage cannot be read", async () => {
+    mocks.listPublishedCourseStages.mockRejectedValue(new Error("database down"));
+    render(await SkillPage({ params: params() }));
+    expect(mocks.lessonWorkspace).toHaveBeenCalledWith(expect.objectContaining({ publishedStage: undefined }));
   });
 });
 

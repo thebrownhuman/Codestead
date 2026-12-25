@@ -80,6 +80,7 @@ test("Sentry loads and sends browser errors through the same-origin GlitchTip re
     }
   });
   await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-error-monitoring", "on");
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => { setTimeout(() => { throw new Error("csp-relay-verification"); }, 0); });
   await expect.poll(() => envelope, { timeout: 15_000 }).toContain("csp-relay-verification");

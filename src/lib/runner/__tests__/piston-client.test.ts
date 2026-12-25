@@ -142,7 +142,7 @@ describe("legacy job budget parity", () => {
       const job = await client(piston.fetchImpl).submit(request(language, "TEST", { tests }), "budget");
       expect(job.result?.status).toBe("ACCEPTED");
       expect(job.result?.totals.passed).toBe(5);
-      expect(piston.calls).toHaveLength(6);
+      expect(piston.calls).toHaveLength(5);
       expect(piston.calls.every((call) => call.compile_timeout === 10000)).toBe(true);
     } finally { clock.mockRestore(); }
   });
@@ -180,9 +180,33 @@ describe("legacy job budget parity", () => {
   it("budgets repeated native compilation without exposing hidden diagnostics", async () => {
     let calls = 0;
     const piston = fakePiston(() => ({ compile: calls++ === 0 ? {} : { stderr: "hidden diagnostic".repeat(4096) }, run: { stdout: "ok" } }));
-    const job = await client(piston.fetchImpl).submit(request("c", "TEST", { tests: [testCase("HIDDEN")] }), "budget");
+    const tests = [testCase("HIDDEN"), { ...testCase("HIDDEN"), id: "second" }];
+    const job = await client(piston.fetchImpl).submit(request("c", "TEST", { tests }), "budget");
     expect(job.result?.status).toBe("OUTPUT_LIMIT");
     expect(JSON.stringify(job)).not.toContain("hidden diagnostic");
+  });
+  it.each(["c", "cpp", "java"] as const)("grades the first %s test with the call that compiles the program", async (language) => {
+    const piston = fakePiston((call) => ({ compile: { stderr: "warning: unused\n" }, run: { stdout: call.stdin } }));
+    const tests = ["1\n", "2\n"].map((stdin, index) => ({
+      id: `t${index}`, visibility: "VISIBLE" as const, category: "io", stdin, expectedStdout: stdin, comparison: "EXACT" as const,
+    }));
+    const runnerRequest = request(language, "TEST", { tests, stdin: undefined });
+    const job = await client(piston.fetchImpl).submit(runnerRequest, "id");
+
+    expect(piston.calls.map((call) => call.stdin)).toEqual(["1\n", "2\n"]);
+    expect(piston.calls.every((call) => call.run_timeout > 1)).toBe(true);
+    expect(job.result?.status).toBe("ACCEPTED");
+    expect(job.result?.compile).toMatchObject({ status: "OK", stderr: "warning: unused\n" });
+    expect(job.result?.tests.map((test) => [test.id, test.status])).toEqual([["t0", "PASSED"], ["t1", "PASSED"]]);
+    expect(isTrustedRunnerJob(job, runnerRequest)).toBe(true);
+  });
+  it("never grades the run that came with a failed compile in TEST mode", async () => {
+    // Without a result for every test, the exact manifest gate refuses the job.
+    const piston = fakePiston(() => ({ compile: { code: 1, stderr: "error: expected ';'\n" }, run: { stdout: "ok" } }));
+    const tests = [testCase("HIDDEN"), { ...testCase("HIDDEN"), id: "second" }];
+    await expect(client(piston.fetchImpl).submit(request("cpp", "TEST", { tests }), "id"))
+      .rejects.toMatchObject({ code: "PISTON_RESPONSE_UNTRUSTED" });
+    expect(piston.calls).toHaveLength(1);
   });
   it("stops dispatching when reported run time exhausts the budget, ahead of output exhaustion", async () => {
     let now = 1000;

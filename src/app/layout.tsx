@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 
+import { envelopeTarget } from "@/lib/observability/envelope-tunnel";
 import { ACCESSIBILITY_PREFERENCES_BOOTSTRAP_SCRIPT } from "@/lib/preferences/accessibility-preferences";
 import { SITE_URL } from "@/lib/site";
 
@@ -48,7 +49,13 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   // Reading request headers opts every page into dynamic nonce-aware rendering.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
+    <html
+      lang="en"
+      // Read by instrumentation-client.ts; pages are rendered per request, so this is the runtime setting.
+      data-error-monitoring={envelopeTarget(process.env.SENTRY_BROWSER_DSN) ? "on" : undefined}
+      data-scroll-behavior="smooth"
+      suppressHydrationWarning
+    >
       <head>
         <script
           nonce={nonce}

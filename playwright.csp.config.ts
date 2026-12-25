@@ -20,6 +20,8 @@ export default defineConfig({
       LOST_DEVICE_PROOF_KEY: "local-csp-verification-only-proof-32-bytes",
       GOOGLE_CLIENT_ID: "csp-test.apps.googleusercontent.com",
       GOOGLE_CLIENT_SECRET: "csp-test-only",
+      // Turns browser monitoring on; the test answers the relay route itself.
+      SENTRY_BROWSER_DSN: "http://csp-test@127.0.0.1:9/1",
       ...(process.env.DATABASE_URL ? { DATABASE_URL: process.env.DATABASE_URL } : {}),
     },
   },

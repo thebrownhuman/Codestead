@@ -17,16 +17,17 @@ import { isApplicationAuthRequired } from "@/lib/security/runtime-policy";
 export default async function SkillPage({ params }: { params: Promise<{ courseId: string; skillId: string }> }) {
   const { courseId, skillId } = await params;
   const repository = createContentRepository();
-  const course = await repository.getCourse(courseId);
   let decodedSkillId: string;
   try {
     decodedSkillId = decodeURIComponent(skillId);
   } catch {
     notFound();
   }
-  const location = await repository.getSkillLocation(decodedSkillId);
+  const [course, location] = await Promise.all([
+    repository.getCourse(courseId),
+    repository.getSkillLocation(decodedSkillId),
+  ]);
   if (!course || !location || location.course.id !== course.id) notFound();
-  const publishedStage = (await listPublishedCourseStages().catch(() => new Map<string, "beta" | "verified">())).get(course.id);
 
   let selectedDsaLanguage: DsaLanguage | undefined;
   if (course.id === "dsa") {
@@ -41,14 +42,16 @@ export default async function SkillPage({ params }: { params: Promise<{ courseId
     }
   }
 
-  const blueprint = await repository.compileLessonBlueprint(location.skill.id, {
-    selectedLanguage: selectedDsaLanguage,
-  });
-  const authoredEntry = await repository.getAuthoredLesson(location.skill.id);
-  const authoredLesson = authoredEntry
-    ? toLearnerLessonPayload(authoredEntry, { allowUnpublishedPreview: true })
-    : undefined;
-  const authoredBanks = await repository.listAssessmentBanks({ skillId: location.skill.id });
+  const [authoredEntry, authoredBanks, publishedStages] = await Promise.all([
+    repository.getAuthoredLesson(location.skill.id),
+    repository.listAssessmentBanks({ skillId: location.skill.id }),
+    listPublishedCourseStages().catch(() => new Map<string, "beta" | "verified">()),
+  ]);
+  // The generated lesson is only a fallback: with an authored one it is neither
+  // compiled nor sent to the browser.
+  const lesson = authoredEntry
+    ? { authoredLesson: toLearnerLessonPayload(authoredEntry, { allowUnpublishedPreview: true }) }
+    : { blueprint: await repository.compileLessonBlueprint(location.skill.id, { selectedLanguage: selectedDsaLanguage }) };
   const assessmentBank = authoredBanks[0]
     ? toLearnerAssessmentBank(authoredBanks[0], { allowUnpublishedPreview: true })
     : undefined;
@@ -56,5 +59,5 @@ export default async function SkillPage({ params }: { params: Promise<{ courseId
   const index = allSkills.findIndex((skill) => skill.id === location.skill.id);
   const previous = allSkills[index - 1];
   const next = allSkills[index + 1];
-  return <LessonWorkspace runnerLabel={configuredRunnerPresentation().runnerLabel} blueprint={blueprint} authoredLesson={authoredLesson} assessmentBank={assessmentBank} skill={location.skill} courseTitle={course.title} moduleTitle={location.module.title} dsaRunnerLanguage={selectedDsaLanguage ? dsaRunnerLanguage(selectedDsaLanguage) : undefined} previousHref={previous ? `/courses/${course.id}/skills/${encodeURIComponent(previous.id)}` : undefined} nextHref={next ? `/courses/${course.id}/skills/${encodeURIComponent(next.id)}` : undefined} publishedStage={publishedStage} />;
+  return <LessonWorkspace runnerLabel={configuredRunnerPresentation().runnerLabel} courseId={course.id} {...lesson} assessmentBank={assessmentBank} skill={location.skill} courseTitle={course.title} moduleTitle={location.module.title} dsaRunnerLanguage={selectedDsaLanguage ? dsaRunnerLanguage(selectedDsaLanguage) : undefined} previousHref={previous ? `/courses/${course.id}/skills/${encodeURIComponent(previous.id)}` : undefined} nextHref={next ? `/courses/${course.id}/skills/${encodeURIComponent(next.id)}` : undefined} publishedStage={publishedStages.get(course.id)} />;
 }

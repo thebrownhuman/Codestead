@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 const baseProps = () => ({
-  blueprint,
+  courseId: blueprint.courseId,
   skill,
   courseTitle: "Programming Foundations",
   moduleTitle: "Programs and computers",
@@ -355,7 +355,7 @@ describe("lesson workspace interactions", () => {
 
   it("navigates deterministic fallback blocks when no authored lesson exists", async () => {
     const user = userEvent.setup();
-    render(<LessonWorkspace {...baseProps()} />);
+    render(<LessonWorkspace {...baseProps()} blueprint={blueprint} />);
 
     expect(screen.getByRole("heading", { name: "Observable objective" })).toBeInTheDocument();
     expect(screen.getByText("Topic checkpoint · one reviewed MCQ")).toBeInTheDocument();

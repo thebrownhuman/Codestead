@@ -18,7 +18,7 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 function workspace() {
-  return render(<LessonWorkspace blueprint={blueprint} skill={skill} courseTitle="Foundations" moduleTitle="Programs" />);
+  return render(<LessonWorkspace blueprint={blueprint} courseId={blueprint.courseId} skill={skill} courseTitle="Foundations" moduleTitle="Programs" />);
 }
 async function openAnalogy() {
   const user = userEvent.setup();
