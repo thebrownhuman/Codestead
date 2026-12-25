@@ -497,7 +497,7 @@ Audit actions include access decisions, role changes, raw learner detail access,
 | Tutor conversations/messages | Latest 10 per learner, plus 12-month message age limit | Existing audited sweep hard-deletes excess conversations and cascading messages, including archived threads |
 | Ordinary code submissions | 12 months | keep structured summaries and official evidence longer; user deletion where allowed |
 | Official graded/exam/project evidence and appeal artifacts | account life or 24 months after course completion | required for reproducibility; exact policy to approve |
-| AI provider call metadata | 12 months | raw prompt/response shorter/minimized; cost/audit aggregates longer |
+| AI provider call metadata | 12 months | raw prompt/response shorter/minimized; cost/audit aggregates longer; a call cited by an immutable project review stays with that review |
 | Auth/security and exam behavior events | 90 days | extend only for open incident/appeal |
 | Admin audit | 12–24 months | no secrets/raw recovery data |
 | Notification delivery metadata | 90 days | templates/policy versions retained |
