@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
   parseAssessmentBank,
   parseCourseManifest,
@@ -10,7 +12,7 @@ import { pool } from "@/lib/db/client";
 import { aggregateArtifactHash, hashCurriculumValue } from "./hash";
 import { artifactHumanReviewIssue, hasApprovedArtifactStage, type LatestArtifactReview } from "./review";
 
-interface RuntimeArtifactRow {
+interface PublicationStateRow {
   readonly pointer_course_id: string;
   readonly version_course_id: string;
   readonly course_slug: string;
@@ -25,11 +27,14 @@ interface RuntimeArtifactRow {
   readonly artifact_key: string | null;
   readonly artifact_type: "course_manifest" | "authored_lesson" | "assessment_bank" | null;
   readonly skill_key: string | null;
-  readonly content: Record<string, unknown> | null;
   readonly content_hash: string | null;
   readonly publication_stage: string | null;
   readonly review_status: string | null;
   readonly latest_review: LatestArtifactReview | null;
+}
+
+interface RuntimeArtifactRow extends PublicationStateRow {
+  readonly content: Record<string, unknown> | null;
 }
 
 export interface PublishedExamCourse {
@@ -143,11 +148,44 @@ function materializePublishedCourse(rows: readonly RuntimeArtifactRow[]): Publis
   };
 }
 
+/**
+ * Courses that passed every check, by version. All of a publication's content
+ * is megabytes to read, hash and parse, while its state is a small query, so
+ * the state is read every time and the content only when the state is new.
+ *
+ * The key covers everything the checks look at except the content itself, which
+ * a database trigger keeps immutable and which the covered content hashes pin.
+ * Failures are never kept.
+ */
+const verifiedPublications = new Map<string, { stateHash: string; publication: PublishedExamCourse }>();
+
+function publicationStateHash(rows: readonly PublicationStateRow[]): string {
+  return createHash("sha256").update(JSON.stringify(rows)).digest("hex");
+}
+
+function artifactIdentity(row: { readonly course_version_id: string; readonly artifact_key: string | null }): string {
+  return JSON.stringify([row.course_version_id, row.artifact_key]);
+}
+
+async function readArtifactContents(
+  courseVersionIds: readonly string[],
+): Promise<ReadonlyMap<string, Record<string, unknown>>> {
+  if (courseVersionIds.length === 0) return new Map();
+  const result = await pool.query<{
+    course_version_id: string; artifact_key: string; content: Record<string, unknown>;
+  }>(`
+    select course_version_id, artifact_key, content
+      from curriculum_artifact
+     where course_version_id = any($1::uuid[])
+  `, [courseVersionIds]);
+  return new Map(result.rows.map((row) => [artifactIdentity(row), row.content]));
+}
+
 /** Returns only immutable, pointer-selected, independently reviewed courses. */
 export async function listPublishedExamCourseAvailability(): Promise<readonly {
   courseVersionId: string; open: boolean; reason: string | null; publication?: PublishedExamCourse;
 }[]> {
-  const result = await pool.query<RuntimeArtifactRow>(`
+  const result = await pool.query<PublicationStateRow>(`
     select cpp.course_id as pointer_course_id,
            cv.course_id as version_course_id,
            c.slug as course_slug,
@@ -170,7 +208,6 @@ export async function listPublishedExamCourseAvailability(): Promise<readonly {
            ca.artifact_key,
            ca.artifact_type,
            ca.skill_key,
-           ca.content,
            ca.content_hash,
            ca.publication_stage,
            ca.review_status,
@@ -188,34 +225,50 @@ export async function listPublishedExamCourseAvailability(): Promise<readonly {
       ) latest_review on true
      order by c.slug, ca.artifact_key
   `);
-  const byVersion = new Map<string, RuntimeArtifactRow[]>();
+  const byVersion = new Map<string, PublicationStateRow[]>();
   for (const row of result.rows) {
     const rows = byVersion.get(row.course_version_id) ?? [];
     rows.push(row);
     byVersion.set(row.course_version_id, rows);
   }
-  const versions = [...byVersion.values()];
+  for (const courseVersionId of verifiedPublications.keys()) {
+    if (!byVersion.has(courseVersionId)) verifiedPublications.delete(courseVersionId);
+  }
+  const versions = [...byVersion.values()].map((rows) => {
+    const stateHash = publicationStateHash(rows);
+    const known = verifiedPublications.get(rows[0]!.course_version_id);
+    return { rows, stateHash, verified: known?.stateHash === stateHash ? known.publication : null };
+  });
+  const contents = await readArtifactContents(versions
+    .filter(({ rows, verified }) => verified === null && rows[0]!.release_evidence_exists)
+    .map(({ rows }) => rows[0]!.course_version_id));
   // Local development may publish unreviewed drafts as beta (see
   // unreviewedCurriculumWaived in ./gate). Such courses can never offer exams, so
   // leave them out of the exam catalog instead of failing every learner page.
   // Single-owner mode publishes without release evidence (gate.ts
   // OWNER_MODE_WARNING_CODES); exams still require it, in every environment.
   const availability: { courseVersionId: string; open: boolean; reason: string | null; publication?: PublishedExamCourse }[] = [];
-  for (const rows of versions) {
-    if (rows[0]?.release_evidence_exists === false) {
-      availability.push({ courseVersionId: rows[0].course_version_id, open: false, reason: "missing release evidence" });
+  for (const { rows, stateHash, verified } of versions) {
+    const courseVersionId = rows[0]!.course_version_id;
+    if (!rows[0]!.release_evidence_exists) {
+      availability.push({ courseVersionId, open: false, reason: "missing release evidence" });
       continue;
     }
     try {
-      availability.push({ courseVersionId: rows[0]!.course_version_id, open: true, reason: null, publication: materializePublishedCourse(rows) });
+      const publication = verified ?? materializePublishedCourse(rows.map((row) => ({
+        ...row,
+        content: contents.get(artifactIdentity(row)) ?? null,
+      })));
+      verifiedPublications.set(courseVersionId, { stateHash, publication });
+      availability.push({ courseVersionId, open: true, reason: null, publication });
     } catch (error) {
       if (!(error instanceof PublishedCurriculumRuntimeError)) throw error;
-      availability.push({ courseVersionId: rows[0]!.course_version_id, open: false, reason: error.code });
+      availability.push({ courseVersionId, open: false, reason: error.code });
       // Keep a faulty pointer visible in operator logs without exposing any
       // artifact contents, answer oracles or learner data. Other courses load.
       console.error("Curriculum publication excluded from exams", {
         courseId: rows[0]!.pointer_course_id,
-        courseVersionId: rows[0]!.course_version_id,
+        courseVersionId,
         code: error.code,
       });
     }

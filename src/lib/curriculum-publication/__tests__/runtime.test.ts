@@ -167,6 +167,85 @@ describe("published curriculum runtime fail-closed boundary", () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
+  describe("reuse of verified content", () => {
+    type Row = Awaited<ReturnType<typeof reviewedRows>>[number];
+    let contentReads: string[][] = [];
+
+    function serve(rows: readonly Row[]) {
+      mocks.query.mockImplementation(async (sql: string, values?: [string[]]) => {
+        if (sql.includes("curriculum_publication_pointer")) {
+          return { rows: rows.map(({ content, ...row }) => { void content; return structuredClone(row); }) };
+        }
+        contentReads.push([...values![0]]);
+        return {
+          rows: rows
+            .filter((row) => values![0].includes(row.course_version_id))
+            .map((row) => structuredClone({
+              course_version_id: row.course_version_id, artifact_key: row.artifact_key, content: row.content,
+            })),
+        };
+      });
+    }
+
+    beforeEach(() => { contentReads = []; });
+
+    it("reads and checks a publication's content once while nothing about it changes", async () => {
+      serve(await reviewedRows("reuse"));
+      const hash = vi.spyOn(curriculumHash, "hashCurriculumValue");
+      const [first] = await listPublishedExamCourses();
+      const hashed = hash.mock.calls.length;
+      expect(hashed).toBeGreaterThan(0);
+      const [second] = await listPublishedExamCourses();
+      expect(first!.course.id).toBe("reviewed-reuse");
+      expect(second).toBe(first);
+      expect(contentReads).toEqual([["version-reuse"]]);
+      expect(hash).toHaveBeenCalledTimes(hashed);
+    });
+
+    it.each<[string, (row: Record<string, unknown>) => Record<string, unknown>]>([
+      ["a later rejecting review", (row) => ({ latest_review: { ...(row.latest_review as object), decision: "rejected" } })],
+      ["a withdrawn review status", () => ({ review_status: "changes_requested" })],
+      ["a stage change", () => ({ course_stage: "retired" })],
+      ["a revoked approval", () => ({ approved_by: null })],
+      ["missing release evidence", () => ({ release_evidence_exists: false })],
+      ["a changed content hash", () => ({ content_hash: "f".repeat(64) })],
+    ])("closes an already verified course after %s", async (label, change) => {
+      const rows = await reviewedRows(`change-${label.replaceAll(" ", "-")}`);
+      serve(rows);
+      await expect(listPublishedExamCourses()).resolves.toHaveLength(1);
+      serve(rows.map((row) => ({ ...row, ...change(row) })) as Row[]);
+      await expect(listPublishedExamCourses()).resolves.toEqual([]);
+      serve(rows);
+      await expect(listPublishedExamCourses()).resolves.toHaveLength(1);
+    });
+
+    it("never remembers a failed check", async () => {
+      const rows = await reviewedRows("damaged");
+      serve(rows.map((row) => ({ ...row, content: { ...(row.content as object | null), damaged: true } })) as unknown as Row[]);
+      await expect(listPublishedExamCourses()).resolves.toEqual([]);
+      serve(rows);
+      await expect(listPublishedExamCourses()).resolves.toHaveLength(1);
+      expect(contentReads).toHaveLength(2);
+    });
+
+    it("forgets a version once no publication pointer selects it", async () => {
+      const rows = await reviewedRows("replaced");
+      serve(rows);
+      await listPublishedExamCourses();
+      serve(await reviewedRows("replacement"));
+      await listPublishedExamCourses();
+      serve(rows);
+      await listPublishedExamCourses();
+      expect(contentReads).toEqual([["version-replaced"], ["version-replacement"], ["version-replaced"]]);
+    });
+
+    it("does not read content for a course that has no release evidence", async () => {
+      serve((await reviewedRows("no-evidence")).map((row) => ({ ...row, release_evidence_exists: false })));
+      await expect(listPublishedExamCourses()).resolves.toEqual([]);
+      expect(contentReads).toEqual([]);
+    });
+  });
+
   it("loads the reviewed module with its version-bound course and bank", async () => {
     const rows = await reviewedRows("module");
     mocks.query.mockResolvedValue({ rows });
