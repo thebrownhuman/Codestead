@@ -1,6 +1,6 @@
 # Inactivity notification operations
 
-The managed email worker owns inactivity scheduling. It evaluates inactivity every `INACTIVITY_SCHEDULE_SECONDS` (default 60, allowed 10–3600) and then drains the transactional outbox. Do not run `npm run worker:email -- --once` during store cutover: that entry point combines scheduling and delivery claiming. Use the release transaction and [Mail outbox store cutover](mail-outbox-cutover.md) instead.
+The managed email worker owns inactivity scheduling. It evaluates inactivity every `INACTIVITY_SCHEDULE_SECONDS` (default 300, allowed 10–3600) and then drains the transactional outbox. Do not run `npm run worker:email -- --once` during store cutover: that entry point combines scheduling and delivery claiming. Use the release transaction and [Mail outbox store cutover](mail-outbox-cutover.md) instead.
 
 Policy `inactivity-2026-07.v2` is exact:
 
@@ -17,7 +17,7 @@ An administrator may pause for at most 30 days through `PATCH /api/admin/learner
 
 Operational checks:
 
-1. Confirm exactly one active administrator and that the email worker reports `inactivity.schedule` events.
+1. Confirm exactly one active administrator and that the email worker is healthy. It logs an `inactivity.schedule` event only when a run opened, closed, or queued something or something failed; a `--once` run always logs one.
 2. Inspect counts/statuses, not message variables: `email_outbox.template`, `status`, `attempt_count`, and timestamps are sufficient.
 3. Alert on `adminUnavailable > 0`, a stopped worker, repeated outbox failures, or a host clock/time-sync fault.
 4. Never place scores, mistakes, code, chat, provider details, API keys, raw study hours, learner identity in the administrator email, or an administrator pause reason in email.

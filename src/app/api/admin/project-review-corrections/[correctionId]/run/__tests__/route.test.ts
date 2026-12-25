@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   authorize: vi.fn(),
   withRateLimit: vi.fn(),
   writeAuditEvent: vi.fn(),
-  getCorrection: vi.fn(),
+  getOwner: vi.fn(),
   retry: vi.fn(),
 }));
 
@@ -20,7 +20,7 @@ vi.mock("@/lib/projects/review-correction-service", () => ({
   ProjectReviewCorrectionError: class ProjectReviewCorrectionError extends Error {
     constructor(public readonly code: string) { super(code); }
   },
-  getProjectReviewCorrection: mocks.getCorrection,
+  getProjectReviewCorrectionOwner: mocks.getOwner,
   requestProjectReviewCorrectionRetry: mocks.retry,
 }));
 
@@ -55,7 +55,7 @@ describe("project-review correction retry route", () => {
     mocks.authorize.mockReturnValue({ allowed: true, code: "AUTHORIZED" });
     mocks.withRateLimit.mockImplementation(async (_input, handler) => handler());
     mocks.writeAuditEvent.mockResolvedValue({});
-    mocks.getCorrection.mockResolvedValue({ correction: { id: correctionId, userId: "learner-user" } });
+    mocks.getOwner.mockResolvedValue("learner-user");
     mocks.retry.mockResolvedValue({
       correctionId,
       userId: "learner-user",
@@ -72,7 +72,7 @@ describe("project-review correction retry route", () => {
     });
     const response = await POST(request(), context);
     expect(response.status).toBe(403);
-    expect(mocks.getCorrection).not.toHaveBeenCalled();
+    expect(mocks.getOwner).not.toHaveBeenCalled();
     expect(mocks.retry).not.toHaveBeenCalled();
   });
 
@@ -81,7 +81,18 @@ describe("project-review correction retry route", () => {
     const response = await POST(request(), context);
     expect(response.status).toBe(403);
     expect(mocks.retry).not.toHaveBeenCalled();
-    expect(mocks.writeAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ outcome: "denied" }));
+    expect(mocks.writeAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
+      outcome: "denied",
+      subjectUserId: "learner-user",
+    }));
+  });
+
+  it("reports an unknown correction as missing, but not a database failure", async () => {
+    mocks.getOwner.mockResolvedValueOnce(null);
+    expect((await POST(request(), context)).status).toBe(404);
+    mocks.getOwner.mockRejectedValueOnce(new Error("database unavailable"));
+    await expect(POST(request(), context)).rejects.toThrow("database unavailable");
+    expect(mocks.retry).not.toHaveBeenCalled();
   });
 
   it("queues durable worker retry without executing static analysis in the request", async () => {

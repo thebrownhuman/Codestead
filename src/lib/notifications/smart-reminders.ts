@@ -228,6 +228,37 @@ async function loadCandidates(
   return result.rows as Candidate[];
 }
 
+type DueReminder = ReturnType<typeof dueKinds>[number];
+
+/** Longer than any period key lasts (a week), in every timezone. */
+const RECEIPT_LOOKBACK_MS = 9 * 24 * 60 * 60 * 1_000;
+
+function receiptKey(userId: string, reminder: DueReminder) {
+  return `${userId}\n${reminder.kind}\n${reminder.periodKey}`;
+}
+
+/**
+ * Reminders already sent in the current periods. A reminder stays due for the
+ * rest of its day or week, so without this every run would lock and re-read
+ * each learner again only to hit the unique receipt. It is a hint: `dispatch`
+ * and the unique index still decide.
+ */
+async function loadSentReceipts(
+  database: SmartReminderDatabase,
+  userIds: readonly string[],
+  now: Date,
+): Promise<Set<string>> {
+  const since = new Date(now.getTime() - RECEIPT_LOOKBACK_MS);
+  const result = await database.execute(sql<{ user_id: string; kind: SmartReminderKind; local_period_key: string }>`
+      select user_id,kind,local_period_key
+        from smart_reminder_dispatch
+       where user_id in (${sql.join(userIds.map((id) => sql`${id}`), sql`, `)})
+         and dispatched_at >= cast(${since} as timestamptz)
+  `);
+  const rows = result.rows as Array<{ user_id: string; kind: SmartReminderKind; local_period_key: string }>;
+  return new Set(rows.map((row) => receiptKey(row.user_id, { kind: row.kind, periodKey: row.local_period_key })));
+}
+
 async function dispatch(database: SmartReminderDatabase, candidate: Candidate, kind: SmartReminderKind, periodKey: string, now: Date) {
   return database.transaction(async (tx) => {
     inheritMailWorkerRole(database, tx);
@@ -381,10 +412,17 @@ export async function scheduleSmartRemindersWithDatabase(
   for (let page = 0; page < MAX_CANDIDATE_PAGES; page += 1) {
     const candidates = await loadCandidates(database, now, limit, afterId);
     scanned += candidates.length;
-    for (const candidate of candidates) {
+    const due = candidates
+      .map((candidate) => ({ candidate, reminders: dueKinds(candidate, now) }))
+      .filter(({ reminders }) => reminders.length > 0);
+    const sent = due.length
+      ? await loadSentReceipts(database, due.map(({ candidate }) => candidate.id), now)
+      : new Set<string>();
+    for (const { candidate, reminders } of due) {
       let dispatchedForCandidate = 0;
-      for (const reminder of dueKinds(candidate, now)) {
+      for (const reminder of reminders) {
         if (dispatchedForCandidate >= 2) break;
+        if (sent.has(receiptKey(candidate.id, reminder))) continue;
         try {
           if (await dispatch(database, candidate, reminder.kind, reminder.periodKey, now)) {
             dispatched += 1;

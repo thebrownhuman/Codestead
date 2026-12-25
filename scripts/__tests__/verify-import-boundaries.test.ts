@@ -74,9 +74,9 @@ describe("import boundary checker", () => {
     expect(result.status).toBe(1);
   });
 
-  it("preserves all ten documented exceptions", async () => {
+  it("preserves all nine documented exceptions", async () => {
     const result = await inspect({});
-    expect(result.documentedExceptions).toHaveLength(10);
+    expect(result.documentedExceptions).toHaveLength(9);
     expect(result.staleExceptions).toEqual([]);
     expect(result.violations).toEqual([]);
     expect(result.status).toBe(0);

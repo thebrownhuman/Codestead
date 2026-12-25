@@ -1881,6 +1881,20 @@ describe("smart-reminder consent and concurrency", () => {
       [LEARNER_A],
     );
     expect(reminders.rows.map((row) => row.kind).sort()).toEqual(["challenge", "daily_study", "goal"]);
+
+    // Everything due has been sent: the learner must not be locked again.
+    const holder = await pool.connect();
+    try {
+      await holder.query("begin");
+      await holder.query(`select id from "user" where id = $1 for update`, [LEARNER_A]);
+      expect(await scheduleSmartReminders(monday)).toEqual({ candidates: 1, dispatched: 0, failed: 0 });
+      await holder.query("commit");
+    } finally {
+      holder.release();
+    }
+    // The next local day is a new period.
+    const tuesday = new Date(monday.getTime() + 24 * 60 * 60_000);
+    expect(await scheduleSmartReminders(tuesday)).toEqual({ candidates: 1, dispatched: 1, failed: 0 });
   });
 
   it("locks the user first despite an indistinguishable competing waiter and revalidates opt-out", async () => {

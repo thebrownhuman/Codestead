@@ -195,17 +195,29 @@ async function persistEmail(
 /**
  * Learners the scheduler may have to act on: quiet for at least the first
  * reminder window, or with an episode that is still open. Everyone else would
- * only be locked and skipped.
+ * only be locked and skipped. An episode with all three messages queued needs
+ * nothing until new activity closes it, so it is left out; otherwise every
+ * learner who has left would be locked and re-read on every run. Activity is
+ * compared in milliseconds, the precision episodes are saved with.
  */
 async function loadCandidateIds(client: PoolClient, now: Date) {
   return client.query<{ user_id: string }>(
     `select u.id as user_id
        from "user" u
        join learner_profile lp on lp.user_id = u.id and lp.onboarding_completed_at is not null
+       left join inactivity_episode ie on ie.user_id = u.id and ie.closed_at is null
       where u.role = 'learner' and u.status = 'active' and u.banned = false
         and (
           coalesce(u.last_meaningful_activity_at, lp.onboarding_completed_at) <= $1
-          or exists (select 1 from inactivity_episode ie where ie.user_id = u.id and ie.closed_at is null)
+          or ie.id is not null
+        )
+        and not coalesce(
+          ie.learner_first_queued_at is not null
+          and ie.admin_notice_queued_at is not null
+          and ie.learner_second_queued_at is not null
+          and date_trunc('milliseconds', coalesce(u.last_meaningful_activity_at, lp.onboarding_completed_at))
+              <= date_trunc('milliseconds', ie.last_activity_at),
+          false
         )
       order by u.id`,
     [addMilliseconds(now, -FIRST_REMINDER_AFTER_MS)],

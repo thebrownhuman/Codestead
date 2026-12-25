@@ -19,6 +19,7 @@ import {
 
 import {
   getProjectReviewCorrection,
+  getProjectReviewCorrectionOwner,
   hasCurrentProjectReviewCorrectionLease,
   hasCompleteProjectReviewProvenance,
   listProjectReviewCorrections,
@@ -844,6 +845,14 @@ describe("project review correction contracts", () => {
       completedAt: completedAt.toISOString(),
     }]);
     expect(mocks.query).toHaveBeenCalledWith(expect.any(String), [false, 25]);
+  });
+
+  it("reads only the owner of a correction", async () => {
+    await expect(getProjectReviewCorrectionOwner("bad-id")).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    mocks.query.mockResolvedValueOnce(result([{ user_id: "learner-user" }])).mockResolvedValueOnce(result());
+    expect(await getProjectReviewCorrectionOwner(CORRECTION_ID)).toBe("learner-user");
+    expect(await getProjectReviewCorrectionOwner(CORRECTION_ID)).toBeNull();
+    expect(String(mocks.query.mock.calls[0]?.[0])).not.toContain("evidence");
   });
 
   it("rejects unknown correction detail and maps evidence/timeline integrity", async () => {

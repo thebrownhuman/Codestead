@@ -21,5 +21,19 @@ export default defineConfig([
     "services/runner/dist/**",
     "test-artifacts/**",
     "test-results/**",
-  ])
+  ]),
+  {
+    // Everything a component imports from a route ends up in the browser bundle.
+    files: ["src/components/**/*.{ts,tsx}"],
+    ignores: ["**/__tests__/**"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["@/app/api/**", "**/app/api/**"],
+          message: "Server route code must not reach the browser; move the shared part to src/lib.",
+          allowTypeImports: true,
+        }],
+      }],
+    },
+  },
 ]);

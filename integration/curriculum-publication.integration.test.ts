@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   CurriculumAdminError,
+  listCurriculumCandidates,
   publishCurriculumVersion,
   retireCurriculumVersion,
   reviewCurriculumArtifact,
@@ -459,5 +460,20 @@ describe("real PostgreSQL curriculum governance", () => {
     expect(await retireCurriculumVersion(retireInput)).toMatchObject({ stage: "retired", publicationRevision: 4, replayed: true });
     await expect(pool.query(`update curriculum_release_evidence set evidence_hash = $2 where course_version_id = $1`, [CANDIDATE_VERSION_ID, "f".repeat(64)])).rejects.toMatchObject({ code: "23514" });
     await expect(pool.query(`update curriculum_publication_event set evidence = '{}'::jsonb where course_id = $1`, [COURSE_ID])).rejects.toMatchObject({ code: "23514" });
+
+    // The version list names the checks the newest evidence left out, and only those.
+    const listed = async () => (await listCurriculumCandidates()).find((item) => item.id === CANDIDATE_VERSION_ID);
+    expect(await listed()).toMatchObject({ evidenceVersion: 1, notRunReports: [] });
+    const reason = "Live checks were not run for the beta.";
+    const notRun = { status: "not_run", reason, acknowledgedBy: ADMIN_ID, acknowledgedAt: NOW.toISOString() };
+    await pool.query(`insert into curriculum_release_evidence
+      (course_version_id, submitted_by, request_id, evidence_version, content_hash, evidence, evidence_hash, created_at)
+      select course_version_id, submitted_by, gen_random_uuid(), 2, content_hash, evidence || $2::jsonb, evidence_hash, created_at
+        from curriculum_release_evidence where course_version_id = $1`,
+    [CANDIDATE_VERSION_ID, JSON.stringify({ security: notRun, codeExecution: notRun })]);
+    expect(await listed()).toMatchObject({
+      evidenceVersion: 2,
+      notRunReports: [{ report: "codeExecution", reason }, { report: "security", reason }],
+    });
   });
 });

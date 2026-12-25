@@ -107,20 +107,6 @@ export function evaluateStartDevice(claim: StartDeviceClaim): StartDeviceDecisio
 
 export { examDurationMinutes } from "@/lib/exams/duration";
 
-export { serverClockOffsetMs } from "@/lib/exams/received-at";
-
-export function remainingExamSeconds(
-  deadlineIso: string,
-  clientNowMs: number,
-  serverOffsetMs: number,
-): number {
-  const deadlineMs = Date.parse(deadlineIso);
-  if (!Number.isFinite(deadlineMs) || !Number.isFinite(clientNowMs) || !Number.isFinite(serverOffsetMs)) {
-    throw new RangeError("deadline and clock values must be valid");
-  }
-  return Math.max(0, Math.ceil((deadlineMs - (clientNowMs + serverOffsetMs)) / 1_000));
-}
-
 export function hasDeadlinePassed(deadline: Date | null, now: Date): boolean {
   return deadline !== null && deadline.getTime() <= now.getTime();
 }

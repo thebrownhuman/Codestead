@@ -1,6 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
 import { Pool, type PoolClient } from "pg";
 
+import { getAdminDashboardData } from "@/app/api/admin/dashboard/data";
 import { db, pool } from "@/lib/db/client";
 import { emailOutbox, user } from "@/lib/db/schema";
 import { resetDisposableIntegrationDatabase } from "./support/reset-disposable-database";
@@ -119,6 +121,23 @@ describe("nightly backup status outbox", () => {
     expect(serialized).not.toMatch(
       /learncoding-full-|\.tar\.gz|database\.dump|AGE-SECRET-KEY|\/backup|\/srv\//i,
     );
+  });
+
+  it("shows the newest report on the administrator overview", async () => {
+    expect((await getAdminDashboardData()).operations.backup).toEqual({
+      recorded: false, status: "not_recorded", reportedAt: null, ageSeconds: null,
+    });
+
+    await queryBackupReporter(["20990102T000000Z", "failure"]);
+    expect((await getAdminDashboardData()).operations.backup).toMatchObject({ recorded: true, status: "failed" });
+
+    await queryBackupReporter(["20990103T000000Z", "success"]);
+    const [newest] = await db.select({ createdAt: emailOutbox.createdAt }).from(emailOutbox)
+      .where(eq(emailOutbox.idempotencyKey, "backup-status:v1:20990103T000000Z"));
+    const later = new Date(newest!.createdAt.getTime() + 2 * 3_600_000);
+    expect((await getAdminDashboardData(later)).operations.backup).toEqual({
+      recorded: true, status: "succeeded", reportedAt: newest!.createdAt.toISOString(), ageSeconds: 7_200,
+    });
   });
 
   it("fails closed instead of redirecting an operations report when no active administrator exists", async () => {

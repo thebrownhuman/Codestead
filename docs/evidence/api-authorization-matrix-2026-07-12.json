@@ -945,7 +945,7 @@
       "admin": "allowed",
       "objectAuthorization": "administrator-scope",
       "ownershipProof": "requireAdmin() before request parsing or data access",
-      "operationSourceSha256": "9efb079537ed0b086a2282c6df457849a41f91c00e9e812006b67d2288c36f18"
+      "operationSourceSha256": "b5894d77230aeacd639458ac4123f9b10bd886cfae9c9b807892b15eff7087f9"
     },
     {
       "operation": "GET /api/admin/project-review-corrections",

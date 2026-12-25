@@ -19,11 +19,6 @@
       "reason": "Existing admin dashboard DTO contract awaits extraction to src/lib/admin."
     },
     {
-      "file": "src/components/exams/timed-exam-client.tsx",
-      "import": "@/app/api/exams/_lib/policy",
-      "reason": "Existing deterministic browser-safe exam policy awaits extraction to src/lib/exams."
-    },
-    {
       "file": "src/lib/assessment-corrections/worker.ts",
       "import": "@/app/api/exams/_lib/policy",
       "reason": "Existing deterministic exam policy awaits extraction to src/lib/exams."

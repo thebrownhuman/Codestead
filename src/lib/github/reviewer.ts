@@ -24,6 +24,7 @@ const blobSchema = z.object({ content: z.string(), encoding: z.literal("base64")
 
 export const PROJECT_REVIEW_DEADLINE_MS = 60_000;
 const MAX_FILE_BYTES = 256 * 1024;
+const MAX_FINDINGS = 250;
 // GitHub wraps base64 with whitespace and JSON metadata; bound the wire body
 // separately, then enforce the decoded source limit before text analysis.
 const MAX_BLOB_RESPONSE_BYTES = MAX_FILE_BYTES * 2 + 8192;
@@ -302,11 +303,12 @@ function finding(
   return { origin: "deterministic_static", ...input };
 }
 
-function analyzeFile(pathname: string, text: string): ReviewFinding[] {
+function analyzeFile(pathname: string, text: string): { findings: ReviewFinding[]; executionChecked: boolean } {
   const findings: ReviewFinding[] = [];
   const lines = text.split(/\r?\n/);
   const safePath = safeFindingPath(pathname);
-  const executionLines = new Set(dynamicExecutionLines(pathname, text));
+  const dynamicExecution = dynamicExecutionLines(pathname, text);
+  const executionLines = new Set(dynamicExecution);
   const secretPatterns = [
     /\b(?:nvapi-|sk-|gh[pousr]_)[A-Za-z0-9_-]{12,}/,
     /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
@@ -327,7 +329,7 @@ function analyzeFile(pathname: string, text: string): ReviewFinding[] {
     if (/\b(TODO|FIXME|HACK)\b/.test(line)) {
       findings.push(finding({ ruleId: "maintainability.unfinished-marker", severity: "info", category: "maintainability", path: safePath, line: index + 1, message: "Review this unfinished-work marker before calling the project complete.", evidence: "TODO/FIXME/HACK marker" }));
     }
-    if (/except\s*:\s*(?:#.*)?$/.test(line) || /catch\s*\([^)]*\)\s*\{\s*\}/.test(line)) {
+    if (/except\s*:\s*(?:#|$)/.test(line) || /catch\s*\([^()]*\)\s*\{\s*\}/.test(line)) {
       findings.push(finding({ ruleId: "likely-bug.swallowed-error", severity: "warning", category: "likely-bug", path: safePath, line: index + 1, message: "A broad or empty exception handler can hide failures; handle the expected error and preserve context.", evidence: "Broad/empty handler structure" }));
     }
     if (executionLines.has(index + 1)) {
@@ -337,7 +339,7 @@ function analyzeFile(pathname: string, text: string): ReviewFinding[] {
   if (lines.length > 600) {
     findings.push(finding({ ruleId: "maintainability.large-file", severity: "warning", category: "maintainability", path: safePath, message: "This source file is large enough to make responsibilities and tests harder to isolate.", evidence: `${lines.length} lines` }));
   }
-  return findings;
+  return { findings, executionChecked: dynamicExecution !== null };
 }
 
 async function reviewPublicRepositoryReference(
@@ -465,7 +467,12 @@ async function reviewPublicRepositoryReference(
       const text = bytes.toString("utf8");
       if (text.includes("\u0000")) continue;
       filesReviewed++;
-      findings.push(...analyzeFile(entry.path, text));
+      const analysis = analyzeFile(entry.path, text);
+      if (!analysis.executionChecked) {
+        limitations.push(`${safeFindingPath(entry.path)} is too complex to check for dynamic code execution; its other checks ran.`);
+      }
+      // One more than is shown, so that the review still says it was cut.
+      findings.push(...analysis.findings.slice(0, Math.max(0, MAX_FINDINGS + 1 - findings.length)));
     }
   } catch (error) {
     if (!(error instanceof ReviewTimeLimit)) throw error;
@@ -481,7 +488,7 @@ async function reviewPublicRepositoryReference(
       findings.push(finding({ ruleId: "testing.missing-tests", severity: "warning", category: "testing", message: "No test files were found in the full repository tree. Add repeatable normal, boundary, and failure checks.", evidence: "No conventional test path in full repository tree" }));
     }
   }
-  const boundedFindings = findings.slice(0, 250);
+  const boundedFindings = findings.slice(0, MAX_FINDINGS);
   const qualityAssessment = scoreDeterministicProjectReview({
     findings: boundedFindings,
     commitSha: commit.sha,

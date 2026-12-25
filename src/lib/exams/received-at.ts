@@ -6,6 +6,18 @@ export function serverClockOffsetMs(serverNowIso: string, receivedAtMs: number):
   return serverNowMs - receivedAtMs;
 }
 
+export function remainingExamSeconds(
+  deadlineIso: string,
+  clientNowMs: number,
+  serverOffsetMs: number,
+): number {
+  const deadlineMs = Date.parse(deadlineIso);
+  if (!Number.isFinite(deadlineMs) || !Number.isFinite(clientNowMs) || !Number.isFinite(serverOffsetMs)) {
+    throw new RangeError("deadline and clock values must be valid");
+  }
+  return Math.max(0, Math.ceil((deadlineMs - (clientNowMs + serverOffsetMs)) / 1_000));
+}
+
 /**
  * Browser time at which each exam view arrived from the server. The deadline
  * clock offset must be measured at arrival: computing it later (at component

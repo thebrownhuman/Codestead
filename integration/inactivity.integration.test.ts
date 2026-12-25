@@ -189,6 +189,35 @@ describe("real PostgreSQL inactivity episodes", () => {
     }
   });
 
+  it("leaves a learner alone once every message is queued, until they are active again", async () => {
+    const lastActivityAt = new Date(NOW.getTime() - FIRST_REMINDER_AFTER_MS);
+    await seedLearner({ lastActivityAt });
+    await scheduleInactivityReminders(NOW);
+    const secondAt = new Date(lastActivityAt.getTime() + SECOND_REMINDER_AFTER_MS);
+    expect(await scheduleInactivityReminders(secondAt)).toMatchObject({ learnerSecond: 1 });
+    // PostgreSQL keeps microseconds, episodes keep milliseconds: not new activity.
+    await pool.query(
+      `update "user" set last_meaningful_activity_at = last_meaningful_activity_at + interval '400 microseconds'
+        where id = $1`,
+      [LEARNER],
+    );
+
+    const later = new Date(secondAt.getTime() + 30 * 24 * 60 * 60_000);
+    const holder = await pool.connect();
+    try {
+      await holder.query("begin");
+      await holder.query(`select id from "user" where id = $1 for update`, [LEARNER]);
+      // Locking this learner again would wait for the holder and count a failure.
+      expect(await scheduleInactivityReminders(later)).toMatchObject({ closed: 0, failed: 0 });
+      await holder.query("commit");
+    } finally {
+      holder.release();
+    }
+
+    await pool.query(`update "user" set last_meaningful_activity_at = $2 where id = $1`, [LEARNER, later]);
+    expect(await scheduleInactivityReminders(later)).toMatchObject({ closed: 1, opened: 0, failed: 0 });
+  });
+
   it("rejects a corrupt follow-up marker queued only one hour after the first", async () => {
     const firstQueuedAt = NOW;
     const lastActivityAt = new Date(firstQueuedAt.getTime() - FIRST_REMINDER_AFTER_MS);

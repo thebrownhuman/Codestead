@@ -105,6 +105,8 @@ interface AppealDetail {
     readonly source: string;
     readonly savedAt: string;
   }[];
+  readonly omittedAnswerSaves: number;
+  readonly omittedCodeSubmissions: number;
   readonly codeSubmissions: readonly {
     readonly id: string;
     readonly language: string;
@@ -371,12 +373,14 @@ export function AdminAppealQueue({
                     {detail.answers.filter((answer) => answer.itemId === item.id).map((answer) => <pre key={`${answer.itemId}-${answer.revision}`}>{readableJson(answer.answer)}</pre>)}
                   </>}</EvidenceDisclosure>
                 )) ?? <p className={styles.mutedText}>No assessment form was attached.</p>}
+                {detail.omittedAnswerSaves > 0 && <p className={styles.mutedText}>{detail.omittedAnswerSaves} earlier {detail.omittedAnswerSaves === 1 ? "autosave is" : "autosaves are"} not shown. The newest answer to every question is shown.</p>}
                 {detail.originalResult && <EvidenceDisclosure summary="Original deterministic result">{() => <pre>{readableJson(detail.originalResult)}</pre>}</EvidenceDisclosure>}
               </article>}
 
               {detail.codeSubmissions.length > 0 && <article className={styles.panel}>
                 <div className={styles.panelHead}><div><Code2 size={18} /><span><strong>Submitted source</strong><small>Runtime image digests bind the execution environment</small></span></div></div>
                 {detail.codeSubmissions.map((submission) => <EvidenceDisclosure key={submission.id} summary={<>{submission.language} · {humanize(submission.status)}</>}>{() => <><small>Source hash {submission.sourceHash} · runtime {submission.runtimeImageDigest}{submission.sourceTruncated ? " · display truncated" : ""}</small><pre>{submission.sourceCode}</pre></>}</EvidenceDisclosure>)}
+                {detail.omittedCodeSubmissions > 0 && <p className={styles.mutedText}>{detail.omittedCodeSubmissions} earlier {detail.omittedCodeSubmissions === 1 ? "run is" : "runs are"} not shown.</p>}
               </article>}
 
               <article className={styles.panel}>
