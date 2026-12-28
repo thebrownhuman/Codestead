@@ -1177,7 +1177,7 @@ const applicationCheckoutProjection = [
   "          fetch-depth: 0",
 ];
 const setupNodeProjection = [
-  "      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0",
+  "      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0",
   "        with:",
   "          node-version: 22.23.1",
   "          cache: npm",
@@ -1193,7 +1193,7 @@ const dockerSetupAction = [
   "  steps:",
   "    - id: first",
   "      continue-on-error: true",
-  "      uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0",
+  "      uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5.8.0",
   "      with:",
   "        set-host: true",
   "        daemon-config: |",
@@ -1203,7 +1203,7 @@ const dockerSetupAction = [
   "            }",
   "          }",
   "    - if: steps.first.outcome == 'failure'",
-  "      uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0",
+  "      uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5.8.0",
   "      with:",
   "        set-host: true",
   "        daemon-config: |",
