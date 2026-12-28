@@ -45,7 +45,8 @@ describe("reportWorkerTerminalFailure", () => {
     expect(init.mock.calls[0]![0]).toMatchObject({
       dsn: "https://key@errors.example.test/2",
       release: "abc1234",
-      sendDefaultPii: false,
+      dataCollection: { userInfo: false, cookies: false, httpBodies: [] },
+      traceLifecycle: "static",
       defaultIntegrations: false,
       tracesSampleRate: 0,
     });

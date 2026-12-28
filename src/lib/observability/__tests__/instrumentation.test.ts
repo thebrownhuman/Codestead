@@ -75,7 +75,8 @@ describe("runtime error-monitoring release", () => {
     vi.stubEnv("SENTRY_RELEASE", release);
     await server.register();
     expect(init).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      release, initialScope: { tags: { runtime } }, sendDefaultPii: false,
+      release, initialScope: { tags: { runtime } }, traceLifecycle: "static",
+      dataCollection: expect.objectContaining({ userInfo: false, cookies: false, httpBodies: [] }),
     }));
   });
 
@@ -93,7 +94,8 @@ describe("runtime error-monitoring release", () => {
     const options = init.mock.calls[0]![0];
     expect(options).toMatchObject({
       dsn: "https://browser@tunnel.invalid/1", tunnel: "/api/monitoring/envelope",
-      initialScope: { tags: { runtime: "browser" } }, sendDefaultPii: false, tracesSampleRate: 0,
+      initialScope: { tags: { runtime: "browser" } }, traceLifecycle: "static", tracesSampleRate: 0,
+      dataCollection: { userInfo: false, cookies: false, httpBodies: [] },
     });
     if (typeof statusRelease === "string") expect(options.release).toBe(release);
     else expect(options).not.toHaveProperty("release");
