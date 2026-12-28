@@ -11,6 +11,8 @@
  * therefore never sent, only error types and stack locations.
  */
 
+import type { ExhaustiveDataCollection } from "@sentry/node";
+
 export type ErrorMonitoringRuntime = "nodejs" | "edge" | "browser" | "worker";
 
 // Deliberately structural: the scrubber must work on any SDK event shape and
@@ -176,11 +178,32 @@ export function scrubEvent<T extends object>(input: T): T {
   return scrubbed as T;
 }
 
+/**
+ * The SDK collects everything it knows about unless told not to, and new
+ * versions add categories. `satisfies` makes the build fail on a new one, so
+ * it is decided here before anything is collected.
+ */
+const COLLECT_NOTHING = {
+  userInfo: false,
+  cookies: false,
+  httpHeaders: { request: false, response: false },
+  httpBodies: [],
+  urlQueryParams: false,
+  graphQL: { document: false, variables: false },
+  genAI: { inputs: false, outputs: false },
+  mcp: { inputs: false, outputs: false },
+  databaseQueryData: false,
+  queues: false,
+  stackFrameVariables: false,
+  frameContextLines: 0,
+} satisfies ExhaustiveDataCollection;
+
 export interface ErrorMonitoringOptions {
   dsn: string;
   release?: string;
   environment: string;
-  sendDefaultPii: false;
+  dataCollection: ExhaustiveDataCollection;
+  traceLifecycle: "static";
   tracesSampleRate: number;
   maxBreadcrumbs: 0;
   attachStacktrace: true;
@@ -219,7 +242,10 @@ export function errorMonitoringOptions(input: {
     dsn,
     ...(release ? { release } : {}),
     environment: input.environment?.trim() || "production",
-    sendDefaultPii: false,
+    dataCollection: COLLECT_NOTHING,
+    // The default ("stream") sends spans without calling beforeSendTransaction,
+    // so they would leave unscrubbed.
+    traceLifecycle: "static",
     tracesSampleRate: traceRate(input.tracesSampleRate),
     maxBreadcrumbs: 0,
     attachStacktrace: true,

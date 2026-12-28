@@ -79,7 +79,8 @@ describe("main database pool idle errors", () => {
     expect(() => pool.emit("error", Object.assign(new Error("secret"), { code: "08006" }))).not.toThrow();
     await vi.waitFor(() => expect(mocks.captureException).toHaveBeenCalledOnce());
     expect(mocks.init).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      sendDefaultPii: false, maxBreadcrumbs: 0, defaultIntegrations: false, tracesSampleRate: 0,
+      dataCollection: expect.objectContaining({ userInfo: false, cookies: false, httpBodies: [] }),
+      traceLifecycle: "static", maxBreadcrumbs: 0, defaultIntegrations: false, tracesSampleRate: 0,
       release: "pool-error-release", initialScope: { tags: { runtime: "worker" } }, beforeSend: expect.any(Function),
     }));
   });
