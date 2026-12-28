@@ -62,7 +62,7 @@ describe("the monitoring SDK with our options", () => {
     for (const secret of ["trace-secret", "child-secret", "ada@example.com", "learner-1"]) expect(output).not.toContain(secret);
   });
 
-  it("sends an error without the user or the local variables", async () => {
+  it("sends an error without the user or an email address in its text", async () => {
     const { client, sent } = startSdk();
     Sentry.setUser({ id: "learner-1", email: "ada@example.com" });
     Sentry.captureException(new Error("failed for ada@example.com"));
