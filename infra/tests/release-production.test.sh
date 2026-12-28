@@ -1496,6 +1496,10 @@ git -c advice.detachedHead=false clone --quiet --no-local \
   "$guarded_delivery_missing_repo" "$guarded_delivery_exact_repo"
 git -C "$guarded_delivery_exact_repo" remote set-url origin \
   https://github.com/example/codestead
+git -C "$guarded_delivery_exact_repo" config user.name \
+  'Codestead guarded delivery release test'
+git -C "$guarded_delivery_exact_repo" config user.email \
+  'guarded-delivery-release@codestead.invalid'
 mkdir -p "$guarded_delivery_exact_repo/infra/ops"
 cp "$repo_root/$guarded_delivery_capability_path" \
   "$guarded_delivery_exact_repo/$guarded_delivery_capability_path"
@@ -1647,6 +1651,10 @@ git -c advice.detachedHead=false clone --quiet --no-local \
   "$guarded_delivery_exact_repo" "$guarded_delivery_tampered_repo"
 git -C "$guarded_delivery_tampered_repo" remote set-url origin \
   https://github.com/example/codestead
+git -C "$guarded_delivery_tampered_repo" config user.name \
+  'Codestead guarded delivery release test'
+git -C "$guarded_delivery_tampered_repo" config user.email \
+  'guarded-delivery-release@codestead.invalid'
 sed -i 's/least-privilege-v1/least-privilege-v1-tampered/' \
   "$guarded_delivery_tampered_repo/$guarded_delivery_capability_path"
 git -C "$guarded_delivery_tampered_repo" add "$guarded_delivery_capability_path"
