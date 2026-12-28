@@ -18,6 +18,7 @@ import {
   type LocalRuntimeIdentityEvidence,
 } from "./lib/local-runtime-identity";
 import { verifyOrApplyDeterministicEvidence } from "./lib/deterministic-evidence";
+import { reportFailedCases, runRuntimeCase } from "./lib/runtime-case";
 
 type Language = "c" | "cpp" | "java" | "python";
 const root = process.cwd();
@@ -104,11 +105,18 @@ function dockerAvailable(): boolean {
   return spawnSync("docker", ["info"], { stdio: "ignore", windowsHide: true }).status === 0;
 }
 
-async function execute(
-  item: CodeAssessmentItem,
-  stdin: string,
-  imageReference: string,
-): Promise<{ code: number | null; stdout: string; stderr: string; timedOut: boolean }> {
+interface ExecutionResult {
+  readonly code: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly timedOut: boolean;
+}
+
+function execute(item: CodeAssessmentItem, stdin: string, imageReference: string): Promise<ExecutionResult> {
+  return runRuntimeCase(item.id, () => executeOnce(item, stdin, imageReference));
+}
+
+async function executeOnce(item: CodeAssessmentItem, stdin: string, imageReference: string): Promise<ExecutionResult> {
   const language = item.runtime.language as Language;
   const directory = mkdtempSync(path.join(os.tmpdir(), `lc-dsa-${language}-`));
   const file = path.join(directory, item.runtime.entrypoint);
@@ -285,7 +293,7 @@ async function main(): Promise<void> {
   }
 
   if (shard) {
-    const shardFailures = assigned.filter((index) => results[index]?.status !== "passed").length;
+    const shardFailures = reportFailedCases(assigned.map((index) => results[index]!)).length;
     await mkdir(shardDirectory, { recursive: true });
     await writeFile(shardPath(shard.index, shard.count), `${JSON.stringify({
       schemaVersion: 1,
@@ -348,7 +356,7 @@ async function main(): Promise<void> {
     imageEvidence = JSON.parse(mergedImageEvidence ?? "null") as Readonly<Record<string, unknown>>;
   }
 
-  const failures = results.filter((result) => result.status === "failed");
+  const failures = reportFailedCases(results);
   const fullRuntimeRun = !structureOnly && selected.length === items.length;
   const buildEvidence = () => ({
     structure,

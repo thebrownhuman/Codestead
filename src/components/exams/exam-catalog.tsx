@@ -21,6 +21,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import type { ExamCatalogEntry } from "@/lib/exams/contracts";
+import { errorText } from "@/lib/http/error-text";
 import { readJsonBody } from "@/lib/http/json-body";
 
 import styles from "./exams.module.css";
@@ -83,7 +84,7 @@ export function ExamCatalog() {
         if (!response.ok || !body?.exams) throw new Error(body?.error ?? "Could not load exams.");
         if (!cancelled) setExams(body.exams);
       } catch (loadError) {
-        if (!cancelled) setError(loadError instanceof Error ? loadError.message : "Could not load exams.");
+        if (!cancelled) setError(errorText(loadError, "Could not load exams."));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -145,7 +146,7 @@ export function ExamCatalog() {
       if (!body?.exam) throw new Error("The exam session was not returned.");
       router.push(`/exams/${body.exam.sessionId}`);
     } catch (startError) {
-      setError(startError instanceof Error ? startError.message : "The exam could not be started.");
+      setError(errorText(startError, "The exam could not be started."));
       setStarting(false);
     }
   }

@@ -34,6 +34,11 @@ export default defineConfig([
           allowTypeImports: true,
         }],
       }],
+      // The browser's "Failed to fetch" and codes like NOT_FOUND say nothing to a person.
+      "no-restricted-syntax": ["error", {
+        selector: "ConditionalExpression[test.operator='instanceof'][test.right.name='Error'][consequent.property.name='message']",
+        message: "Use errorText(cause, fallback) from @/lib/http/error-text, so people never read a raw error.",
+      }],
     },
   },
 ]);

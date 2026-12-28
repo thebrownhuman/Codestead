@@ -51,6 +51,7 @@ export type RateLimitPolicyName =
   | "certificate_revoke_admin"
   | "certificate_issue_user"
   | "certificate_verify_ip"
+  | "public_portfolio_ip"
   | "certificate_download_user"
   | "module_project_start_user"
   | "career_mutation_admin"
@@ -142,6 +143,8 @@ const DEFAULT_POLICIES: Record<RateLimitPolicyName, RateLimitPolicy> = {
   certificate_revoke_admin: policy("certificate_revoke_admin", 10, 60 * 60),
   certificate_issue_user: policy("certificate_issue_user", 10, 24 * 60 * 60),
   certificate_verify_ip: policy("certificate_verify_ip", 30, 15 * 60),
+  // Higher: link previews and people behind one shared address count together.
+  public_portfolio_ip: policy("public_portfolio_ip", 120, 15 * 60),
   certificate_download_user: policy("certificate_download_user", 20, 60),
   module_project_start_user: policy("module_project_start_user", 20, 24 * 60 * 60),
   career_mutation_admin: policy("career_mutation_admin", 30, 60 * 60),

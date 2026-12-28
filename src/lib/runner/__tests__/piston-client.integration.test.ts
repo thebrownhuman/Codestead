@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isTrustedRunnerJob, runtimeByLanguage, type RunnerLanguage, type RunnerRequest } from "../client";
+import { isCompilerRejection, isTrustedRunnerJob, runtimeByLanguage, type RunnerLanguage, type RunnerRequest } from "../client";
 import { PISTON_RUNTIMES, PistonRunnerClient } from "../piston-client";
 import { PRACTICE_LIMITS } from "../practice-dispatch";
 
@@ -171,5 +171,10 @@ describe.skipIf(!url)("Piston client against a real Piston", () => {
     expect(graded.result?.status).toBe("WRONG_ANSWER");
     expect(graded.result?.totals).toEqual({ passed: 1, failed: 1, total: 2 });
     expect(isTrustedRunnerJob(graded, testRequest)).toBe(true);
+    // Official grading scores this 0 without a review, so each real compiler must qualify.
+    const rejected = await client.submit(
+      request(language, programs[language].compileError, "TEST", { tests, stdin: undefined }), "it-test-compile-error");
+    expect(rejected.result).toMatchObject({ status: "COMPILE_ERROR", tests: [], totals: { passed: 0, failed: 0, total: 0 } });
+    expect(isCompilerRejection(rejected.result!)).toBe(true);
   }, 120_000);
 });

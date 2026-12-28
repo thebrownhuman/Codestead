@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PasswordInput } from "@/components/ui/password-input";
+import { errorText } from "@/lib/http/error-text";
 import styles from "./product-pages.module.css";
 import formStyles from "../ui/form.module.css";
 import { Field } from "../ui/field";
@@ -55,7 +56,7 @@ export function SecuritySettingsPanel() {
       if (body.code === "FRESH_MFA_REQUIRED") throw new Error("Enter your current authenticator code to change your password.");
       if (!response.ok || body.ok !== true) throw new Error(typeof body.error === "string" ? body.error : "Password change could not be completed.");
       setOpen(false); setMessage("Password changed. Other sessions were revoked.");
-    } catch (failure) { setError(failure instanceof Error ? failure.message : "Password change could not be completed."); }
+    } catch (failure) { setError(errorText(failure, "Password change could not be completed.")); }
     finally { clearSecrets(); mutation.current = false; setBusy(false); }
   }
   return <><h2>Security</h2><p>Multi-factor authentication is required for every account.</p>

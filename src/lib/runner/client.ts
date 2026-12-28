@@ -257,6 +257,51 @@ function validRunnerResult(value: unknown, outputBytes = MAX_RUNNER_OUTPUT_BYTES
   });
 }
 
+/**
+ * What a compiler or syntax check prints when it could not do its work. It
+ * exits with 1 then too, although nothing is known to be wrong with the source.
+ * A match in the learner's own quoted line only sends the answer to a person.
+ */
+const COMPILER_COULD_NOT_WORK = new RegExp([
+  // The disk or the system refused.
+  "no space left on device", "disk quota exceeded", "read-only file system",
+  "permission denied", "operation not permitted", "input/output error", "i/o error",
+  "too many open files", "resource temporarily unavailable", "error (?:while )?writing",
+  // Memory ran out, or a compiler process was killed.
+  "cannot allocate memory", "out of memory", "MemoryError", "signal terminated program",
+  // The Python check itself crashed. It reports bad source without a traceback.
+  "^Traceback \\(most recent call last\\):", "Fatal Python error",
+  // The JVM did not start.
+  "Error occurred during initialization of VM", "Could not create the Java Virtual Machine",
+  "insufficient memory for the Java Runtime Environment",
+].join("|"), "iu");
+
+/**
+ * True when the compiler (or syntax check) read the source and refused it.
+ * Such a result has no tests, and official grading scores the answer 0.
+ * Everything else without tests (timeouts, limits, a crashed compiler) says
+ * nothing about the answer and must stay untrusted, so that a person decides.
+ * All our compilers exit with exactly 1 for bad source and explain it on stderr.
+ */
+export function isCompilerRejection(result: Readonly<{
+  status: string;
+  compile: Readonly<{ status: string; exitCode: number | null; stderr: string }>;
+  run?: unknown;
+  tests: readonly unknown[];
+  totals: Readonly<{ passed: number; failed: number; total: number }>;
+}>) {
+  return result.status === "COMPILE_ERROR"
+    && result.compile.status === "COMPILE_ERROR"
+    && result.compile.exitCode === 1
+    && result.compile.stderr.trim() !== ""
+    && !COMPILER_COULD_NOT_WORK.test(result.compile.stderr)
+    && result.run === undefined
+    && result.tests.length === 0
+    && result.totals.passed === 0
+    && result.totals.failed === 0
+    && result.totals.total === 0;
+}
+
 function validRunnerJob(value: unknown, expected: ExpectedRunnerBinding): value is RunnerJobResponse {
   const job = record(value);
   if (!job) return false;
@@ -280,7 +325,11 @@ function validRunnerJob(value: unknown, expected: ExpectedRunnerBinding): value 
   if ((job.state === "QUEUED" || job.state === "RUNNING")
     && (job.result !== undefined || job.error !== undefined)) return false;
   if (job.state !== "QUEUED" && job.queuePosition !== null) return false;
-  if (job.state === "COMPLETED" && expected.tests !== undefined) {
+  if (
+    job.state === "COMPLETED"
+    && expected.tests !== undefined
+    && !isCompilerRejection(job.result as NonNullable<RunnerJobResponse["result"]>)
+  ) {
     const result = record(job.result)!;
     const actualTests = result.tests as unknown[];
     if (actualTests.length !== expected.tests.length) return false;

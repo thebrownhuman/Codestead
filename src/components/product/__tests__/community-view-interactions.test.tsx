@@ -207,6 +207,26 @@ describe("community privacy controls", () => {
     expect(screen.queryByText(/Unexpected token|JSON/i)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["ALIAS_TAKEN", "Someone else already uses this alias. Choose another one."],
+    ["CONSENT_REQUIRED", "Enable cohort consent first, then publish."],
+    ["INVALID_SELECTION", "A selected badge or project is no longer available. Refresh, then choose again."],
+  ])("explains %s when publishing is refused", async (code, sentence) => {
+    render(<CommunityView />);
+    await screen.findByRole("heading", { name: "See growth, not surveillance." });
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: code }, { status: 409 }));
+    fireEvent.click(screen.getByRole("button", { name: /Publish exact preview/i }));
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(screen.queryByText(code)).not.toBeInTheDocument();
+  });
+
+  it("does not show the browser's own words when the connection drops", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    render(<CommunityView />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Community unavailable.");
+    expect(screen.queryByText(/Failed to fetch/u)).not.toBeInTheDocument();
+  });
+
   it("renders the explicit fail-closed unavailable view", () => {
     render(<CommunityUnavailable />);
     expect(screen.getByRole("heading", { name: "Community sharing is not enabled yet." })).toBeInTheDocument();

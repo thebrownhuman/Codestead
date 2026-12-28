@@ -16,6 +16,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { MentorRecommendation } from "@/lib/ai/mentor-policy";
+import { isFinalTutorAnswer } from "@/lib/ai/tutor-request";
+import { errorText } from "@/lib/http/error-text";
 import { TutorMarkdown } from "@/components/lesson/tutor-markdown";
 
 import { AiOutputReport } from "./ai-output-report";
@@ -221,7 +223,7 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
       });
       setThreadCursor(body.nextCursor ?? null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Tutor history is unavailable.");
+      setError(errorText(cause, "Tutor history is unavailable."));
     } finally {
       if (foreground) setHistoryBusy(false);
     }
@@ -243,7 +245,7 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
         setThreadCursor(body.nextCursor ?? null);
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : "Tutor history is unavailable.");
+        if (active) setError(errorText(cause, "Tutor history is unavailable."));
       })
       .finally(() => {
         if (active) setHistoryBusy(false);
@@ -280,7 +282,7 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
       closeHistory();
     } catch (cause) {
       if (sequence === readSequence.current) {
-        setError(cause instanceof Error ? cause.message : "That tutor thread is unavailable.");
+        setError(errorText(cause, "That tutor thread is unavailable."));
       }
     } finally {
       if (sequence === readSequence.current) {
@@ -311,7 +313,7 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
       });
       setMessageCursor(body.nextCursor ?? null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Older messages are unavailable.");
+      setError(errorText(cause, "Older messages are unavailable."));
     } finally {
       setHistoryBusy(false);
     }
@@ -360,7 +362,7 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
         ? { ...thread, status: body.thread!.status, updatedAt: body.thread!.updatedAt }
         : thread));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The thread status could not be changed.");
+      setError(errorText(cause, "The thread status could not be changed."));
     } finally {
       setStatusBusy(false);
     }
@@ -420,9 +422,7 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
       if (!response.ok || !body.content || !body.threadId) {
         if (body.code === "PLATFORM_AI_QUOTA_EXCEEDED") setQuotaPopup(true);
         if (body.code === "PLATFORM_AI_CONSENT_REQUIRED") setConsentPopup(true);
-        // These denials occur before any provider call. A later attempt must
-        // re-check consent/credentials/quota instead of replaying the denial.
-        if (body.code?.startsWith("PLATFORM_AI_")) reuseRequestOnFailure = false;
+        reuseRequestOnFailure = !isFinalTutorAnswer(body);
         setMessages((items) => items.filter((message) => message.id !== optimisticId));
         if (body.code === "THREAD_ARCHIVED" && selectedThread) {
           setSelectedThread({ ...selectedThread, status: "archived" });
@@ -472,9 +472,7 @@ export function TutorView({ lesson = null }: { lesson?: TutorLessonContext | nul
         [draftKey]: current[draftKey]?.trim() ? current[draftKey] : content,
       }));
       setFailedSend(reuseRequestOnFailure ? { content, draftKey, requestId } : null);
-      const message = cause instanceof Error
-        ? cause.message
-        : "Codestead is offline. Your authored learning tools are still available.";
+      const message = errorText(cause, "Codestead is offline. Your authored learning tools are still available.");
       setError(`${message} Your message was restored; send it again to retry safely.`);
     } finally {
       setBusy(false);

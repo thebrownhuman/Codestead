@@ -5,6 +5,7 @@ import { Select } from "@/components/ui/select";
 import { BellOff, Clock3 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
+import { errorText } from "@/lib/http/error-text";
 import { formatDateTime, requestAdminJson } from "./admin-utils";
 import styles from "./admin.module.css";
 import { LoadingState } from "./status-pill";
@@ -31,6 +32,12 @@ function minuteLabel(value: number) {
   return `${hour}:${minute}`;
 }
 
+const CHANGE_ERRORS = {
+  INVALID_PAUSE_UNTIL: "This pause length is not allowed. Choose another one.",
+  INVALID_REASON: "Write a specific reason first.",
+  LEARNER_NOT_FOUND: "This learner no longer exists. Go back to the learner list.",
+};
+
 export function AdminInactivityPreferenceManager({ learnerId }: { readonly learnerId: string }) {
   const [preference, setPreference] = useState<Preference | null>(null);
   const [durationHours, setDurationHours] = useState(72);
@@ -55,7 +62,7 @@ export function AdminInactivityPreferenceManager({ learnerId }: { readonly learn
       .then(setPreference)
       .catch((cause: unknown) => {
         if (cause instanceof DOMException && cause.name === "AbortError") return;
-        setError(cause instanceof Error ? cause.message : "Unable to load reminder preferences.");
+        setError(errorText(cause, "Unable to load reminder preferences."));
       });
     return () => controller.abort();
   }, [learnerId]);
@@ -83,7 +90,7 @@ export function AdminInactivityPreferenceManager({ learnerId }: { readonly learn
       setReason("");
       setMessage(result.warning ?? (resume ? "Inactivity reminders resumed." : "Inactivity reminders paused."));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to change reminder preferences.");
+      setError(errorText(cause, "Unable to change reminder preferences.", CHANGE_ERRORS));
       await load().catch(() => undefined);
     } finally {
       setSaving(false);

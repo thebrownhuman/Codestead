@@ -12,6 +12,7 @@ import type {
 
 import { PasswordInput } from "@/components/ui/password-input";
 
+import { errorText } from "@/lib/http/error-text";
 import { requestAdminJson } from "./admin-utils";
 import styles from "./admin.module.css";
 
@@ -203,7 +204,7 @@ export function AdminMentorEvidenceReader({ learnerId }: { readonly learnerId: s
       setNotice("Read recorded in the audit log. Evidence will clear automatically in five minutes.");
     } catch (cause) {
       clearEvidence();
-      setError(cause instanceof Error ? cause.message : "Mentor evidence could not be read safely.");
+      setError(errorText(cause, "The mentor evidence could not be loaded."));
     } finally {
       setBusy(false);
     }
@@ -283,7 +284,7 @@ export function AdminMentorEvidenceReader({ learnerId }: { readonly learnerId: s
       }
       setNotice("Quarantined practice run safely closed, audited, and reported to the learner. Read fresh code evidence to confirm.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The quarantined practice run could not be resolved safely.");
+      setError(errorText(cause, "The decision on this practice run could not be confirmed. Refresh to check, then try again."));
     } finally {
       setBusy(false);
     }
