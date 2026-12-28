@@ -75,4 +75,25 @@ describe("ModuleProjectStudio", () => {
     }));
     expect(await screen.findByRole("link", { name: /open project/i })).toHaveAttribute("href", "/projects#project-1");
   });
+
+  it.each([
+    ["PLAN_GATE_FAILED", "Add this module to your plan first, then start its project."],
+    ["MASTERY_GATE_FAILED", "Show independent mastery of this module first, then start its project."],
+    ["PUBLICATION_GATE_FAILED", "This project is not open at the moment. Refresh to see its current state."],
+  ])("explains %s when a project cannot start", async (code, sentence) => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json({ projects: [readyProject] }))
+      .mockResolvedValueOnce(Response.json({ error: code }, { status: 422 })));
+
+    render(<ModuleProjectStudio />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: /start after mastery/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(sentence);
+  });
+
+  it("does not show the browser's own words when the connection drops", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    render(<ModuleProjectStudio />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Module projects could not be loaded.");
+  });
 });

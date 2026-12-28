@@ -86,10 +86,37 @@ describe("official exam provider parity", () => {
     expect(mocks.begin).not.toHaveBeenCalled();
   });
 
-  it.each(["legacy", "piston"])("%s compile failure cannot bypass the exact manifest trust gate", async (provider) => {
-    transport(provider, "compile_error");
-    await expect(executeExamCode(input(provider, "c"))).rejects.toBeInstanceOf(Error);
-    expect(mocks.settle.mock.calls.some(([value]) => value.status === "succeeded")).toBe(false);
+  it.each(languages)("%s: an answer that does not compile is graded 0, not sent to review", async (language) => {
+    transport("legacy", "compile_error");
+    const legacy = await withNativeRunnerBaseline(() => executeExamCode(input("legacy", language)));
+    transport("piston", "compile_error");
+    const piston = await executeExamCode(input("piston", language));
+
+    expect(piston).toMatchObject({ status: "COMPILE_ERROR", tests: [], totals: { passed: 0, failed: 0, total: 0 } });
+    expect(verdict(piston)).toEqual(verdict(legacy));
+    expect(mocks.settle).toHaveBeenLastCalledWith(expect.objectContaining({ status: "succeeded" }));
+    expect(score(piston, language)).toEqual(score(legacy, language));
+    expect(score(piston, language)).toMatchObject({
+      gradingStatus: "graded", outcome: "NOT_PASSED", officialScorePercent: 0, earnedPoints: 0,
+      pendingReviewItemIds: [], compilationGatePassed: false, infrastructureFailure: false,
+    });
+  });
+
+  it("grades a stored compile failure 0 when finalization replays it", async () => {
+    transport("piston", "compile_error");
+    const first = await executeExamCode(input("piston", "c"));
+    mocks.admit.mockResolvedValue({ ...admission, status: "succeeded", duplicate: true, result: JSON.parse(JSON.stringify(first)) });
+    const fetch = transport("piston", "accepted");
+    await expect(executeExamCode(input("piston", "c"))).resolves.toEqual(first);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("still refuses a stored result that skipped the tests without a compile failure", async () => {
+    transport("piston", "compile_error");
+    const first = await executeExamCode(input("piston", "c"));
+    mocks.admit.mockResolvedValue({ ...admission, status: "succeeded", duplicate: true,
+      result: { ...first, status: "WRONG_ANSWER", compile: { ...first.compile, status: "OK", exitCode: 0 } } });
+    await expect(executeExamCode(input("piston", "c"))).rejects.toMatchObject({ code: "RUNNER_TEST_MANIFEST_MISMATCH" });
   });
 
   it.each(["unknown", "piston"])("%s configuration failure never falls back", async (provider) => {

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { errorText } from "@/lib/http/error-text";
 import { readJsonBody } from "@/lib/http/json-body";
 import styles from "./module-projects.module.css";
 
@@ -83,6 +84,12 @@ function ProjectDetails({ item }: { item: ModuleProject }) {
   </div>;
 }
 
+const START_ERRORS = {
+  PLAN_GATE_FAILED: "Add this module to your plan first, then start its project.",
+  MASTERY_GATE_FAILED: "Show independent mastery of this module first, then start its project.",
+  PUBLICATION_GATE_FAILED: "This project is not open at the moment. Refresh to see its current state.",
+};
+
 export function ModuleProjectStudio() {
   const [items, setItems] = useState<ModuleProject[]>([]);
   const [loading, setLoading] = useState(true);
@@ -101,7 +108,7 @@ export function ModuleProjectStudio() {
       if (!response.ok || !body?.projects) throw new Error(body?.error ?? "Module projects could not be loaded.");
       setItems(body.projects);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Module projects could not be loaded.");
+      setError(errorText(cause, "Module projects could not be loaded."));
     } finally { setLoading(false); }
   }, []);
 
@@ -134,7 +141,7 @@ export function ModuleProjectStudio() {
         ? { ...entry, state: "started", reason: "Your learner-owned project already exists.", project }
         : entry));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Project could not be started.");
+      setError(errorText(cause, "Project could not be started.", START_ERRORS));
     } finally { setStarting(null); }
   }
 

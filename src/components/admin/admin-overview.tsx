@@ -22,6 +22,7 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { errorText } from "@/lib/http/error-text";
 import {
   credentialTail,
   formatBytes,
@@ -73,7 +74,7 @@ export function AdminOverview() {
       setData(await requestAdminJson<AdminDashboardData>("/api/admin/dashboard", { signal }));
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === "AbortError") return;
-      setError(cause instanceof Error ? cause.message : "Unable to load operations data.");
+      setError(errorText(cause, "Unable to load operations data."));
     } finally {
       setRefreshing(false);
     }
@@ -87,7 +88,7 @@ export function AdminOverview() {
       .then(setData)
       .catch((cause: unknown) => {
         if (cause instanceof DOMException && cause.name === "AbortError") return;
-        setError(cause instanceof Error ? cause.message : "Unable to load operations data.");
+        setError(errorText(cause, "Unable to load operations data."));
       });
     return () => controller.abort();
   }, []);

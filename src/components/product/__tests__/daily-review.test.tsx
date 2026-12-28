@@ -290,7 +290,7 @@ describe("DailyReview", () => {
     const user = userEvent.setup();
     render(<DailyReview />);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("offline");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Daily review could not be loaded.");
     await user.click(screen.getByRole("button", { name: /retry/i }));
     expect(await screen.findByText("Question 1 of 5")).toBeInTheDocument();
   });

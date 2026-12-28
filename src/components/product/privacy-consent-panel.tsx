@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 
+import { errorText } from "@/lib/http/error-text";
 import styles from "./product-pages.module.css";
 
 type ConsentDecision = "accepted" | "withdrawn";
@@ -135,7 +136,7 @@ export function PrivacyConsentPanel() {
       .then((body) => setSnapshot(body))
       .catch((failure: unknown) => {
         if (failure instanceof DOMException && failure.name === "AbortError") return;
-        setError(failure instanceof Error ? failure.message : "Privacy choices could not be loaded.");
+        setError(errorText(failure, "Privacy choices could not be loaded."));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -215,14 +216,10 @@ export function PrivacyConsentPanel() {
       try {
         await load();
       } catch (refreshFailure) {
-        setError(
-          refreshFailure instanceof Error
-            ? `The choice was saved, but its latest record could not be refreshed: ${refreshFailure.message}`
-            : "The choice was saved, but its latest record could not be refreshed.",
-        );
+        setError(`The choice was saved, but its latest record could not be refreshed. ${errorText(refreshFailure, "Refresh the page to see it.")}`);
       }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "The privacy choice could not be saved.");
+      setError(errorText(failure, "The privacy choice could not be saved."));
     } finally {
       setBusyPurpose(null);
     }
@@ -242,7 +239,7 @@ export function PrivacyConsentPanel() {
           setError(null);
           void load()
             .catch((failure: unknown) => setError(
-              failure instanceof Error ? failure.message : "Privacy choices could not be loaded.",
+              errorText(failure, "Privacy choices could not be loaded."),
             ))
             .finally(() => setLoading(false));
         }} type="button">Try again</button>

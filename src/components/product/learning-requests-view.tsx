@@ -5,6 +5,7 @@ import { Select } from "@/components/ui/select";
 import { Lightbulb, LoaderCircle, Send } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { errorText } from "@/lib/http/error-text";
 import styles from "./product-pages.module.css";
 import { decodeSupportDetails } from "@/lib/learning-requests/support-contract";
 import { isSupportKind } from "@/lib/learning-requests/support-values";
@@ -141,7 +142,7 @@ export function LearningRequestsView({ prefill }: { prefill?: LearningRequestPre
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted && generation === loadGeneration.current) {
-          setListError(error instanceof Error ? error.message : NETWORK_LIST_MESSAGE);
+          setListError(errorText(error, NETWORK_LIST_MESSAGE));
         }
       })
       .finally(() => {
@@ -164,9 +165,7 @@ export function LearningRequestsView({ prefill }: { prefill?: LearningRequestPre
       if (generation === loadGeneration.current) {
         setListError(afterSave || hasResolvedList
           ? REFRESH_WARNING
-          : error instanceof Error
-            ? error.message
-            : NETWORK_LIST_MESSAGE);
+          : errorText(error, NETWORK_LIST_MESSAGE));
       }
     } finally {
       if (generation === loadGeneration.current) {

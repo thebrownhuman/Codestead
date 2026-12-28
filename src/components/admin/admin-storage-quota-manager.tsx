@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
 
+import { errorText } from "@/lib/http/error-text";
 import { formatBytes } from "./admin-utils";
 import styles from "./admin.module.css";
 import { withStepUp } from "./step-up-request";
@@ -105,7 +106,7 @@ export function AdminStorageQuotaManager({
       setMessage(`Storage quota changed to ${formatBytes(body.quotaBytes)}.${body.warning ? ` ${body.warning}` : " The learner was notified."}`);
     } catch (error) {
       setMessageIsError(true);
-      setMessage(error instanceof Error ? error.message : "Storage quota could not be changed.");
+      setMessage(errorText(error, "Storage quota could not be changed."));
     } finally {
       setBusy(false);
     }

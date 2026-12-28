@@ -29,6 +29,7 @@ import {
   ociImageIdentityFromMembers,
   resolveCommandEnvironment,
 } from "../lib/image-security/runtime-operations.mjs";
+import { describeTrivyFindings } from "../lib/image-security/scanner-findings.mjs";
 import {
   APPLICATION_IMAGE_TARGETS,
   configDigestForManifest,
@@ -570,7 +571,8 @@ function runScannerStep(step, outputFile) {
   }
   if (result.error) throw result.error;
   if (result.status !== 0) {
-    fail(`${step.command} exited ${result.status}\n${result.stderr || result.stdout || ""}`);
+    const findings = existsSync(outputFile) ? describeTrivyFindings(readFileSync(outputFile, "utf8")) : "";
+    fail([`${step.command} exited ${result.status}`, findings, result.stderr || result.stdout].filter(Boolean).join("\n"));
   }
 }
 

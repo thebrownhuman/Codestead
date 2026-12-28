@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AdminProjectReviewCorrections } from "../admin-project-review-corrections";
@@ -146,5 +146,25 @@ describe("administrator project-review corrections", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/Dead-lettered after 3 attempts/i);
     expect(screen.queryByRole("button", { name: /Queue retry/i })).not.toBeInTheDocument();
     expect(screen.getByText(/create a newly reviewed correction version/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["REVIEW_NOT_FOUND", "No project review has this id. Copy it again from the appeal or the project."],
+    ["REVIEW_NOT_CORRECTABLE", "Only a finished review of a GitHub project can be corrected."],
+    ["PROVENANCE_INCOMPLETE", "This review has no complete record of how it was made, so it cannot be corrected."],
+  ])("explains %s when a correction is refused", async (code, sentence) => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/api/security/fresh-mfa") return json({ ok: true });
+      if (init?.method === "POST") return Response.json({ error: code }, { status: 409 });
+      return json({ corrections: [] });
+    }));
+
+    render(<AdminProjectReviewCorrections />);
+    fireEvent.change(screen.getByLabelText("Source review id"), { target: { value: correctionId } });
+    fireEvent.change(screen.getByLabelText("Correction reason"), { target: { value: "The deterministic rule was defective." } });
+    fireEvent.change(screen.getByLabelText("Current six-digit authenticator code"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Queue static correction" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(sentence);
   });
 });

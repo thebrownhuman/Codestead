@@ -4,6 +4,7 @@ import { Download, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
+import { errorText } from "@/lib/http/error-text";
 import styles from "./admin.module.css";
 import { withStepUp } from "./step-up-request";
 
@@ -73,7 +74,7 @@ export function AdminDataLifecycleControls({ learnerId }: { readonly learnerId: 
       setTotp("");
     } catch (error) {
       setMessageIsError(true);
-      setMessage(error instanceof Error ? error.message : "The export failed.");
+      setMessage(errorText(error, "The export could not be created. Try again."));
     } finally {
       setBusy(false);
     }
@@ -117,7 +118,7 @@ export function AdminDataLifecycleControls({ learnerId }: { readonly learnerId: 
       setConfirmation("");
     } catch (error) {
       setMessageIsError(true);
-      setMessage(error instanceof Error ? error.message : "Account deletion failed.");
+      setMessage(errorText(error, "The account deletion could not be confirmed. Refresh to check before you try again."));
     } finally {
       setBusy(false);
     }

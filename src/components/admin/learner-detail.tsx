@@ -16,6 +16,7 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { errorText } from "@/lib/http/error-text";
 import {
   formatBytes,
   formatDateTime,
@@ -58,7 +59,7 @@ export function LearnerDetail({ learnerId }: { readonly learnerId: string }) {
       setData(await requestAdminJson<LearnerDetailData>(`/api/admin/dashboard/learners/${encodeURIComponent(learnerId)}`, { signal }));
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === "AbortError") return;
-      setError(cause instanceof Error ? cause.message : "Unable to load learner data.");
+      setError(errorText(cause, "Unable to load learner data."));
     } finally {
       setRefreshing(false);
     }
@@ -73,7 +74,7 @@ export function LearnerDetail({ learnerId }: { readonly learnerId: string }) {
       .then(setData)
       .catch((cause: unknown) => {
         if (cause instanceof DOMException && cause.name === "AbortError") return;
-        setError(cause instanceof Error ? cause.message : "Unable to load learner data.");
+        setError(errorText(cause, "Unable to load learner data."));
       });
     return () => controller.abort();
   }, [learnerId]);

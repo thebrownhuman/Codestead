@@ -73,6 +73,8 @@ it("does not parse finished replies again while the next one appears or the lear
   const pet = screen.getByTestId("codestead-mentor-pet");
   await screen.findByText("First reply");
   await waitFor(() => expect(pet).toHaveAttribute("data-state", "ready"));
+  // Until the renderer has loaded, the reply is shown as plain text.
+  await waitFor(() => expect(parses).toContain("First reply"));
   parses.length = 0;
 
   fireEvent.change(box(), { target: { value: "T" } });

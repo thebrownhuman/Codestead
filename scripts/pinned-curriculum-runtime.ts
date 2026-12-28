@@ -3,6 +3,8 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { runRuntimeCase } from "./lib/runtime-case";
+
 export type PinnedCurriculumLanguage = "java" | "python";
 
 export const PINNED_CURRICULUM_RUNTIMES = Object.freeze({
@@ -33,19 +35,28 @@ export function normalizeProgramOutput(value: string): string {
   return value.replaceAll("\r\n", "\n").trim();
 }
 
-export async function executePinnedCurriculumReference(input: {
+interface PinnedCurriculumCase {
+  readonly caseId: string;
   readonly language: PinnedCurriculumLanguage;
   readonly imageReference: string;
   readonly source: string;
   readonly stdin: string;
   readonly timeLimitMs: number;
   readonly memoryLimitMb: number;
-}): Promise<{
+}
+
+interface PinnedCurriculumResult {
   readonly code: number | null;
   readonly stdout: string;
   readonly stderr: string;
   readonly timedOut: boolean;
-}> {
+}
+
+export function executePinnedCurriculumReference(input: PinnedCurriculumCase): Promise<PinnedCurriculumResult> {
+  return runRuntimeCase(input.caseId, () => executeOnce(input));
+}
+
+async function executeOnce(input: PinnedCurriculumCase): Promise<PinnedCurriculumResult> {
   const runtime = PINNED_CURRICULUM_RUNTIMES[input.language];
   const directory = mkdtempSync(path.join(os.tmpdir(), `lc-authored-${input.language}-`));
   const file = path.join(directory, runtime.entrypoint);

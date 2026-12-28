@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { errorText } from "@/lib/http/error-text";
 import { ProjectRevisionDialog } from "./project-revision-dialog";
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import { useConfirm } from "@/components/ui/use-confirm";
@@ -126,7 +127,7 @@ export function ProjectsView() {
       }
       setProjects(body.projects);
     } catch (cause) {
-      setLoadError(cause instanceof Error ? cause.message : "Projects could not be loaded.");
+      setLoadError(errorText(cause, "Projects could not be loaded."));
     } finally {
       setLoading(false);
     }

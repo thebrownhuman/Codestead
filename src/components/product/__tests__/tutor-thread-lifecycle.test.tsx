@@ -468,6 +468,7 @@ describe("TutorView server-owned thread lifecycle", () => {
     await user.type(screen.getByLabelText("Message Codestead"), "Please preserve this exact question");
     await user.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("message was restored");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("synthetic");
     expect(screen.getByLabelText("Message Codestead")).toHaveValue("Please preserve this exact question");
     expect(screen.queryByText("Please preserve this exact question", { selector: "span" })).not.toBeInTheDocument();
 
@@ -476,6 +477,34 @@ describe("TutorView server-owned thread lifecycle", () => {
     expect(tutorBodies).toHaveLength(3);
     expect(new Set(tutorBodies.map((body) => body.requestId))).toHaveProperty("size", 1);
     expect(tutorBodies.every((body) => body.message === "Please preserve this exact question")).toBe(true);
+  });
+
+  // The server stores its answer under the request ID and repeats it, failures too.
+  it.each([
+    ["asks again with a new request after an outage", 503, { error: "Codestead is unavailable right now.", degraded: true }, 2],
+    ["picks up the same request while it is still running", 503, { error: "The original provider operation is still in progress.", code: "IDEMPOTENCY_WAIT_TIMEOUT", retryable: true }, 1],
+    ["picks up the same request after a proxy page", 502, null, 1],
+  ])("%s", async (_label, status, failure, differentIds) => {
+    const requestIds: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).startsWith("/api/ai/threads?")) return response({ threads: [], nextCursor: null });
+      requestIds.push((JSON.parse(String(init?.body)) as { requestId: string }).requestId);
+      if (requestIds.length === 1) return failure ? Response.json(failure, { status }) : new Response("<html>502</html>", { status });
+      return response({
+        content: "Answer to the second try", provider: "nvidia_nim", model: "meta/test", source: "learner", callId: "30000000-0000-4000-8000-000000000099",
+        threadId: ACTIVE, thread: { id: ACTIVE, title: "Python: Scalar values", status: "active", updatedAt: UPDATED }, contextManifest,
+      });
+    }));
+    const user = userEvent.setup();
+    render(<TutorView />);
+    await waitFor(() => expect(screen.getByLabelText("Message Codestead")).toBeEnabled());
+    await user.type(screen.getByLabelText("Message Codestead"), "What is a variable?");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("message was restored");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Answer to the second try")).toBeInTheDocument();
+    expect(requestIds).toHaveLength(2);
+    expect(new Set(requestIds).size).toBe(differentIds);
   });
 });
 

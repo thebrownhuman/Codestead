@@ -19,6 +19,7 @@ import Link from "next/link";
 import type { ExamResult, PublicExamForm } from "@/lib/exams/contracts";
 import { PasswordInput } from "@/components/ui/password-input";
 
+import { errorText } from "@/lib/http/error-text";
 import { formatDateTime, humanize, requestAdminJson } from "./admin-utils";
 import styles from "./admin.module.css";
 import { EvidenceDisclosure } from "./evidence-disclosure";
@@ -167,7 +168,7 @@ export function AdminAppealQueue({
       setSelectedId((current) => current ?? body.appeals[0]?.id ?? null);
     } catch (loadError) {
       if (signal?.aborted) return;
-      setError(loadError instanceof Error ? loadError.message : "The appeal queue could not be loaded.");
+      setError(errorText(loadError, "The appeal queue could not be loaded."));
     }
   }, [scope]);
 
@@ -180,7 +181,7 @@ export function AdminAppealQueue({
       setAppeals(body.appeals);
       setSelectedId((current) => current ?? body.appeals[0]?.id ?? null);
     }).catch((loadError: unknown) => {
-      if (!controller.signal.aborted) setError(loadError instanceof Error ? loadError.message : "The appeal queue could not be loaded.");
+      if (!controller.signal.aborted) setError(errorText(loadError, "The appeal queue could not be loaded."));
     });
     return () => controller.abort();
   }, [scope]);
@@ -198,7 +199,7 @@ export function AdminAppealQueue({
       setMessage(null);
       requestRef.current = null;
     }).catch((loadError: unknown) => {
-      if (!controller.signal.aborted) setError(loadError instanceof Error ? loadError.message : "Appeal evidence could not be loaded.");
+      if (!controller.signal.aborted) setError(errorText(loadError, "Appeal evidence could not be loaded."));
     });
     return () => controller.abort();
   }, [selectedId]);
@@ -279,7 +280,7 @@ export function AdminAppealQueue({
       await loadAppeals();
     } catch (submitError) {
       setMessageIsError(true);
-      setMessage(submitError instanceof Error ? submitError.message : "The appeal decision failed safely.");
+      setMessage(errorText(submitError, "The appeal decision could not be confirmed. Refresh to check, then try again."));
     } finally {
       setSubmitting(false);
     }

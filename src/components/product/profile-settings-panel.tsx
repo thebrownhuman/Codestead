@@ -3,6 +3,7 @@ import { Select } from "@/components/ui/select";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { errorText } from "@/lib/http/error-text";
 import type { LearningProfile } from "@/lib/preferences/profile-settings-values";
 import styles from "./product-pages.module.css";
 import formStyles from "../ui/form.module.css";
@@ -24,7 +25,7 @@ export function ProfileSettingsPanel() {
       const body = await response.json().catch(() => ({}));
       if (!response.ok || !body.profile) throw new Error(body.error ?? "Profile unavailable.");
       if (!signal?.aborted) setProfile(body.profile);
-    } catch (error) { if (!signal?.aborted) setError(error instanceof Error ? error.message : "Profile unavailable."); }
+    } catch (error) { if (!signal?.aborted) setError(errorText(error, "Profile unavailable.")); }
     finally { if (!signal?.aborted) setLoading(false); }
   }, []);
   useEffect(() => {
@@ -65,7 +66,7 @@ export function ProfileSettingsPanel() {
       const body = await response.json().catch(() => ({}));
       if (!response.ok || !body.profile) throw new Error(body.error ?? "Profile could not be saved.");
       setProfile(body.profile); setSuccess(true); router.refresh();
-    } catch (error) { setError(error instanceof Error ? error.message : "Profile could not be saved."); }
+    } catch (error) { setError(errorText(error, "Profile could not be saved.")); }
     finally { mutation.current = false; setBusy(false); }
   }
   return <><h2>Learning profile</h2><p>Your name and learning bio are private. Cohort sharing uses your alias and explicitly selected fields.</p>

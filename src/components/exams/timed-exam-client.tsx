@@ -51,6 +51,7 @@ import {
 } from "@/lib/exams/received-at";
 import { useConfirm } from "@/components/ui/use-confirm";
 
+import { errorText } from "@/lib/http/error-text";
 import styles from "./exams.module.css";
 
 function timerLabel(seconds: number): string {
@@ -185,7 +186,7 @@ function ExamResultPanel({
       setAppealOpen(false);
       await onRefresh();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Appeal could not be submitted.");
+      setMessage(errorText(error, "Appeal could not be submitted."));
     } finally {
       setSending(false);
     }
@@ -222,7 +223,7 @@ function ExamResultPanel({
       replyRequestRef.current = null;
       await onRefresh();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Your appeal reply could not be submitted.");
+      setMessage(errorText(error, "Your appeal reply could not be submitted."));
     } finally {
       setSending(false);
     }
@@ -465,7 +466,7 @@ function ActiveExam({
       if (!mountedRef.current) return;
       setNotice(deadline
         ? "You appear offline. The server deadline still applies and will finalize the latest autosave when contact resumes."
-        : error instanceof Error ? error.message : "Submission could not be confirmed.");
+        : errorText(error, "Submission could not be confirmed."));
       setSubmitRecoveryPending(true);
       void onRefresh().then((active) => {
         if (mountedRef.current && active) setSubmitRecoveryPending(false);
@@ -652,7 +653,7 @@ function ActiveExam({
         [itemId]: {
           busy: false,
           label: "INFRASTRUCTURE_ERROR",
-          output: error instanceof Error ? error.message : "Runner unavailable.",
+          output: errorText(error, "Runner unavailable."),
         },
       }));
     }
@@ -1039,7 +1040,7 @@ export function TimedExamClient({
       return loadedExam.status === "active";
     } catch (loadError) {
       if (loadedExamRef.current === null) {
-        setError(loadError instanceof Error ? loadError.message : "Exam session could not be loaded.");
+        setError(errorText(loadError, "Exam session could not be loaded."));
       }
       return false;
     } finally {

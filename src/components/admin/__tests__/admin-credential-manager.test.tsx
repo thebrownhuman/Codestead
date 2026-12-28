@@ -213,7 +213,7 @@ describe("administrator credential ceremony", () => {
     await completeCeremony(user);
     await user.click(screen.getByRole("button", { name: /Disable credential/i }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/synthetic lost disable response/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The credential change could not be confirmed. Refresh to check, then try again.");
     expect(mutationAttempts).toBe(1);
   });
 
@@ -230,7 +230,7 @@ describe("administrator credential ceremony", () => {
     await user.click(screen.getByLabelText(/permanently deleted/i));
     await user.click(screen.getByRole("button", { name: /Delete credential/i }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/synthetic lost delete response/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The credential change could not be confirmed. Refresh to check, then try again.");
     expect(mutationAttempts).toBe(1);
   });
 

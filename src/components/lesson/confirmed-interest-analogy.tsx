@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+
+import { isFinalTutorAnswer, TUTOR_REQUEST_TIMEOUT_MS } from "@/lib/ai/tutor-request";
+import { errorText } from "@/lib/http/error-text";
 import { TutorMarkdown } from "./tutor-markdown";
 import { PlatformQuotaDialog } from "./platform-quota-dialog";
 
@@ -21,7 +24,7 @@ export function ConfirmedInterestAnalogy({ courseId, skillId }: { courseId: stri
     active.current = controller;
     setBusy(true); setError(null); setState("ready");
     let timedOut = false;
-    const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 45_000);
+    const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, TUTOR_REQUEST_TIMEOUT_MS);
     try {
       const profileResponse = await fetch("/api/onboarding/status", { cache: "no-store", signal: controller.signal });
       const profileBody = await profileResponse.json().catch(() => null);
@@ -36,7 +39,7 @@ export function ConfirmedInterestAnalogy({ courseId, skillId }: { courseId: stri
       if (!confirmed.length) { setState("empty"); return; }
       if (profile.analogyFrequency === "neutral") { setState("neutral"); return; }
       // The tutor reads confirmed interests from the authoritative profile, not
-      // from this request. Keep the identity on retry to avoid duplicate calls.
+      // from this request.
       request.current ??= JSON.stringify({
         requestId: crypto.randomUUID(), courseId, skillId,
         message: "I am stuck on this skill after the plain explanation. Explain it using one analogy from my confirmed interests, then explain where the analogy breaks and how it maps back to the actual concept.",
@@ -46,20 +49,17 @@ export function ConfirmedInterestAnalogy({ courseId, skillId }: { courseId: stri
         body: request.current, signal: controller.signal,
       });
       const body = await response.json().catch(() => ({}));
+      if (isFinalTutorAnswer(body)) request.current = null;
       if (!response.ok) {
         if (body.code === "PLATFORM_AI_QUOTA_EXCEEDED") setNotice("quota");
         if (body.code === "PLATFORM_AI_CONSENT_REQUIRED") setNotice("consent");
-        if (typeof body.code === "string" && body.code.startsWith("PLATFORM_AI_")) request.current = null;
         throw new Error(body.error ?? "The analogy could not be applied.");
       }
       if (typeof body.content !== "string" || !body.content.trim()) throw new Error("The tutor returned no analogy. Please retry.");
-      if (!controller.signal.aborted) {
-        setContent(body.content);
-        request.current = null;
-      }
+      if (!controller.signal.aborted) setContent(body.content);
     } catch (cause) {
       if (timedOut) setError("The analogy request timed out. Please retry.");
-      else if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "The analogy could not be applied.");
+      else if (!controller.signal.aborted) setError(errorText(cause, "The analogy could not be applied."));
     } finally {
       window.clearTimeout(timeout);
       active.current = null;

@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PasswordInput } from "@/components/ui/password-input";
 
+import { errorText } from "@/lib/http/error-text";
 import { AdminApiError, credentialTail, humanize, requestAdminJson } from "./admin-utils";
 import styles from "./admin.module.css";
 import { EmptyState, StatusPill } from "./status-pill";
@@ -159,7 +160,7 @@ export function AdminCredentialManager({
       setReason("");
     } catch (error) {
       setIsError(true);
-      setMessage(error instanceof Error ? error.message : "Credential operation could not be completed safely.");
+      setMessage(errorText(error, "The credential change could not be confirmed. Refresh to check, then try again."));
     } finally {
       if (action === "replace") setReplacementSecret("");
       setBusyAction(null);

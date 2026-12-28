@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import type { learnerModelSettings } from "@/lib/ai/learner-model-choice";
+import { errorText } from "@/lib/http/error-text";
 import { readJsonBody } from "@/lib/http/json-body";
 
 type Settings = ReturnType<typeof learnerModelSettings>;
@@ -39,7 +40,7 @@ export function LearnerModelChoice() {
       const body = await readJsonBody<Settings & { error: string }>(response);
       if (!response.ok || !isSettings(body)) throw new Error(body?.error ?? "AI model preference could not be saved.");
       setSettings(body); setKey(body.selectedKey ?? ""); setSaved(true);
-    } catch (failure) { setError(failure instanceof Error ? failure.message : "AI model preference could not be saved."); }
+    } catch (failure) { setError(errorText(failure, "AI model preference could not be saved.")); }
     finally { setBusy(false); }
   }
   return <section aria-label="AI model preference">

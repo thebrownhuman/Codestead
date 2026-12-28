@@ -282,7 +282,7 @@ describe("exam catalog standard start flow", () => {
     await actor.click(checks[1]!);
     await actor.click(within(dialog).getByRole("button", { name: /Start exam now/i }));
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("synthetic network failure");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The exam could not be started.");
     expect(within(dialog).getByRole("button", { name: /Start exam now/i })).toBeEnabled();
   });
 

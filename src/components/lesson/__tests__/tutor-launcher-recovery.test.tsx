@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TutorLesson } from "../tutor-context";
 import { TutorLauncher } from "../tutor-panel";
+import { TUTOR_REQUEST_TIMEOUT_MS } from "@/lib/ai/tutor-request";
 
 const context = vi.hoisted(() => ({ lesson: null as TutorLesson | null }));
 vi.mock("../tutor-context", () => ({ useTutorLesson: () => context.lesson }));
@@ -50,7 +51,7 @@ describe("floating tutor recovery and positioning", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm new chat" })); expect(screen.queryByText("First response")).not.toBeInTheDocument();
     send("New topic"); await screen.findByText("Fresh response"); expect(JSON.parse(fetch.mock.calls[1][1].body)).not.toHaveProperty("threadId");
   });
-  it("aborts a hung tutor request after 45 seconds, does not retry it, and frees the send box", async () => {
+  it("aborts a hung tutor request once the server must have given up, does not retry it, and frees the send box", async () => {
     vi.useFakeTimers();
     const fetch = vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
       init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
@@ -58,7 +59,7 @@ describe("floating tutor recovery and positioning", () => {
     vi.stubGlobal("fetch", fetch); open(); send();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
-    await act(async () => { await vi.advanceTimersByTimeAsync(44_999); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(TUTOR_REQUEST_TIMEOUT_MS - 1); });
     expect(screen.getByTestId("codestead-mentor-pet")).toHaveAttribute("data-state", "thinking");
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(screen.getByTestId("codestead-mentor-pet")).toHaveAttribute("data-state", "error");

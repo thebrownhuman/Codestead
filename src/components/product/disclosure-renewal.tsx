@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { errorText } from "@/lib/http/error-text";
 import { ENROLLMENT_DISCLOSURE_VERSION, RETENTION_DISCLOSURE } from "@/lib/privacy/disclosure-version";
 import styles from "./product-pages.module.css";
 
@@ -23,7 +24,7 @@ export function DisclosureRenewal() {
       if (!response.ok) throw new Error("Your acknowledgement could not be saved. Please try again.");
       router.refresh();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Your acknowledgement could not be saved.");
+      setError(errorText(failure, "Your acknowledgement could not be saved."));
     } finally {
       setBusy(false);
     }

@@ -4,6 +4,7 @@ import { Award, ExternalLink, EyeOff, RefreshCw, ShieldCheck, Trophy } from "luc
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { errorText } from "@/lib/http/error-text";
 import { readJsonBody } from "@/lib/http/json-body";
 import styles from "./milestones.module.css";
 
@@ -36,7 +37,7 @@ export function TrophyCabinet() {
       const body = await readJsonBody<{ cabinet: Cabinet; error: string }>(response);
       if (!response.ok || !body?.cabinet) throw new Error(body?.error ?? "Trophies could not be loaded.");
       setCabinet(body.cabinet);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Trophies could not be loaded."); }
+    } catch (cause) { setError(errorText(cause, "Trophies could not be loaded.")); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void Promise.resolve().then(load); }, [load]);

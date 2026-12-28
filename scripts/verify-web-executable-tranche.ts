@@ -31,6 +31,7 @@ import {
   type LocalRuntimeIdentityEvidence,
 } from "./lib/local-runtime-identity";
 import { verifyOrApplyDeterministicEvidence } from "./lib/deterministic-evidence";
+import { reportFailedCases, runRuntimeCase } from "./lib/runtime-case";
 import { recordedConsoleErrors } from "./lib/web-console-noise";
 
 interface RuntimeImageRecord {
@@ -250,7 +251,11 @@ function assertSourcePolicy(item: CodeAssessmentItem): void {
   }
 }
 
-async function executeNode(item: CodeAssessmentItem, stdin: string, imageReference: string): Promise<ExecutionResult> {
+function executeNode(item: CodeAssessmentItem, stdin: string, imageReference: string): Promise<ExecutionResult> {
+  return runRuntimeCase(item.id, () => executeNodeOnce(item, stdin, imageReference));
+}
+
+async function executeNodeOnce(item: CodeAssessmentItem, stdin: string, imageReference: string): Promise<ExecutionResult> {
   if (item.runtime.engine !== "isolated-runner" || item.runtime.language !== "javascript") {
     throw new Error(`${item.id} is not a JavaScript isolated-runner item.`);
   }
@@ -731,7 +736,7 @@ async function main(): Promise<void> {
   }
 
   results.sort((left, right) => left.itemId.localeCompare(right.itemId) || left.testId.localeCompare(right.testId));
-  const failures = results.filter((result) => result.status === "failed");
+  const failures = reportFailedCases(results);
   const browserItems = codeItems.filter((item) => item.runtime.engine === "browser-verifier");
   const nodeItems = codeItems.filter((item) => item.runtime.engine === "isolated-runner");
   const totalCases = codeItems.reduce((sum, item) => sum + item.tests.length, 0);

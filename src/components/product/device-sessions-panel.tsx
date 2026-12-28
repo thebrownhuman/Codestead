@@ -11,6 +11,7 @@ import {
   withBrowserRecoveryRepository,
 } from "@/lib/browser-durability/lifecycle";
 import { isSessionDenial } from "@/lib/browser-durability/session-denial";
+import { errorText } from "@/lib/http/error-text";
 import styles from "./product-pages.module.css";
 
 type SessionView = {
@@ -122,7 +123,7 @@ export function DeviceSessionsPanel({
     } catch (error: unknown) {
       if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) return false;
       setLoadState("error");
-      setLoadError(error instanceof Error ? error.message : "Sessions could not be loaded.");
+      setLoadError(errorText(error, "Sessions could not be loaded."));
       return false;
     }
   }, [browserDurabilityNamespace, handleAuthorizationDenial]);
@@ -191,7 +192,7 @@ export function DeviceSessionsPanel({
       setStatusMessage(`${body.revokedCount ?? 0} other session(s) ended.`);
       await load({ showLoading: false });
     } catch (error: unknown) {
-      setMutationError(error instanceof Error ? error.message : "Sessions could not be ended.");
+      setMutationError(errorText(error, "Sessions could not be ended."));
     } finally {
       mutationRef.current = false;
       setBusy(false);
@@ -228,7 +229,7 @@ export function DeviceSessionsPanel({
       setStatusMessage("The administrator has been notified. Keep this browser available until identity confirmation is complete.");
       await load({ showLoading: false });
     } catch (error: unknown) {
-      setMutationError(error instanceof Error ? error.message : "The revocation request could not be sent.");
+      setMutationError(errorText(error, "The revocation request could not be sent."));
     } finally {
       mutationRef.current = false;
       setBusy(false);

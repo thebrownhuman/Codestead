@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+
+import { describeTrivyFindings } from "../../../scripts/lib/image-security/scanner-findings.mjs";
 import {
   buildxArguments,
   createHermeticScannerEnvironment,
@@ -614,7 +616,8 @@ function runScannerStep(step, evidenceFile) {
   }
   if (result.error) throw result.error;
   if (result.status !== 0) {
-    throw new Error(`${step.command} exited ${result.status}\n${result.stderr || result.stdout || ""}`);
+    const findings = existsSync(evidenceFile) ? describeTrivyFindings(readFileSync(evidenceFile, "utf8")) : "";
+    throw new Error([`${step.command} exited ${result.status}`, findings, result.stderr || result.stdout].filter(Boolean).join("\n"));
   }
 }
 
