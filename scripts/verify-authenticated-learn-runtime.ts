@@ -1297,8 +1297,14 @@ async function runExamAnswerCrash(input: {
   let captured = false;
   await context.route("**/api/exams/" + input.exam.sessionId + "/autosave", async (route) => {
     const request = route.request();
-    if (request.method() !== "PUT" || captured) {
+    if (request.method() !== "PUT") {
       await route.continue();
+      return;
+    }
+    if (captured) {
+      // The app retries after one second. The connection stays lost until the
+      // kill: an acknowledged retry would leave nothing to replay afterwards.
+      await route.abort("failed");
       return;
     }
     captured = true;
@@ -1471,8 +1477,13 @@ async function runExamEventCrash(input: {
     }
     const record = candidate as Record<string, unknown> | null;
     const metadata = record?.metadata as Record<string, unknown> | undefined;
-    if (captured || record?.type !== "window_blur" || metadata?.target !== "window") {
+    if (record?.type !== "window_blur" || metadata?.target !== "window") {
       await route.continue();
+      return;
+    }
+    if (captured) {
+      // Stay lost until the kill, as for the exam answer above.
+      await route.abort("failed");
       return;
     }
     captured = true;
@@ -1600,7 +1611,6 @@ async function runPersistentDraftCrash(input: {
     cacheNamespace: string;
   }>();
   let firstPut = true;
-  let preCrashRetryCount = 0;
   let captureTargetMutation = false;
   await context.route("**/api/drafts", async (route) => {
     const request = route.request();
@@ -1613,8 +1623,8 @@ async function runPersistentDraftCrash(input: {
       return;
     }
     if (!firstPut) {
-      preCrashRetryCount += 1;
-      await route.continue();
+      // Stay lost until the kill, as for the exam answer above.
+      await route.abort("failed");
       return;
     }
     firstPut = false;
@@ -1655,7 +1665,6 @@ async function runPersistentDraftCrash(input: {
     }),
     waitForDraftStatus(page, "offline-saved-local"),
   ]);
-  assert(preCrashRetryCount === 0, "Draft retried before the controlled browser-process kill boundary.");
   await context.tracing.stop({ path: traceBeforeCrash });
   const processTransition = await input.profile.crashAndReopen();
   const reopened = input.profile.getContext();
@@ -2744,6 +2753,11 @@ async function main() {
         "utf8",
       );
       profileResults.push(profileResult);
+    } catch (error) {
+      throw new Error(
+        definition.name + ": " + (error instanceof Error ? error.message : String(error)),
+        { cause: error },
+      );
     } finally {
       await profile.close();
     }
